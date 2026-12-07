@@ -70,6 +70,7 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.data.local.WatchHistoryEntity
 import com.example.data.local.WatchlistEntity
+import com.example.data.translation.LocalMetadataTranslator
 import com.example.data.translation.LocalizedMediaMetadata
 import com.example.localization.PlexoStrings
 import com.example.model.EpisodeItem
@@ -78,6 +79,7 @@ import com.example.model.MediaType
 import com.example.model.ServerVersion
 import com.example.ui.components.MediaPosterCard
 import com.example.ui.components.SectionHeader
+import com.example.ui.components.tvFocusHighlight
 import com.example.ui.theme.BorderSubtle
 import com.example.ui.theme.ElevatedSlate
 import com.example.ui.theme.LiveEmerald
@@ -235,8 +237,24 @@ fun MediaDetailScreen(
                             }
                         }
                         Spacer(modifier = Modifier.height(6.dp))
+                        val displayGenres = remember(localized?.genres, item.genres, strings.isArabic) {
+                            (localized?.genres ?: LocalMetadataTranslator.translateGenres(item.genres, strings.isArabic))
+                        }
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            (localized?.genres ?: item.genres).forEach { g ->
+                            if (item.categoryName.isNotBlank()) {
+                                Surface(
+                                    color = PlexoCrimson.copy(alpha = 0.25f),
+                                    shape = RoundedCornerShape(8.dp),
+                                ) {
+                                    Text(
+                                        text = LocalMetadataTranslator.translateLabel(item.categoryName, strings.isArabic),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = RoyalGold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    )
+                                }
+                            }
+                            displayGenres.forEach { g ->
                                 Surface(
                                     color = ElevatedSlate,
                                     shape = RoundedCornerShape(8.dp),
@@ -272,6 +290,7 @@ fun MediaDetailScreen(
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
+                            .tvFocusHighlight(RoundedCornerShape(12.dp))
                             .testTag("detail_play_button"),
                     ) {
                         Icon(Icons.Default.PlayArrow, contentDescription = null)
@@ -291,7 +310,9 @@ fun MediaDetailScreen(
                     OutlinedButton(
                         onClick = { onToggleFavorite(item.id) },
                         border = BorderStroke(1.dp, if (isFavorite) PlexoCrimson else BorderSubtle),
-                        modifier = Modifier.height(48.dp),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .tvFocusHighlight(RoundedCornerShape(12.dp)),
                     ) {
                         Icon(
                             imageVector = if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
@@ -302,7 +323,9 @@ fun MediaDetailScreen(
                     OutlinedButton(
                         onClick = { showWatchlistDialog = true },
                         border = BorderStroke(1.dp, BorderSubtle),
-                        modifier = Modifier.height(48.dp),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .tvFocusHighlight(RoundedCornerShape(12.dp)),
                     ) {
                         Icon(Icons.Default.BookmarkAdd, contentDescription = strings.addToWatchlist, tint = RoyalGold)
                     }
@@ -312,7 +335,9 @@ fun MediaDetailScreen(
                                 onDownload(item.id, item.title, item.posterUrl, item.streamUrl, item.qualityLabel)
                             },
                             border = BorderStroke(1.dp, BorderSubtle),
-                            modifier = Modifier.height(48.dp),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .tvFocusHighlight(RoundedCornerShape(12.dp)),
                         ) {
                             Icon(Icons.Default.Download, contentDescription = strings.downloadOffline, tint = LiveEmerald)
                         }
@@ -320,8 +345,12 @@ fun MediaDetailScreen(
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
+                val resolvedOverview = remember(localized?.overview, item.id, strings.isArabic) {
+                    localized?.overview?.takeIf { it.isNotBlank() }
+                        ?: LocalMetadataTranslator.buildDisplaySynopsis(item, strings.isArabic)
+                }
                 Text(
-                    text = localized?.overview ?: item.overview,
+                    text = resolvedOverview,
                     style = MaterialTheme.typography.bodyLarge,
                     color = TextPrimary,
                 )
@@ -352,9 +381,13 @@ fun MediaDetailScreen(
                         Icon(Icons.Default.HighQuality, contentDescription = null, tint = RoyalGold)
                         Spacer(modifier = Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(ver.categoryName, style = MaterialTheme.typography.titleSmall, color = TextPrimary)
                             Text(
-                                text = "${ver.qualityBadge} • ${ver.audioLabel} • ${ver.containerFormat}",
+                                text = LocalMetadataTranslator.translateLabel(ver.categoryName, strings.isArabic),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = TextPrimary,
+                            )
+                            Text(
+                                text = "${ver.qualityBadge} • ${LocalMetadataTranslator.translateLabel(ver.audioLabel, strings.isArabic)} • ${ver.containerFormat}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = TextSecondary,
                             )

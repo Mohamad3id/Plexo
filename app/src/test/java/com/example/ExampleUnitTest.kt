@@ -1,7 +1,12 @@
 package com.example
 
+import com.example.data.local.ServerConnectionEntity
+import com.example.data.local.ServerExpiryState
 import com.example.data.local.WatchHistoryEntity
 import com.example.data.network.OpenDemoCatalog
+import com.example.data.network.XtreamClient
+import com.example.data.sync.PlexoPairingBundle
+import com.example.data.sync.QrSyncManager
 import com.example.data.translation.LocalMetadataTranslator
 import com.example.model.CatalogQuickFilter
 import com.example.model.CatalogSortMode
@@ -9,6 +14,7 @@ import com.example.model.CategoryOrderHelper
 import com.example.model.EpgProgram
 import com.example.model.MediaItem
 import com.example.model.MediaType
+import com.example.model.OriginRegion
 import com.example.model.SubtitleColorOption
 import com.example.model.SubtitleStyleConfig
 import com.example.player.PlexoPlayerFactory
@@ -196,5 +202,97 @@ class ExampleUnitTest {
         assertTrue(demoSchedule.size >= 2)
         val style = SubtitleStyleConfig(fontSizeSp = 22f, colorOption = SubtitleColorOption.GOLD)
         assertEquals(22f, style.fontSizeSp, 0.01f)
+    }
+
+    @Test
+    fun unifiedOriginAndGenreFilter_matchesArabicAsianIndianForeignCorrectly() {
+        val items = listOf(
+            sampleItem("ar_1", "الحفرة المصرية", "أفلام عربي", MediaType.MOVIE, listOf("Drama")),
+            sampleItem("in_1", "Pathaan", "Bollywood Hindi", MediaType.MOVIE, listOf("Action")),
+            sampleItem("as_1", "Squid Game", "مسلسلات كورية وآسيوية", MediaType.SERIES, listOf("Thriller")),
+            sampleItem("en_1", "Dune", "English Movies", MediaType.MOVIE, listOf("Sci-Fi")),
+        )
+
+        val arabicOnly = CategoryOrderHelper.applyCatalogSortAndFilter(
+            items = items,
+            sortMode = CatalogSortMode.SERVER_ORDER,
+            quickFilter = CatalogQuickFilter.ALL,
+            favoriteIds = emptySet(),
+            selectedCategory = "الكل",
+            allLabel = "الكل",
+            originFilter = OriginRegion.ARABIC,
+        )
+        assertEquals(listOf("ar_1"), arabicOnly.map { it.id })
+
+        val indianOnly = CategoryOrderHelper.applyCatalogSortAndFilter(
+            items = items,
+            sortMode = CatalogSortMode.SERVER_ORDER,
+            quickFilter = CatalogQuickFilter.ALL,
+            favoriteIds = emptySet(),
+            selectedCategory = "الكل",
+            allLabel = "الكل",
+            originFilter = OriginRegion.INDIAN,
+        )
+        assertEquals(listOf("in_1"), indianOnly.map { it.id })
+
+        val asianOnly = CategoryOrderHelper.applyCatalogSortAndFilter(
+            items = items,
+            sortMode = CatalogSortMode.SERVER_ORDER,
+            quickFilter = CatalogQuickFilter.ALL,
+            favoriteIds = emptySet(),
+            selectedCategory = "الكل",
+            allLabel = "الكل",
+            originFilter = OriginRegion.ASIAN,
+        )
+        assertEquals(listOf("as_1"), asianOnly.map { it.id })
+
+        val foreignOnly = CategoryOrderHelper.applyCatalogSortAndFilter(
+            items = items,
+            sortMode = CatalogSortMode.SERVER_ORDER,
+            quickFilter = CatalogQuickFilter.ALL,
+            favoriteIds = emptySet(),
+            selectedCategory = "الكل",
+            allLabel = "الكل",
+            originFilter = OriginRegion.FOREIGN,
+        )
+        assertEquals(listOf("en_1"), foreignOnly.map { it.id })
+    }
+
+    @Test
+    fun serverExpiryState_classifiesActiveExpiringSoonAndExpiredAndBindsCodeServer() {
+        assertEquals("http://amlive.cc:80", XtreamClient.ACTIVATION_CODE_SERVER)
+        val now = 1_750_000_000_000L
+        val active = ServerConnectionEntity(
+            name = "Active",
+            authMethod = "XTREAM",
+            serverUrl = "http://amlive.cc:80",
+            username = "u",
+            password = "p",
+            activationCode = "",
+            m3uUrl = "",
+            expDateMs = now + 30L * 24L * 3600L * 1000L,
+            accountStatus = "Active",
+        )
+        val soon = active.copy(expDateMs = now + 3L * 24L * 3600L * 1000L)
+        val expiredByDate = active.copy(expDateMs = now - 10_000L)
+        val expiredByStatus = active.copy(expDateMs = now + 30L * 24L * 3600L * 1000L, accountStatus = "Expired")
+
+        assertEquals(ServerExpiryState.ACTIVE, active.expiryState(now))
+        assertEquals(ServerExpiryState.EXPIRING_SOON, soon.expiryState(now))
+        assertEquals(ServerExpiryState.EXPIRED, expiredByDate.expiryState(now))
+        assertEquals(ServerExpiryState.EXPIRED, expiredByStatus.expiryState(now))
+    }
+
+    @Test
+    fun qrSyncManager_generatesCompactCrispQrMatrixAndDetectsTvReceiveEndpoint() {
+        val url = "http://192.168.1.45:41234${QrSyncManager.TV_LOGIN_PATH}"
+        assertTrue(QrSyncManager.isTvReceiveEndpoint(url))
+        assertFalse(QrSyncManager.isTvReceiveEndpoint("plexo://sync?data=abc"))
+
+        val matrix = QrSyncManager.generateQrMatrix(url)
+        assertTrue(matrix != null && matrix.size in 21..60)
+        assertEquals(matrix!!.size * matrix.size, matrix.modules.size)
+        assertTrue(matrix.modules.any { it })
+        assertTrue(matrix.modules.any { !it })
     }
 }

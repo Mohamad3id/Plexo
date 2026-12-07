@@ -1,8 +1,9 @@
 package com.example.ui.screens
 
+import android.view.ViewGroup
+import androidx.annotation.OptIn
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,13 +20,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.ChildCare
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -36,7 +40,6 @@ import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsActive
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -51,6 +54,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -62,19 +66,28 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import com.example.data.local.ProfileCategoryConfigEntity
+import com.example.data.translation.LocalMetadataTranslator
 import com.example.localization.PlexoStrings
 import com.example.model.CategoryOrderHelper
 import com.example.model.ChannelEpgSummary
 import com.example.model.EpgProgram
 import com.example.model.MediaItem
 import com.example.model.MediaType
-import com.example.ui.components.SectionHeader
+import com.example.player.PlexoPlayerFactory
 import com.example.ui.components.tvFocusHighlight
 import com.example.ui.theme.BorderSubtle
 import com.example.ui.theme.ElevatedSlate
@@ -90,6 +103,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+@OptIn(UnstableApi::class)
 @Composable
 fun LiveTvScreen(
     strings: PlexoStrings,
@@ -107,32 +121,35 @@ fun LiveTvScreen(
     onPlayChannel: (MediaItem) -> Unit,
     onToggleFavorite: (String) -> Unit,
 ) {
+    val context = LocalContext.current
     val channels = remember(catalog) { catalog.filter { it.type == MediaType.LIVE } }
+    val categoryCounts = remember(channels) {
+        channels.groupingBy { it.categoryName.trim() }.eachCount()
+    }
     val visibleChannels = remember(channels, lockedCategories, unlockedCategories) {
         channels.filter { ch ->
             val cat = ch.categoryName.trim()
             cat !in lockedCategories || cat in unlockedCategories
         }
     }
-    val favoriteChannels = remember(visibleChannels, favoriteIds) {
-        visibleChannels.filter { it.id in favoriteIds }
+    val favoriteChannelsCount = remember(visibleChannels, favoriteIds) {
+        visibleChannels.count { it.id in favoriteIds }
     }
     val favFilterKey = "__LIVE_FAVORITES__"
     val orderedCategories = remember(channels, categoryConfigs) {
         CategoryOrderHelper.orderedVisibleCategories(channels, categoryConfigs, MediaType.LIVE)
     }
-    val bouquetEntries = remember(orderedCategories, channels, visibleChannels, favoriteChannels, strings.allLabel, strings.channelFavoritesTitle) {
+    val bouquetEntries = remember(orderedCategories, categoryCounts, visibleChannels.size, favoriteChannelsCount, strings.allLabel, strings.channelFavoritesTitle) {
         buildList {
-            add(Triple(favFilterKey, strings.channelFavoritesTitle, favoriteChannels.size))
+            add(Triple(favFilterKey, strings.channelFavoritesTitle, favoriteChannelsCount))
             add(Triple(strings.allLabel, strings.allLabel, visibleChannels.size))
             orderedCategories.forEach { cat ->
-                val count = channels.count { it.categoryName.trim() == cat }
-                add(Triple(cat, cat, count))
+                add(Triple(cat, cat, categoryCounts[cat] ?: 0))
             }
         }
     }
 
-    var selectedCategory by remember(bouquetEntries, strings.allLabel) {
+    var selectedCategory by remember(strings.allLabel) {
         mutableStateOf(strings.allLabel)
     }
 
@@ -147,11 +164,12 @@ fun LiveTvScreen(
         }
     }
 
-    var activeChannelId by remember(filtered) {
-        mutableStateOf(filtered.firstOrNull()?.id)
-    }
-    val activeIndex = remember(filtered, activeChannelId) {
-        filtered.indexOfFirst { it.id == activeChannelId }.takeIf { it >= 0 } ?: 0
+    // Track explicit channel clicked for live inline preview; second click opens Fullscreen.
+    var previewChannelId by remember { mutableStateOf<String?>(null) }
+    val resolvedPreviewId = previewChannelId?.takeIf { id -> filtered.any { it.id == id } }
+        ?: filtered.firstOrNull()?.id
+    val activeIndex = remember(filtered, resolvedPreviewId) {
+        filtered.indexOfFirst { it.id == resolvedPreviewId }.takeIf { it >= 0 } ?: 0
     }
     val currentChannel = filtered.getOrNull(activeIndex)
     val previousChannel = if (filtered.size > 1) {
@@ -161,6 +179,54 @@ fun LiveTvScreen(
         filtered[(activeIndex + 1) % filtered.size]
     } else null
 
+    var isPreviewMuted by remember { mutableStateOf(false) }
+
+    // Dedicated Live Inline Preview Player (released immediately when navigating away or entering fullscreen)
+    val previewController = remember(context) {
+        runCatching { PlexoPlayerFactory.createController(context) }.getOrNull()
+    }
+    var previewError by remember { mutableStateOf(false) }
+
+    DisposableEffect(previewController) {
+        val player = previewController?.player
+        val listener = object : Player.Listener {
+            override fun onPlayerError(error: PlaybackException) {
+                previewError = true
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY) {
+                    previewError = false
+                }
+            }
+        }
+        player?.addListener(listener)
+        onDispose {
+            runCatching {
+                player?.removeListener(listener)
+                player?.stop()
+                player?.release()
+            }
+        }
+    }
+
+    LaunchedEffect(currentChannel?.id, currentChannel?.streamUrl, isPreviewMuted) {
+        val player = previewController?.player ?: return@LaunchedEffect
+        val ch = currentChannel
+        previewError = false
+        player.volume = if (isPreviewMuted) 0f else 1f
+        if (ch == null || ch.streamUrl.isBlank()) {
+            player.stop()
+        } else {
+            runCatching {
+                previewController.setUserAgent(PlexoPlayerFactory.UA_IPTV_SMARTERS)
+                player.setMediaItem(PlexoPlayerFactory.buildMediaItem(ch.streamUrl, isOffline = false))
+                player.prepare()
+                player.playWhenReady = true
+            }
+        }
+    }
+
     LaunchedEffect(filtered, currentChannel?.id) {
         val batch = buildList {
             if (currentChannel != null) add(currentChannel)
@@ -169,6 +235,14 @@ fun LiveTvScreen(
         if (batch.isNotEmpty()) {
             onLoadEpgForChannels(batch)
         }
+    }
+
+    val openFullscreenChannel: (MediaItem) -> Unit = { ch ->
+        runCatching {
+            previewController?.player?.playWhenReady = false
+            previewController?.player?.stop()
+        }
+        onPlayChannel(ch)
     }
 
     Column(
@@ -186,7 +260,7 @@ fun LiveTvScreen(
                     .padding(horizontal = 16.dp, vertical = 4.dp),
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(Icons.Default.ChildCare, contentDescription = null, tint = LiveEmerald)
@@ -200,271 +274,26 @@ fun LiveTvScreen(
             }
         }
 
-        // Current / Previous / Next Channel Bar with Bouquet & Thumbnail Preview
-        if (currentChannel != null) {
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                colors = CardDefaults.cardColors(containerColor = MidnightSurface),
-                border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.48f)),
-                shape = RoundedCornerShape(16.dp),
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(PlexoCrimson.copy(alpha = 0.14f), RoyalGold.copy(alpha = 0.08f), Color.Transparent)
-                            )
-                        )
-                        .padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        ChannelThumbnailBox(
-                            channel = currentChannel,
-                            channelNumber = activeIndex + 1,
-                            width = 92.dp,
-                            height = 54.dp,
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Surface(color = LiveEmerald, shape = RoundedCornerShape(4.dp)) {
-                                    Text(
-                                        text = strings.currentChannelLabel,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = ObsidianBlack,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
-                                    )
-                                }
-                                Text(
-                                    text = currentChannel.qualityLabel,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = RoyalGold,
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = currentChannel.title,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = TextPrimary,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = "${strings.bouquetsTitle}: ${currentChannel.categoryName}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = TextSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        Button(
-                            onClick = { onPlayChannel(currentChannel) },
-                            colors = ButtonDefaults.buttonColors(containerColor = PlexoCrimson),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                            modifier = Modifier
-                                .height(42.dp)
-                                .tvFocusHighlight(RoundedCornerShape(12.dp))
-                                .testTag("live_play_selected_fullscreen"),
-                        ) {
-                            Icon(Icons.Default.Fullscreen, contentDescription = strings.fullscreenModeLabel, tint = Color.White, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(strings.watchNow, style = MaterialTheme.typography.labelSmall, color = Color.White)
-                        }
-                    }
-
-                    // EPG Guide Strip (Now Playing + Up Next + Reminder)
-                    val currentEpg = epgMap[currentChannel.id]
-                    val currentProgram = currentEpg?.current
-                    val nextProgram = currentEpg?.next
-                    if (currentProgram != null) {
-                        val formatter = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
-                        Surface(
-                            color = ElevatedSlate.copy(alpha = 0.72f),
-                            border = BorderStroke(1.dp, BorderSubtle),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Text(
-                                        text = "${strings.epgNowLabel}: ${currentProgram.title}",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = LiveEmerald,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    Text(
-                                        text = "${formatter.format(Date(currentProgram.startTimeMs))}–${formatter.format(Date(currentProgram.endTimeMs))}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = RoyalGold,
-                                    )
-                                }
-                                LinearProgressIndicator(
-                                    progress = { currentProgram.progressAt() },
-                                    color = LiveEmerald,
-                                    trackColor = ObsidianBlack,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(4.dp)
-                                        .clip(RoundedCornerShape(2.dp)),
-                                )
-                                if (nextProgram != null) {
-                                    val isReminded = nextProgram.id in scheduledReminderIds
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        modifier = Modifier.fillMaxWidth(),
-                                    ) {
-                                        Text(
-                                            text = "${strings.epgNextLabel}: ${nextProgram.title} (${formatter.format(Date(nextProgram.startTimeMs))})",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = TextSecondary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                        Surface(
-                                            onClick = { onToggleReminder(currentChannel, nextProgram) },
-                                            color = if (isReminded) LiveEmerald.copy(alpha = 0.2f) else PlexoCrimson.copy(alpha = 0.16f),
-                                            shape = RoundedCornerShape(8.dp),
-                                            modifier = Modifier
-                                                .tvFocusHighlight(RoundedCornerShape(8.dp))
-                                                .testTag("epg_reminder_button"),
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                            ) {
-                                                Icon(
-                                                    imageVector = if (isReminded) Icons.Default.NotificationsActive else Icons.Default.Notifications,
-                                                    contentDescription = strings.epgRemindMe,
-                                                    tint = if (isReminded) LiveEmerald else RoyalGold,
-                                                    modifier = Modifier.size(14.dp),
-                                                )
-                                                Spacer(modifier = Modifier.width(4.dp))
-                                                Text(
-                                                    text = if (isReminded) strings.epgReminderSet else strings.epgRemindMe,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = if (isReminded) LiveEmerald else RoyalGold,
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // Up/Down Channel Switching Strip (Previous ▲ | Next ▼)
-                    if (previousChannel != null && nextChannel != null) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            OutlinedButton(
-                                onClick = {
-                                    activeChannelId = previousChannel.id
-                                    onPlayChannel(previousChannel)
-                                },
-                                border = BorderStroke(1.dp, BorderSubtle),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(44.dp)
-                                    .tvFocusHighlight(RoundedCornerShape(12.dp))
-                                    .testTag("live_prev_channel_btn"),
-                            ) {
-                                Icon(Icons.Default.KeyboardArrowUp, contentDescription = strings.previousChannelLabel, tint = RoyalGold, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(strings.previousChannelLabel, style = MaterialTheme.typography.labelSmall, color = RoyalGold, maxLines = 1)
-                                    Text(previousChannel.title, style = MaterialTheme.typography.bodySmall, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                            }
-
-                            OutlinedButton(
-                                onClick = {
-                                    activeChannelId = nextChannel.id
-                                    onPlayChannel(nextChannel)
-                                },
-                                border = BorderStroke(1.dp, BorderSubtle),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(44.dp)
-                                    .tvFocusHighlight(RoundedCornerShape(12.dp))
-                                    .testTag("live_next_channel_btn"),
-                            ) {
-                                Icon(Icons.Default.KeyboardArrowDown, contentDescription = strings.nextChannelLabel, tint = LiveEmerald, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(strings.nextChannelLabel, style = MaterialTheme.typography.labelSmall, color = LiveEmerald, maxLines = 1)
-                                    Text(nextChannel.title, style = MaterialTheme.typography.bodySmall, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        } else {
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                colors = CardDefaults.cardColors(containerColor = MidnightSurface),
-                border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.4f)),
-                shape = RoundedCornerShape(14.dp),
-            ) {
-                Row(
-                    modifier = Modifier.padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = RoyalGold)
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text(
-                        text = if (strings.isArabic) "محرك تحسين الصورة الفوري للقنوات المباشرة" else "Live Channel Picture Enhancement Ready",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = RoyalGold,
-                    )
-                }
-            }
-        }
-
-        // Simultaneous Two-Pane Bouquets ("الباقات") + Channels ("القنوات") Guide
         BoxWithConstraints(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
         ) {
             val isWide = maxWidth >= 600.dp
-            val bouquetPaneWidth = if (isWide) 220.dp else 128.dp
-            val selectedBouquetLabel = bouquetEntries.firstOrNull { it.first == selectedCategory }?.second ?: strings.allLabel
+            val bouquetPaneWidth = if (isWide) 196.dp else 118.dp
+            val selectedBouquetRaw = bouquetEntries.firstOrNull { it.first == selectedCategory }?.second ?: strings.allLabel
+            val selectedBouquetLabel = remember(selectedBouquetRaw, strings.isArabic) {
+                if (selectedBouquetRaw == strings.allLabel || selectedBouquetRaw == strings.channelFavoritesTitle) {
+                    selectedBouquetRaw
+                } else {
+                    LocalMetadataTranslator.translateLabel(selectedBouquetRaw, strings.isArabic)
+                }
+            }
 
-            Row(modifier = Modifier.fillMaxSize()) {
-                // Start Pane: Bouquets / Packages ("الباقات")
+            // Shared Vertical Bouquets Column
+            val bouquetsPane: @Composable (Modifier) -> Unit = { mod ->
                 Column(
-                    modifier = Modifier
-                        .width(bouquetPaneWidth)
-                        .fillMaxHeight()
-                        .background(MidnightSurface.copy(alpha = 0.65f)),
+                    modifier = mod.background(MidnightSurface.copy(alpha = 0.72f)),
                 ) {
                     Row(
                         modifier = Modifier
@@ -495,6 +324,10 @@ fun LiveTvScreen(
                         items(bouquetEntries, key = { "bouquet_${it.first}" }) { (key, label, count) ->
                             val selected = selectedCategory == key
                             val isLockedBouquet = key in lockedCategories && key !in unlockedCategories
+                            val localizedLabel = remember(label, strings.isArabic) {
+                                if (key == favFilterKey || key == strings.allLabel) label
+                                else LocalMetadataTranslator.translateLabel(label, strings.isArabic)
+                            }
                             Surface(
                                 onClick = {
                                     if (isLockedBouquet) {
@@ -533,7 +366,7 @@ fun LiveTvScreen(
                                             Spacer(modifier = Modifier.width(4.dp))
                                         }
                                         Text(
-                                            text = label,
+                                            text = localizedLabel,
                                             style = MaterialTheme.typography.labelMedium,
                                             color = if (selected) Color.White else TextPrimary,
                                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
@@ -551,15 +384,11 @@ fun LiveTvScreen(
                         }
                     }
                 }
+            }
 
-                VerticalDivider(color = BorderSubtle, thickness = 1.dp)
-
-                // End Pane: Channels ("القنوات") belonging to selected bouquet
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
-                ) {
+            // Shared Vertical Channels Column (1st click = Live Preview, 2nd click = Fullscreen, Sibling 48.dp Favorite Heart)
+            val channelsPane: @Composable (Modifier) -> Unit = { mod ->
+                Column(modifier = mod) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -600,7 +429,7 @@ fun LiveTvScreen(
                         }
                     } else {
                         LazyColumn(
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier
                                 .fillMaxSize()
@@ -608,91 +437,461 @@ fun LiveTvScreen(
                         ) {
                             itemsIndexed(filtered, key = { _, it -> it.id }) { idx, ch ->
                                 val isFav = ch.id in favoriteIds
-                                val isSelected = ch.id == currentChannel?.id
-                                Card(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .tvFocusHighlight(RoundedCornerShape(14.dp))
-                                        .clickable {
-                                            activeChannelId = ch.id
-                                            onPlayChannel(ch)
-                                        }
-                                        .testTag("live_channel_${ch.id}"),
-                                    colors = CardDefaults.cardColors(
-                                        containerColor = if (isSelected) MidnightSurface else ElevatedSlate,
-                                    ),
-                                    border = BorderStroke(
-                                        width = if (isSelected) 1.6.dp else 1.dp,
-                                        color = if (isSelected) RoyalGold else BorderSubtle,
-                                    ),
-                                    shape = RoundedCornerShape(14.dp),
+                                val isPreviewing = ch.id == currentChannel?.id
+                                val localizedCat = remember(ch.categoryName, strings.isArabic) {
+                                    LocalMetadataTranslator.translateLabel(ch.categoryName, strings.isArabic)
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
-                                    Row(
-                                        modifier = Modifier.padding(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        ChannelThumbnailBox(
-                                            channel = ch,
-                                            channelNumber = idx + 1,
-                                            width = if (isWide) 94.dp else 68.dp,
-                                            height = if (isWide) 56.dp else 44.dp,
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(7.dp)
-                                                        .clip(CircleShape)
-                                                        .background(LiveEmerald)
-                                                )
-                                                Spacer(modifier = Modifier.width(4.dp))
-                                                Text(ch.qualityLabel, style = MaterialTheme.typography.labelSmall, color = RoyalGold, maxLines = 1)
+                                    Surface(
+                                        onClick = {
+                                            if (previewChannelId == ch.id) {
+                                                openFullscreenChannel(ch)
+                                            } else {
+                                                previewChannelId = ch.id
                                             }
-                                            Text(
-                                                text = ch.title,
-                                                style = MaterialTheme.typography.titleSmall,
-                                                color = if (isSelected) RoyalGold else TextPrimary,
-                                                fontWeight = FontWeight.SemiBold,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
+                                        },
+                                        color = if (isPreviewing) MidnightSurface else ElevatedSlate,
+                                        border = BorderStroke(
+                                            width = if (isPreviewing) 1.6.dp else 1.dp,
+                                            color = if (isPreviewing) RoyalGold else BorderSubtle,
+                                        ),
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .tvFocusHighlight(RoundedCornerShape(14.dp))
+                                            .testTag("live_channel_${ch.id}"),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            ChannelThumbnailBox(
+                                                channel = ch,
+                                                channelNumber = idx + 1,
+                                                width = if (isWide) 78.dp else 60.dp,
+                                                height = if (isWide) 48.dp else 40.dp,
                                             )
-                                            val rowProg = epgMap[ch.id]?.current
-                                            if (rowProg != null) {
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(7.dp)
+                                                            .clip(CircleShape)
+                                                            .background(if (isPreviewing) PlexoCrimson else LiveEmerald)
+                                                    )
+                                                    Spacer(modifier = Modifier.width(4.dp))
+                                                    Text(
+                                                        text = if (isPreviewing) "${strings.livePreviewBadge} • ${ch.qualityLabel}" else ch.qualityLabel,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = if (isPreviewing) LiveEmerald else RoyalGold,
+                                                        maxLines = 1,
+                                                    )
+                                                }
                                                 Text(
-                                                    text = "${strings.epgNowLabel}: ${rowProg.title}",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = LiveEmerald,
+                                                    text = ch.title,
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    color = if (isPreviewing) RoyalGold else TextPrimary,
+                                                    fontWeight = FontWeight.SemiBold,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis,
                                                 )
-                                            } else {
+                                                val rowProg = epgMap[ch.id]?.current
                                                 Text(
-                                                    text = ch.categoryName,
+                                                    text = if (rowProg != null) "${strings.epgNowLabel}: ${rowProg.title}" else localizedCat,
                                                     style = MaterialTheme.typography.labelSmall,
-                                                    color = TextSecondary,
+                                                    color = if (rowProg != null) LiveEmerald else TextSecondary,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis,
                                                 )
                                             }
                                         }
-                                        IconButton(
-                                            onClick = { onToggleFavorite(ch.id) },
-                                            modifier = Modifier
-                                                .size(36.dp)
-                                                .tvFocusHighlight(CircleShape),
-                                        ) {
+                                    }
+
+                                    // Separate D-pad focusable Favorite toggle button (never trapped inside parent Card click)
+                                    Surface(
+                                        onClick = { onToggleFavorite(ch.id) },
+                                        color = if (isFav) PlexoCrimson.copy(alpha = 0.18f) else ElevatedSlate,
+                                        border = BorderStroke(1.dp, if (isFav) PlexoCrimson else BorderSubtle),
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .tvFocusHighlight(RoundedCornerShape(12.dp))
+                                            .testTag("live_fav_${ch.id}"),
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
                                             Icon(
                                                 imageVector = if (isFav) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                                                contentDescription = "Favorite",
+                                                contentDescription = strings.addToFavorites,
                                                 tint = if (isFav) PlexoCrimson else TextSecondary,
-                                                modifier = Modifier.size(18.dp),
+                                                modifier = Modifier.size(20.dp),
                                             )
                                         }
                                     }
                                 }
                             }
                         }
+                    }
+                }
+            }
+
+            // Shared Side Live Video Preview Pane
+            val sidePreviewPane: @Composable (Modifier, Boolean) -> Unit = { mod, compactMode ->
+                Column(
+                    modifier = mod
+                        .background(MidnightSurface.copy(alpha = 0.5f))
+                        .then(if (!compactMode) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    // Live Video Box (Click video box to jump to Fullscreen!)
+                    Surface(
+                        onClick = { if (currentChannel != null) openFullscreenChannel(currentChannel) },
+                        color = ObsidianBlack,
+                        border = BorderStroke(1.5.dp, RoyalGold.copy(alpha = 0.65f)),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(
+                                if (compactMode) Modifier.height(176.dp)
+                                else Modifier.aspectRatio(16f / 9f)
+                            )
+                            .tvFocusHighlight(RoundedCornerShape(16.dp))
+                            .testTag("live_inline_preview_box"),
+                    ) {
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            val player = previewController?.player
+                            if (player != null && currentChannel != null && currentChannel.streamUrl.isNotBlank() && !previewError) {
+                                AndroidView(
+                                    factory = { ctx ->
+                                        PlayerView(ctx).apply {
+                                            useController = false
+                                            resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                            layoutParams = ViewGroup.LayoutParams(
+                                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                            )
+                                            this.player = player
+                                        }
+                                    },
+                                    update = { pv ->
+                                        if (pv.player !== player) pv.player = player
+                                    },
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            } else if (currentChannel != null) {
+                                AsyncImage(
+                                    model = currentChannel.posterUrl.ifBlank { currentChannel.backdropUrl },
+                                    contentDescription = currentChannel.title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
+
+                            // Top-start Live Preview badge
+                            Surface(
+                                color = PlexoCrimson.copy(alpha = 0.9f),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .padding(8.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(7.dp)
+                                            .clip(CircleShape)
+                                            .background(Color.White)
+                                    )
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text(
+                                        text = strings.livePreviewBadge,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                            }
+
+                            // Top-end Sound Mute Toggle
+                            IconButton(
+                                onClick = { isPreviewMuted = !isPreviewMuted },
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(4.dp)
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(ObsidianBlack.copy(alpha = 0.65f))
+                                    .tvFocusHighlight(CircleShape),
+                            ) {
+                                Icon(
+                                    imageVector = if (isPreviewMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                                    contentDescription = strings.audioVolumeLabel,
+                                    tint = if (isPreviewMuted) ErrorRose else RoyalGold,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+
+                            // Bottom Hint Overlay
+                            Surface(
+                                color = ObsidianBlack.copy(alpha = 0.72f),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .padding(8.dp),
+                            ) {
+                                Text(
+                                    text = strings.tapAgainFullscreenHint,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = RoyalGold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
+                    }
+
+                    if (currentChannel != null) {
+                        val isCurrentFav = currentChannel.id in favoriteIds
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = currentChannel.title,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = TextPrimary,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = "${strings.bouquetsTitle}: ${LocalMetadataTranslator.translateLabel(currentChannel.categoryName, strings.isArabic)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+
+                            IconButton(
+                                onClick = { onToggleFavorite(currentChannel.id) },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .background(ElevatedSlate)
+                                    .tvFocusHighlight(CircleShape)
+                                    .testTag("preview_favorite_button"),
+                            ) {
+                                Icon(
+                                    imageVector = if (isCurrentFav) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                                    contentDescription = strings.addToFavorites,
+                                    tint = if (isCurrentFav) PlexoCrimson else TextPrimary,
+                                )
+                            }
+
+                            Button(
+                                onClick = { openFullscreenChannel(currentChannel) },
+                                colors = ButtonDefaults.buttonColors(containerColor = PlexoCrimson),
+                                contentPadding = PaddingValues(horizontal = 12.dp),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .tvFocusHighlight(RoundedCornerShape(12.dp))
+                                    .testTag("live_play_selected_fullscreen"),
+                            ) {
+                                Icon(Icons.Default.Fullscreen, contentDescription = strings.fullscreenModeLabel, tint = Color.White, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(strings.fullscreenModeLabel, style = MaterialTheme.typography.labelMedium, color = Color.White, maxLines = 1)
+                            }
+                        }
+
+                        // EPG Guide Strip (Now Playing + Up Next + Reminder)
+                        val currentEpg = epgMap[currentChannel.id]
+                        val currentProgram = currentEpg?.current
+                        val nextProgram = currentEpg?.next
+                        if (currentProgram != null) {
+                            val formatter = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+                            Surface(
+                                color = ElevatedSlate.copy(alpha = 0.72f),
+                                border = BorderStroke(1.dp, BorderSubtle),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Text(
+                                            text = "${strings.epgNowLabel}: ${currentProgram.title}",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = LiveEmerald,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        Text(
+                                            text = "${formatter.format(Date(currentProgram.startTimeMs))}–${formatter.format(Date(currentProgram.endTimeMs))}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = RoyalGold,
+                                        )
+                                    }
+                                    LinearProgressIndicator(
+                                        progress = { currentProgram.progressAt() },
+                                        color = LiveEmerald,
+                                        trackColor = ObsidianBlack,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(4.dp)
+                                            .clip(RoundedCornerShape(2.dp)),
+                                    )
+                                    if (nextProgram != null) {
+                                        val isReminded = nextProgram.id in scheduledReminderIds
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            modifier = Modifier.fillMaxWidth(),
+                                        ) {
+                                            Text(
+                                                text = "${strings.epgNextLabel}: ${nextProgram.title} (${formatter.format(Date(nextProgram.startTimeMs))})",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = TextSecondary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            Surface(
+                                                onClick = { onToggleReminder(currentChannel, nextProgram) },
+                                                color = if (isReminded) LiveEmerald.copy(alpha = 0.2f) else PlexoCrimson.copy(alpha = 0.16f),
+                                                shape = RoundedCornerShape(8.dp),
+                                                modifier = Modifier
+                                                    .tvFocusHighlight(RoundedCornerShape(8.dp))
+                                                    .testTag("epg_reminder_button"),
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                ) {
+                                                    Icon(
+                                                        imageVector = if (isReminded) Icons.Default.NotificationsActive else Icons.Default.Notifications,
+                                                        contentDescription = strings.epgRemindMe,
+                                                        tint = if (isReminded) LiveEmerald else RoyalGold,
+                                                        modifier = Modifier.size(14.dp),
+                                                    )
+                                                    Spacer(modifier = Modifier.width(4.dp))
+                                                    Text(
+                                                        text = if (isReminded) strings.epgReminderSet else strings.epgRemindMe,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = if (isReminded) LiveEmerald else RoyalGold,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Up/Down Preview Switching Buttons
+                        if (previousChannel != null && nextChannel != null && !compactMode) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                OutlinedButton(
+                                    onClick = { previewChannelId = previousChannel.id },
+                                    border = BorderStroke(1.dp, BorderSubtle),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(46.dp)
+                                        .tvFocusHighlight(RoundedCornerShape(12.dp))
+                                        .testTag("live_prev_channel_btn"),
+                                ) {
+                                    Icon(Icons.Default.KeyboardArrowUp, contentDescription = strings.previousChannelLabel, tint = RoyalGold, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(previousChannel.title, style = MaterialTheme.typography.labelSmall, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+
+                                OutlinedButton(
+                                    onClick = { previewChannelId = nextChannel.id },
+                                    border = BorderStroke(1.dp, BorderSubtle),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(46.dp)
+                                        .tvFocusHighlight(RoundedCornerShape(12.dp))
+                                        .testTag("live_next_channel_btn"),
+                                ) {
+                                    Icon(Icons.Default.KeyboardArrowDown, contentDescription = strings.nextChannelLabel, tint = LiveEmerald, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(nextChannel.title, style = MaterialTheme.typography.labelSmall, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (isWide) {
+                // Wide / TV / Tablet: Vertical Bouquets | Vertical Channels | Side Live Preview Pane
+                Row(modifier = Modifier.fillMaxSize()) {
+                    bouquetsPane(
+                        Modifier
+                            .width(bouquetPaneWidth)
+                            .fillMaxHeight()
+                    )
+                    VerticalDivider(color = BorderSubtle, thickness = 1.dp)
+                    channelsPane(
+                        Modifier
+                            .weight(1.05f)
+                            .fillMaxHeight()
+                    )
+                    VerticalDivider(color = BorderSubtle, thickness = 1.dp)
+                    sidePreviewPane(
+                        Modifier
+                            .weight(0.95f)
+                            .fillMaxHeight(),
+                        false,
+                    )
+                }
+            } else {
+                // Portrait Phone: Compact Live Preview on top + Vertical Bouquets & Vertical Channels below
+                Column(modifier = Modifier.fillMaxSize()) {
+                    sidePreviewPane(
+                        Modifier
+                            .fillMaxWidth(),
+                        true,
+                    )
+                    HorizontalDivider(color = BorderSubtle, thickness = 1.dp)
+                    Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        bouquetsPane(
+                            Modifier
+                                .width(bouquetPaneWidth)
+                                .fillMaxHeight()
+                        )
+                        VerticalDivider(color = BorderSubtle, thickness = 1.dp)
+                        channelsPane(
+                            Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                        )
                     }
                 }
             }
@@ -704,8 +903,8 @@ fun LiveTvScreen(
 fun ChannelThumbnailBox(
     channel: MediaItem,
     channelNumber: Int?,
-    width: androidx.compose.ui.unit.Dp,
-    height: androidx.compose.ui.unit.Dp,
+    width: Dp,
+    height: Dp,
 ) {
     Box(
         modifier = Modifier
@@ -722,7 +921,7 @@ fun ChannelThumbnailBox(
             imageVector = Icons.Default.LiveTv,
             contentDescription = null,
             tint = PlexoCrimson.copy(alpha = 0.55f),
-            modifier = Modifier.size(26.dp),
+            modifier = Modifier.size(24.dp),
         )
         val thumb = channel.posterUrl.ifBlank { channel.backdropUrl }
         if (thumb.isNotBlank()) {

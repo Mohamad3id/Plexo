@@ -39,6 +39,15 @@ enum class DownloadStatus {
     PAUSED,
 }
 
+enum class OriginRegion {
+    ALL,
+    ARABIC,
+    FOREIGN,
+    ASIAN,
+    INDIAN,
+    TURKISH,
+}
+
 data class MediaItem(
     val id: String,
     val serverId: Long,

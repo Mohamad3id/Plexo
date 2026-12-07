@@ -3,6 +3,12 @@ package com.example.data.local
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
+enum class ServerExpiryState {
+    ACTIVE,
+    EXPIRING_SOON,
+    EXPIRED,
+}
+
 @Entity(tableName = "server_connections")
 data class ServerConnectionEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -15,7 +21,23 @@ data class ServerConnectionEntity(
     val m3uUrl: String,
     val isDemo: Boolean = false,
     val lastSyncedAt: Long = System.currentTimeMillis(),
-)
+    val expDateMs: Long = 0L,
+    val accountStatus: String = "Active",
+) {
+    fun expiryState(nowMs: Long = System.currentTimeMillis()): ServerExpiryState {
+        if (isDemo) return ServerExpiryState.ACTIVE
+        val statusTrim = accountStatus.trim()
+        if (statusTrim.isNotEmpty() && !statusTrim.equals("Active", ignoreCase = true)) {
+            return ServerExpiryState.EXPIRED
+        }
+        if (expDateMs > 0L) {
+            if (expDateMs <= nowMs) return ServerExpiryState.EXPIRED
+            val sevenDaysMs = 7L * 24L * 3600L * 1000L
+            if ((expDateMs - nowMs) <= sevenDaysMs) return ServerExpiryState.EXPIRING_SOON
+        }
+        return ServerExpiryState.ACTIVE
+    }
+}
 
 @Entity(tableName = "user_profiles")
 data class UserProfileEntity(

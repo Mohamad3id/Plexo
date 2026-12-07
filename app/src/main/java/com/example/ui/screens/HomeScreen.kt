@@ -25,6 +25,8 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.ChildCare
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -279,12 +281,7 @@ fun HomeScreen(
                             color = MidnightSurface,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(410.dp)
-                                .tvFocusHighlight(RoundedCornerShape(22.dp))
-                                .clickable {
-                                    if (featured.type == MediaType.LIVE) onPlayNow(featured)
-                                    else onSelectMedia(featured.id)
-                                },
+                                .height(410.dp),
                         ) {
                             Box(modifier = Modifier.fillMaxSize()) {
                                 AsyncImage(
@@ -349,6 +346,43 @@ fun HomeScreen(
                                             Icon(Icons.Default.Star, contentDescription = null, tint = RoyalGold, modifier = Modifier.size(13.dp))
                                             Spacer(modifier = Modifier.width(3.dp))
                                             Text(String.format("%.1f", featured.rating), style = MaterialTheme.typography.labelSmall, color = TextPrimary)
+                                        }
+                                    }
+                                }
+
+                                // TV-friendly Hero Carousel Prev/Next Controls
+                                if (heroShowcaseList.size > 1) {
+                                    Row(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(12.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        IconButton(
+                                            onClick = {
+                                                val prev = (pagerState.currentPage - 1 + heroShowcaseList.size) % heroShowcaseList.size
+                                                scope.launch { pagerState.animateScrollToPage(prev) }
+                                            },
+                                            modifier = Modifier
+                                                .size(40.dp)
+                                                .clip(CircleShape)
+                                                .background(ObsidianBlack.copy(alpha = 0.7f))
+                                                .tvFocusHighlight(CircleShape),
+                                        ) {
+                                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Previous", tint = TextPrimary)
+                                        }
+                                        IconButton(
+                                            onClick = {
+                                                val next = (pagerState.currentPage + 1) % heroShowcaseList.size
+                                                scope.launch { pagerState.animateScrollToPage(next) }
+                                            },
+                                            modifier = Modifier
+                                                .size(40.dp)
+                                                .clip(CircleShape)
+                                                .background(ObsidianBlack.copy(alpha = 0.7f))
+                                                .tvFocusHighlight(CircleShape),
+                                        ) {
+                                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Next", tint = TextPrimary)
                                         }
                                     }
                                 }
@@ -448,7 +482,9 @@ fun HomeScreen(
                                             shape = RoundedCornerShape(10.dp),
                                             modifier = Modifier
                                                 .weight(1.1f)
-                                                .tvFocusHighlight(RoundedCornerShape(10.dp)),
+                                                .height(48.dp)
+                                                .tvFocusHighlight(RoundedCornerShape(10.dp))
+                                                .testTag("hero_watch_now_button"),
                                         ) {
                                             Icon(Icons.Default.PlayArrow, contentDescription = null)
                                             Spacer(modifier = Modifier.width(4.dp))
@@ -464,7 +500,9 @@ fun HomeScreen(
                                             ),
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .tvFocusHighlight(RoundedCornerShape(10.dp)),
+                                                .height(48.dp)
+                                                .tvFocusHighlight(RoundedCornerShape(10.dp))
+                                                .testTag("hero_more_info_button"),
                                         ) {
                                             Icon(Icons.Default.Info, contentDescription = null, modifier = Modifier.size(18.dp))
                                             Spacer(modifier = Modifier.width(4.dp))
@@ -474,7 +512,9 @@ fun HomeScreen(
                                             onClick = { onToggleFavorite(featured.id) },
                                             border = BorderStroke(1.dp, if (isFav) PlexoCrimson else BorderSubtle),
                                             shape = RoundedCornerShape(10.dp),
-                                            modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
+                                            modifier = Modifier
+                                                .height(48.dp)
+                                                .tvFocusHighlight(RoundedCornerShape(10.dp)),
                                         ) {
                                             Icon(
                                                 imageVector = if (isFav) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
@@ -712,7 +752,12 @@ fun HomeScreen(
                                         Text("LIVE • ${ch.qualityLabel}", style = MaterialTheme.typography.labelSmall, color = LiveEmerald)
                                     }
                                     Text(ch.title, style = MaterialTheme.typography.titleSmall, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(ch.categoryName, style = MaterialTheme.typography.bodySmall, color = TextSecondary, maxLines = 1)
+                                    Text(
+                                        text = LocalMetadataTranslator.translateLabel(ch.categoryName, strings.isArabic),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TextSecondary,
+                                        maxLines = 1,
+                                    )
                                 }
                             }
                         }
@@ -876,9 +921,7 @@ private fun NetflixLatestMovieCard(
 
     Card(
         modifier = Modifier
-            .width(276.dp)
-            .tvFocusHighlight(RoundedCornerShape(16.dp))
-            .clickable(onClick = onSelectMedia)
+            .width(292.dp)
             .testTag("latest_movie_card_${movie.id}"),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = ElevatedSlate),
@@ -1022,7 +1065,9 @@ private fun NetflixLatestMovieCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                val genreLine = translatedGenres.take(3).joinToString(" • ").ifBlank { movie.categoryName }
+                val genreLine = translatedGenres.take(3).joinToString(" • ").ifBlank {
+                    LocalMetadataTranslator.translateLabel(movie.categoryName, strings.isArabic)
+                }
                 Text(
                     text = genreLine,
                     style = MaterialTheme.typography.labelSmall,
@@ -1052,7 +1097,9 @@ private fun NetflixLatestMovieCard(
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier
                             .weight(1f)
-                            .tvFocusHighlight(RoundedCornerShape(10.dp)),
+                            .height(44.dp)
+                            .tvFocusHighlight(RoundedCornerShape(10.dp))
+                            .testTag("latest_watch_${movie.id}"),
                     ) {
                         Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
@@ -1063,9 +1110,15 @@ private fun NetflixLatestMovieCard(
                         border = BorderStroke(1.dp, BorderSubtle),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                         shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(44.dp)
+                            .tvFocusHighlight(RoundedCornerShape(10.dp))
+                            .testTag("latest_info_${movie.id}"),
                     ) {
-                        Icon(Icons.Default.Info, contentDescription = strings.moreInfoLabel, tint = TextPrimary, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.Info, contentDescription = strings.moreInfoLabel, tint = RoyalGold, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(strings.moreInfoLabel, style = MaterialTheme.typography.labelSmall, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }

@@ -96,6 +96,23 @@ import com.example.ui.theme.RoyalGold
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.Immutable
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import com.example.data.translation.LocalMetadataTranslator
+
+@Immutable
+data class TopNavTabItem(
+    val label: String,
+    val icon: ImageVector,
+    val selected: Boolean,
+    val testTag: String,
+    val onClick: () -> Unit,
+)
+
 @Composable
 fun rememberIsTvDevice(): Boolean {
     val context = LocalContext.current
@@ -126,6 +143,8 @@ fun PlexoTopBar(
     strings: PlexoStrings,
     activeProfile: UserProfileEntity?,
     unreadNotifications: Int,
+    navTabs: List<TopNavTabItem> = emptyList(),
+    showNavTabs: Boolean = false,
     onOpenSearch: () -> Unit,
     onOpenQrPairing: () -> Unit,
     onOpenNotifications: () -> Unit,
@@ -136,7 +155,8 @@ fun PlexoTopBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .background(MidnightSurface.copy(alpha = 0.72f))
+            .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
@@ -145,7 +165,7 @@ fun PlexoTopBar(
                 shape = RoundedCornerShape(10.dp),
                 color = ObsidianBlack,
                 border = BorderStroke(1.2.dp, Brush.linearGradient(listOf(PlexoCrimson, RoyalGold))),
-                modifier = Modifier.size(38.dp),
+                modifier = Modifier.size(36.dp),
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.plexo_app_icon_fg),
@@ -158,8 +178,8 @@ fun PlexoTopBar(
             Text(
                 text = "PLEXO",
                 style = MaterialTheme.typography.titleLarge,
-                color = TextPrimary,
-                fontWeight = FontWeight.Bold,
+                color = PlexoCrimson,
+                fontWeight = FontWeight.ExtraBold,
                 maxLines = 1,
             )
             Spacer(modifier = Modifier.width(6.dp))
@@ -174,6 +194,52 @@ fun PlexoTopBar(
                     color = RoyalGold,
                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                 )
+            }
+        }
+
+        if (showNavTabs && navTabs.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 12.dp)
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                navTabs.forEach { tab ->
+                    Surface(
+                        onClick = tab.onClick,
+                        color = if (tab.selected) PlexoCrimson else ElevatedSlate.copy(alpha = 0.85f),
+                        border = BorderStroke(
+                            width = 1.dp,
+                            color = if (tab.selected) RoyalGold.copy(alpha = 0.85f) else BorderSubtle,
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .tvFocusHighlight(RoundedCornerShape(12.dp))
+                            .testTag(tab.testTag),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = tab.icon,
+                                contentDescription = tab.label,
+                                tint = if (tab.selected) Color.White else RoyalGold,
+                                modifier = Modifier.size(17.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = tab.label,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (tab.selected) Color.White else TextPrimary,
+                                fontWeight = if (tab.selected) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -383,6 +449,10 @@ fun MediaPosterCard(
                     )
                 }
             }
+            val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+            val localizedCategory = remember(item.categoryName, isRtl) {
+                LocalMetadataTranslator.translateLabel(item.categoryName, isRtl)
+            }
             Column(modifier = Modifier.padding(8.dp)) {
                 Text(
                     text = item.title,
@@ -392,7 +462,7 @@ fun MediaPosterCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = item.categoryName,
+                    text = localizedCategory,
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary,
                     maxLines = 1,

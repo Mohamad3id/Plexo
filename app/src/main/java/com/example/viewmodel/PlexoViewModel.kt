@@ -34,6 +34,7 @@ import com.example.model.ServerSpeedReport
 import com.example.model.ServerVersion
 import com.example.model.SubtitleColorOption
 import com.example.model.SubtitleStyleConfig
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -43,6 +44,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -56,6 +58,8 @@ data class QrPairingUiState(
     val lanEndpoint: String? = null,
     val pairingCode: String = "",
     val profileCount: Int = 0,
+    val isGuestReceiveMode: Boolean = false,
+    val loginCompletedNonce: Long = 0L,
     val shareOfficialUrl: String = QrSyncManager.OFFICIAL_APP_DOWNLOAD_URL,
     val shareOfficialQr: QrMatrixData? = null,
     val shareWifiUrl: String? = null,
@@ -114,7 +118,9 @@ class PlexoViewModel @JvmOverloads constructor(
     ) { items, configs, profile ->
         val kidsFiltered = CategoryOrderHelper.filterForKidsProfile(items, profile?.isKidsMode == true)
         CategoryOrderHelper.applyCategoryFilterAndOrder(kidsFiltered, configs)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val searchInterests: StateFlow<List<String>> = repository.prefs.searchInterests
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -170,7 +176,9 @@ class PlexoViewModel @JvmOverloads constructor(
             favoriteIds = favs,
             searchInterests = searches,
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private val _isConnecting = MutableStateFlow(false)
     val isConnecting: StateFlow<Boolean> = _isConnecting.asStateFlow()
@@ -283,6 +291,29 @@ class PlexoViewModel @JvmOverloads constructor(
         viewModelScope.launch {
             repository.activateSavedServer(serverId)
             onConnected()
+        }
+    }
+
+    fun editSavedServer(serverId: Long, newName: String, newUsername: String, newPassword: String) {
+        viewModelScope.launch {
+            repository.updateSavedServerCredentials(serverId, newName, newUsername, newPassword)
+        }
+    }
+
+    fun deleteSavedServer(serverId: Long) {
+        viewModelScope.launch {
+            if (activeServerId.value == serverId) {
+                repository.logoutServer()
+            }
+            repository.deleteSavedServer(serverId)
+        }
+    }
+
+    fun refreshSavedServersExpiry() {
+        val current = savedServers.value
+        if (current.isEmpty()) return
+        viewModelScope.launch {
+            repository.refreshSavedServersStatus(current)
         }
     }
 
@@ -603,9 +634,18 @@ class PlexoViewModel @JvmOverloads constructor(
     }
 
     fun startQrPairing() {
-        val sid = activeServerId.value ?: return
+        val sid = activeServerId.value
+        if (sid == null) {
+            startGuestQrPairing()
+            return
+        }
         viewModelScope.launch {
-            _qrPairingState.value = _qrPairingState.value.copy(isBusy = true, errorMessage = null, statusMessage = null)
+            _qrPairingState.value = _qrPairingState.value.copy(
+                isBusy = true,
+                isGuestReceiveMode = false,
+                errorMessage = null,
+                statusMessage = null,
+            )
             val initialBundle = repository.buildPairingBundle(sid)
             if (initialBundle == null) {
                 _qrPairingState.value = _qrPairingState.value.copy(
@@ -637,16 +677,115 @@ class PlexoViewModel @JvmOverloads constructor(
                 },
             )
             val deepLink = QrSyncManager.encodeBundleToDeepLink(initialBundle, lanUrl)
-            val matrix = QrSyncManager.generateQrMatrix(deepLink, 240)
+            val qrContent = QrSyncManager.buildOptimalQrPayload(initialBundle, lanUrl)
+            val matrix = QrSyncManager.generateQrMatrix(qrContent)
             _qrPairingState.value = _qrPairingState.value.copy(
                 qrMatrix = matrix,
                 deepLink = deepLink,
                 lanEndpoint = lanUrl,
                 pairingCode = initialBundle.pairingCode,
                 profileCount = initialBundle.profiles.size,
+                isGuestReceiveMode = false,
                 statusMessage = null,
                 errorMessage = null,
                 isBusy = false,
+            )
+        }
+    }
+
+    fun startGuestQrPairing() {
+        viewModelScope.launch {
+            val isAr = strings.value.isArabic
+            val pin = (100000..999999).random().toString()
+            _qrPairingState.value = _qrPairingState.value.copy(
+                isBusy = true,
+                isGuestReceiveMode = true,
+                errorMessage = null,
+                statusMessage = null,
+                qrMatrix = null,
+                lanEndpoint = null,
+                deepLink = "",
+                pairingCode = pin,
+            )
+            val guestUrl = QrSyncManager.startGuestLoginReceiverServer(
+                isArabic = isAr,
+                pairingPin = pin,
+                onBundleReceived = { incoming ->
+                    viewModelScope.launch {
+                        val ar = strings.value.isArabic
+                        _qrPairingState.value = _qrPairingState.value.copy(isBusy = true, errorMessage = null)
+                        repository.importPairingBundle(incoming, ar).onSuccess {
+                            _qrPairingState.value = _qrPairingState.value.copy(
+                                isBusy = false,
+                                loginCompletedNonce = System.currentTimeMillis(),
+                                statusMessage = if (ar) {
+                                    "تم استلام الحساب والقوائم (${incoming.profiles.size}) بنجاح!"
+                                } else {
+                                    "Account & ${incoming.profiles.size} profiles received!"
+                                },
+                                errorMessage = null,
+                            )
+                        }.onFailure { err ->
+                            _qrPairingState.value = _qrPairingState.value.copy(
+                                isBusy = false,
+                                errorMessage = err.localizedMessage ?: "Import failed",
+                            )
+                        }
+                    }
+                },
+                onGuestCredentialsReceived = { submission ->
+                    viewModelScope.launch {
+                        val ar = strings.value.isArabic
+                        val method = AuthMethod.entries.firstOrNull {
+                            it.name.equals(submission.mode.trim(), ignoreCase = true)
+                        } ?: AuthMethod.USERNAME_PASSWORD
+                        _qrPairingState.value = _qrPairingState.value.copy(isBusy = true, errorMessage = null)
+                        repository.connectWithCredentials(
+                            method = method,
+                            serverName = submission.serverName,
+                            serverUrl = submission.serverUrl,
+                            username = submission.username,
+                            password = submission.password,
+                            activationCode = submission.activationCode,
+                            m3uUrl = submission.m3uUrl,
+                            localM3uUri = null,
+                            isArabic = ar,
+                        ).onSuccess {
+                            _qrPairingState.value = _qrPairingState.value.copy(
+                                isBusy = false,
+                                loginCompletedNonce = System.currentTimeMillis(),
+                                statusMessage = if (ar) {
+                                    "تم تسجيل الدخول من الهاتف بنجاح!"
+                                } else {
+                                    "Signed in from phone successfully!"
+                                },
+                                errorMessage = null,
+                            )
+                        }.onFailure { err ->
+                            _qrPairingState.value = _qrPairingState.value.copy(
+                                isBusy = false,
+                                errorMessage = err.localizedMessage ?: if (ar) "فشل الاتصال بالحساب المرسل" else "Failed to connect submitted credentials",
+                            )
+                        }
+                    }
+                },
+            )
+            val matrix = guestUrl?.let { QrSyncManager.generateQrMatrix(it) }
+            _qrPairingState.value = _qrPairingState.value.copy(
+                qrMatrix = matrix,
+                deepLink = guestUrl.orEmpty(),
+                lanEndpoint = guestUrl,
+                pairingCode = pin,
+                profileCount = 0,
+                isGuestReceiveMode = true,
+                isBusy = false,
+                errorMessage = if (guestUrl == null) {
+                    if (isAr) {
+                        "تعذر العثور على شبكة Wi-Fi محلية لإنشاء رمز الاستقبال. اتصل بنفس شبكة Wi-Fi أو استخدم الكاميرا لمسح رمز الجهاز الآخر."
+                    } else {
+                        "No local Wi-Fi network found to host receive QR. Connect to Wi-Fi or scan another device's QR."
+                    }
+                } else null,
             )
         }
     }
@@ -799,6 +938,21 @@ class PlexoViewModel @JvmOverloads constructor(
     fun importQrPayload(rawInput: String, onSuccess: () -> Unit = {}) {
         viewModelScope.launch {
             val isAr = strings.value.isArabic
+            if (QrSyncManager.isTvReceiveEndpoint(rawInput)) {
+                if (activeServerId.value != null) {
+                    pushCurrentListsToLan(rawInput)
+                    return@launch
+                }
+                _qrPairingState.value = _qrPairingState.value.copy(
+                    isBusy = false,
+                    errorMessage = if (isAr) {
+                        "هذا رمز شاشة تنتظر تسجيل الدخول. افتحه من هاتف مسجّل الدخول أو بكاميرا الهاتف العادية."
+                    } else {
+                        "This QR belongs to a screen waiting to sign in. Scan it from a signed-in phone or normal camera."
+                    },
+                )
+                return@launch
+            }
             _qrPairingState.value = _qrPairingState.value.copy(isBusy = true, errorMessage = null, statusMessage = null)
             val parsed = QrSyncManager.resolvePayloadInput(rawInput)
             if (parsed.isFailure) {
@@ -812,6 +966,7 @@ class PlexoViewModel @JvmOverloads constructor(
             repository.importPairingBundle(bundle, isAr).onSuccess {
                 _qrPairingState.value = _qrPairingState.value.copy(
                     isBusy = false,
+                    loginCompletedNonce = System.currentTimeMillis(),
                     statusMessage = if (isAr) {
                         "تم ربط الحساب واستيراد ${bundle.profiles.size} ملفات وقوائم المفضلة بنجاح!"
                     } else {
@@ -854,7 +1009,7 @@ class PlexoViewModel @JvmOverloads constructor(
             QrSyncManager.pushBundleToLanEndpoint(lanTarget, bundle).onSuccess {
                 _qrPairingState.value = _qrPairingState.value.copy(
                     isBusy = false,
-                    statusMessage = if (isAr) "تم إرسال القوائم وملفات المستخدمين إلى الشاشة بنجاح!" else "Pushed profiles & lists to TV screen!",
+                    statusMessage = if (isAr) "تم إرسال الحساب والقوائم وملفات المستخدمين إلى الشاشة بنجاح!" else "Pushed account, profiles & lists to TV screen!",
                     errorMessage = null,
                 )
             }.onFailure { err ->

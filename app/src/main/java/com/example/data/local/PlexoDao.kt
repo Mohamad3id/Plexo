@@ -20,8 +20,17 @@ interface PlexoDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertServer(server: ServerConnectionEntity): Long
 
+    @Update
+    suspend fun updateServer(server: ServerConnectionEntity)
+
     @Query("DELETE FROM server_connections WHERE id = :serverId")
     suspend fun deleteServer(serverId: Long)
+
+    @Query("DELETE FROM release_notifications WHERE serverId = :serverId")
+    suspend fun clearNotificationsForServer(serverId: Long)
+
+    @Query("DELETE FROM user_profiles WHERE serverId = :serverId")
+    suspend fun clearProfilesForServer(serverId: Long)
 
     // Profiles
     @Query("SELECT * FROM user_profiles WHERE serverId = :serverId ORDER BY createdAt ASC")

@@ -266,31 +266,35 @@ class PlexoRepository(private val context: Context) {
                         )
                     )
                 }
-                if (!isDemo && serverUrl.isBlank()) {
-                    return@withContext Result.failure(
-                        IllegalArgumentException(
-                            if (isArabic) "للكود التجريبي أدخل 123456789012، أو أضف رابط السيرفر المربوط بالكود في إعدادات السيرفر."
-                            else "Use demo code 123456789012 or enter your bound server URL in Server Setup."
-                        )
-                    )
-                }
             }
 
-            val resolvedHiddenUrl = if (method == AuthMethod.USERNAME_PASSWORD) {
-                xtreamClient.resolveHiddenServerUrl(username, password, isArabic).getOrElse { err ->
-                    return@withContext Result.failure(err)
+            var effectiveUsername = username.trim()
+            var effectivePassword = password.trim()
+            val resolvedHiddenUrl = when {
+                isDemo -> ""
+                method == AuthMethod.USERNAME_PASSWORD -> {
+                    xtreamClient.resolveHiddenServerUrl(effectiveUsername, effectivePassword, isArabic).getOrElse { err ->
+                        return@withContext Result.failure(err)
+                    }
                 }
-            } else {
-                serverUrl.trim()
+                method == AuthMethod.ACTIVATION_CODE_12 -> {
+                    val codeDigits = activationCode.filter { it.isDigit() }
+                    val pair = xtreamClient.resolveActivationCodeAccount(codeDigits, isArabic).getOrElse { err ->
+                        return@withContext Result.failure(err)
+                    }
+                    effectiveUsername = pair.first
+                    effectivePassword = pair.second
+                    XtreamClient.ACTIVATION_CODE_SERVER
+                }
+                else -> serverUrl.trim()
             }
 
             val resolvedName = serverName.trim().ifBlank {
                 when (method) {
-                    AuthMethod.ACTIVATION_CODE_12 -> "Plexo Code #${activationCode.takeLast(4)}"
+                    AuthMethod.ACTIVATION_CODE_12 -> "Plexo Code #${activationCode.filter { it.isDigit() }.takeLast(4)}"
                     AuthMethod.M3U_PLAYLIST -> "M3U Playlist"
                     AuthMethod.USERNAME_PASSWORD -> {
-                        val cleanUser = username.trim()
-                        if (isArabic) "حساب $cleanUser" else "Account ($cleanUser)"
+                        if (isArabic) "حساب $effectiveUsername" else "Account ($effectiveUsername)"
                     }
                     AuthMethod.XTREAM_SERVER -> resolvedHiddenUrl.removePrefix("http://").removePrefix("https://").substringBefore("/")
                 }
@@ -300,8 +304,8 @@ class PlexoRepository(private val context: Context) {
                 name = if (isDemo) "Plexo Open Showcase" else resolvedName,
                 authMethod = method.name,
                 serverUrl = resolvedHiddenUrl,
-                username = username.trim(),
-                password = password.trim(),
+                username = effectiveUsername,
+                password = effectivePassword,
                 activationCode = activationCode.filter { it.isDigit() },
                 m3uUrl = m3uUrl.trim(),
                 isDemo = isDemo,
@@ -309,11 +313,11 @@ class PlexoRepository(private val context: Context) {
             )
 
             val serverId = dao.insertServer(entity)
-            ensureDefaultProfiles(serverId, username, isArabic)
+            ensureDefaultProfiles(serverId, effectiveUsername, isArabic)
 
-            val syncResult = syncServerCatalog(serverId, entity, localM3uUri, isArabic)
+            val syncResult = syncServerCatalog(serverId, entity.copy(id = serverId), localM3uUri, isArabic)
             if (syncResult.isFailure) {
-                dao.deleteServer(serverId)
+                deleteSavedServer(serverId)
                 return@withContext Result.failure(syncResult.exceptionOrNull()!!)
             }
 
@@ -434,28 +438,88 @@ class PlexoRepository(private val context: Context) {
                         else "Unable to sync catalog. Please verify your credentials or connection."
                     )
                 }
+                dao.updateServer(
+                    server.copy(
+                        id = serverId,
+                        expDateMs = catalog.expDateMs,
+                        accountStatus = catalog.accountStatus,
+                        lastSyncedAt = System.currentTimeMillis(),
+                    )
+                )
                 dao.replaceServerMedia(serverId, catalog.mediaItems)
                 return@withContext Result.success(catalog.mediaItems.size)
             }
 
-            if (server.serverUrl.isBlank() || server.username.isBlank() || server.password.isBlank()) {
+            val targetUrl = if (method == AuthMethod.ACTIVATION_CODE_12 && server.serverUrl.isBlank()) {
+                XtreamClient.ACTIVATION_CODE_SERVER
+            } else {
+                server.serverUrl
+            }
+            if (targetUrl.isBlank() || server.username.isBlank()) {
                 throw IllegalArgumentException(
-                    if (isArabic) "يرجى إدخال رابط السيرفر واسم المستخدم وكلمة المرور"
-                    else "Server URL, username, and password are required"
+                    if (isArabic) "يرجى إدخال بيانات الاتصال الكاملة"
+                    else "Server credentials are required"
                 )
             }
 
             val catalog = xtreamClient.fetchXtreamCatalog(
                 serverId = serverId,
-                rawServerUrl = server.serverUrl,
+                rawServerUrl = targetUrl,
                 username = server.username,
                 password = server.password,
             ).getOrThrow()
 
+            dao.updateServer(
+                server.copy(
+                    id = serverId,
+                    serverUrl = targetUrl,
+                    expDateMs = catalog.expDateMs,
+                    accountStatus = catalog.accountStatus,
+                    lastSyncedAt = System.currentTimeMillis(),
+                )
+            )
             dao.replaceServerMedia(serverId, catalog.mediaItems)
             Result.success(catalog.mediaItems.size)
         } catch (e: Exception) {
             Result.failure(e)
+        }
+    }
+
+    suspend fun updateSavedServerCredentials(
+        serverId: Long,
+        newName: String,
+        newUsername: String,
+        newPassword: String,
+    ) = withContext(Dispatchers.IO) {
+        val current = dao.getServerById(serverId) ?: return@withContext
+        val updated = current.copy(
+            name = newName.trim().ifBlank { current.name },
+            username = if (newUsername.isNotBlank()) newUsername.trim() else current.username,
+            password = if (newPassword.isNotBlank()) newPassword.trim() else current.password,
+        )
+        dao.updateServer(updated)
+        if (!updated.isDemo && updated.serverUrl.isNotBlank() && updated.username.isNotBlank()) {
+            val status = xtreamClient.fetchAccountStatus(updated.serverUrl, updated.username, updated.password)
+            if (status != null) {
+                dao.updateServer(updated.copy(expDateMs = status.first, accountStatus = status.second))
+            }
+        }
+    }
+
+    suspend fun deleteSavedServer(serverId: Long) = withContext(Dispatchers.IO) {
+        dao.clearMediaForServer(serverId)
+        dao.clearEpisodesForServer(serverId)
+        dao.clearNotificationsForServer(serverId)
+        dao.clearProfilesForServer(serverId)
+        dao.deleteServer(serverId)
+    }
+
+    suspend fun refreshSavedServersStatus(servers: List<ServerConnectionEntity>) = withContext(Dispatchers.IO) {
+        servers.filter { !it.isDemo && it.serverUrl.isNotBlank() && it.username.isNotBlank() }.forEach { srv ->
+            val info = xtreamClient.fetchAccountStatus(srv.serverUrl, srv.username, srv.password)
+            if (info != null) {
+                dao.updateServer(srv.copy(expDateMs = info.first, accountStatus = info.second))
+            }
         }
     }
 

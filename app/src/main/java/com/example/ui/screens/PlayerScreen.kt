@@ -13,8 +13,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,10 +42,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Fullscreen
@@ -59,6 +61,7 @@ import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.SkipNext
@@ -95,6 +98,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
@@ -106,6 +111,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import com.example.data.translation.LocalMetadataTranslator
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -174,7 +180,6 @@ fun PlayerScreen(
     onRefreshServer: (() -> Unit)? = null,
     onClose: () -> Unit,
 ) {
-    BackHandler(onBack = onClose)
 
     val context = LocalContext.current
     val view = LocalView.current
@@ -183,6 +188,8 @@ fun PlayerScreen(
     val player = playerController.player
 
     var showControls by remember { mutableStateOf(true) }
+    var interactionSeq by remember { mutableIntStateOf(0) }
+    val centerPlayFocusRequester = remember { FocusRequester() }
     var showChannelHud by remember { mutableStateOf(config.isLive) }
     var channelHudSeq by remember { mutableIntStateOf(0) }
     var nextEpisodeDismissed by remember(config.mediaId, config.streamUrl) { mutableStateOf(false) }
@@ -210,6 +217,8 @@ fun PlayerScreen(
 
     var qualityCap by remember { mutableStateOf(QualityCap.AUTO) }
     var playbackSpeed by remember { mutableFloatStateOf(initialSpeed) }
+    var audioVolume by remember { mutableFloatStateOf(1.0f) }
+    var subtitleBottomFraction by remember { mutableFloatStateOf(0.08f) }
     var picturePreset by remember { mutableStateOf(initialPreset) }
     var brightnessBoost by remember { mutableFloatStateOf(initialPreset.brightness) }
     var contrastBoost by remember { mutableFloatStateOf(initialPreset.contrast) }
@@ -220,6 +229,9 @@ fun PlayerScreen(
     var isLandscapeForced by remember { mutableStateOf(false) }
     var resizeMode by remember { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FILL) }
     var activeSheet by remember { mutableStateOf<PlayerSheetType?>(null) }
+
+    BackHandler(enabled = activeSheet == null, onBack = onClose)
+    BackHandler(enabled = activeSheet != null) { activeSheet = null }
 
     // Immersive edge-to-edge system bars management
     DisposableEffect(isImmersiveFullscreen, isLandscapeForced) {
@@ -258,8 +270,16 @@ fun PlayerScreen(
     val latestOnPlayNextEpisode by rememberUpdatedState(onPlayNextEpisode)
     val latestNextDismissed by rememberUpdatedState(nextEpisodeDismissed)
 
-    // Auto-hide full controls after 4.5s during active playback
-    LaunchedEffect(showControls, isPlaying, activeSheet, isLocked) {
+    // Sync Focus onto Center Play button when TV controls appear
+    LaunchedEffect(showControls, activeSheet, isLocked) {
+        if (showControls && activeSheet == null && !isLocked) {
+            delay(50)
+            runCatching { centerPlayFocusRequester.requestFocus() }
+        }
+    }
+
+    // Auto-hide full controls after 4.5s of inactivity during active playback
+    LaunchedEffect(showControls, isPlaying, activeSheet, isLocked, interactionSeq) {
         if (showControls && isPlaying && activeSheet == null && !isLocked) {
             delay(4_500L)
             showControls = false
@@ -288,6 +308,7 @@ fun PlayerScreen(
             player.seekTo(config.resumePositionMs)
         }
         PlexoPlayerFactory.applyPlaybackSpeed(player, playbackSpeed)
+        player.volume = audioVolume
         player.prepare()
         player.playWhenReady = true
     }
@@ -396,8 +417,15 @@ fun PlayerScreen(
                     }
                 )
             }
+            .pointerInput(Unit) {
+                detectTapGestures {
+                    showControls = !showControls
+                    if (showControls) interactionSeq++
+                }
+            }
             .onKeyEvent { event ->
                 if (event.type == KeyEventType.KeyDown) {
+                    interactionSeq++
                     when (event.key) {
                         Key.MediaPlayPause, Key.Spacebar -> {
                             if (player.isPlaying) player.pause() else player.play()
@@ -433,20 +461,20 @@ fun PlayerScreen(
                             } else false
                         }
                         Key.DirectionCenter, Key.Enter -> {
-                            if (!showControls) {
+                            if (!showControls && activeSheet == null) {
                                 showControls = true
                                 true
                             } else false
                         }
                         Key.DirectionLeft -> {
-                            if (!showControls && !config.isLive) {
+                            if (!showControls && activeSheet == null && !config.isLive) {
                                 player.seekTo((player.currentPosition - 10_000L).coerceAtLeast(0L))
                                 showControls = true
                                 true
                             } else false
                         }
                         Key.DirectionRight -> {
-                            if (!showControls && !config.isLive) {
+                            if (!showControls && activeSheet == null && !config.isLive) {
                                 player.seekTo(player.currentPosition + 10_000L)
                                 showControls = true
                                 true
@@ -456,17 +484,11 @@ fun PlayerScreen(
                             showControls = !showControls
                             true
                         }
-                        else -> playerViewRef?.dispatchKeyEvent(event.nativeKeyEvent) ?: false
+                        else -> false
                     }
                 } else {
                     false
                 }
-            }
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-            ) {
-                showControls = !showControls
             },
     ) {
         val currentEpgSummary = epgMap[config.mediaId]
@@ -491,6 +513,7 @@ fun PlayerScreen(
                         setApplyEmbeddedStyles(false)
                         setApplyEmbeddedFontSizes(false)
                         setFixedTextSize(TypedValue.COMPLEX_UNIT_SP, subtitleStyle.fontSizeSp)
+                        setBottomPaddingFraction(subtitleBottomFraction)
                         setStyle(
                             CaptionStyleCompat(
                                 subtitleStyle.colorOption.argb,
@@ -511,6 +534,7 @@ fun PlayerScreen(
                     setApplyEmbeddedStyles(false)
                     setApplyEmbeddedFontSizes(false)
                     setFixedTextSize(TypedValue.COMPLEX_UNIT_SP, subtitleStyle.fontSizeSp)
+                    setBottomPaddingFraction(subtitleBottomFraction)
                     setStyle(
                         CaptionStyleCompat(
                             subtitleStyle.colorOption.argb,
@@ -524,20 +548,26 @@ fun PlayerScreen(
                 }
                 playerViewRef = pv
             },
-            modifier = Modifier
-                .fillMaxSize()
-                .focusable(),
+            modifier = Modifier.fillMaxSize(),
         )
 
-        // Subtle brightness/contrast visual enhancement layer
-        if (brightnessBoost != 0f || contrastBoost > 1.05f) {
+        // Subtle brightness/contrast/saturation visual enhancement layer
+        if (brightnessBoost != 0f || contrastBoost > 1.05f || saturationBoost != 1.0f) {
+            val warmOverlay = if (saturationBoost > 1.05f) {
+                RoyalGold.copy(alpha = ((saturationBoost - 1.0f) * 0.14f).coerceIn(0f, 0.08f))
+            } else Color.Transparent
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
-                        if (brightnessBoost > 0f) Color.White.copy(alpha = (brightnessBoost * 0.25f).coerceIn(0f, 0.15f))
-                        else Color.Black.copy(alpha = ((-brightnessBoost) * 0.45f).coerceIn(0f, 0.45f))
+                        when {
+                            brightnessBoost > 0f -> Color.White.copy(alpha = (brightnessBoost * 0.28f).coerceIn(0f, 0.18f))
+                            brightnessBoost < 0f -> Color.Black.copy(alpha = ((-brightnessBoost) * 0.50f).coerceIn(0f, 0.50f))
+                            contrastBoost > 1.05f -> Color.Black.copy(alpha = ((contrastBoost - 1.0f) * 0.14f).coerceIn(0f, 0.10f))
+                            else -> Color.Transparent
+                        }
                     )
+                    .background(warmOverlay)
             )
         }
 
@@ -875,14 +905,16 @@ fun PlayerScreen(
                         }
 
                         Surface(
+                            onClick = {
+                                interactionSeq++
+                                if (player.isPlaying) player.pause() else player.play()
+                            },
                             color = PlexoCrimson,
                             shape = CircleShape,
                             modifier = Modifier
                                 .size(66.dp)
+                                .focusRequester(centerPlayFocusRequester)
                                 .tvFocusHighlight(CircleShape)
-                                .clickable {
-                                    if (player.isPlaying) player.pause() else player.play()
-                                }
                                 .testTag("player_play_pause"),
                         ) {
                             Box(contentAlignment = Alignment.Center) {
@@ -897,7 +929,10 @@ fun PlayerScreen(
 
                         if (config.isLive && nextLiveChannel != null && onNextChannel != null) {
                             IconButton(
-                                onClick = { onNextChannel() },
+                                onClick = {
+                                    interactionSeq++
+                                    onNextChannel()
+                                },
                                 modifier = Modifier
                                     .size(56.dp)
                                     .tvFocusHighlight(CircleShape)
@@ -907,8 +942,13 @@ fun PlayerScreen(
                             }
                         } else if (!config.isLive) {
                             IconButton(
-                                onClick = { player.seekTo(player.currentPosition + 10_000L) },
-                                modifier = Modifier.size(52.dp),
+                                onClick = {
+                                    interactionSeq++
+                                    player.seekTo(player.currentPosition + 10_000L)
+                                },
+                                modifier = Modifier
+                                    .size(52.dp)
+                                    .tvFocusHighlight(CircleShape),
                             ) {
                                 Icon(Icons.Default.Forward10, contentDescription = "+10s", tint = Color.White, modifier = Modifier.size(34.dp))
                             }
@@ -1003,6 +1043,7 @@ fun PlayerScreen(
                                     PlayerControlChip(
                                         icon = Icons.Default.List,
                                         label = "${strings.channelListTitle} (${liveChannels.size})",
+                                        testTag = "player_chip_channels",
                                         onClick = { activeSheet = PlayerSheetType.CHANNELS },
                                     )
                                 }
@@ -1015,7 +1056,9 @@ fun PlayerScreen(
                                         AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> if (strings.isArabic) "تكبير الشاشة" else "Cinema Zoom"
                                         else -> if (strings.isArabic) "الحجم الأصلي" else "Original Fit"
                                     },
+                                    testTag = "player_chip_aspect",
                                     onClick = {
+                                        interactionSeq++
                                         isImmersiveFullscreen = true
                                         resizeMode = when (resizeMode) {
                                             AspectRatioFrameLayout.RESIZE_MODE_FILL -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
@@ -1029,6 +1072,7 @@ fun PlayerScreen(
                                 PlayerControlChip(
                                     icon = Icons.Default.HighQuality,
                                     label = "${strings.qualityLabel}: ${qualityCap.label}",
+                                    testTag = "player_chip_quality",
                                     onClick = { activeSheet = PlayerSheetType.QUALITY },
                                 )
                             }
@@ -1036,6 +1080,7 @@ fun PlayerScreen(
                                 PlayerControlChip(
                                     icon = Icons.Default.Audiotrack,
                                     label = strings.audioDubbingLabel,
+                                    testTag = "player_chip_audio",
                                     onClick = { activeSheet = PlayerSheetType.AUDIO },
                                 )
                             }
@@ -1043,6 +1088,7 @@ fun PlayerScreen(
                                 PlayerControlChip(
                                     icon = Icons.Default.ClosedCaption,
                                     label = strings.subtitlesLabel,
+                                    testTag = "player_chip_subtitles",
                                     onClick = { activeSheet = PlayerSheetType.SUBTITLES },
                                 )
                             }
@@ -1050,6 +1096,7 @@ fun PlayerScreen(
                                 PlayerControlChip(
                                     icon = Icons.Default.Speed,
                                     label = "${playbackSpeed}x",
+                                    testTag = "player_chip_speed",
                                     onClick = { activeSheet = PlayerSheetType.SPEED },
                                 )
                             }
@@ -1057,6 +1104,7 @@ fun PlayerScreen(
                                 PlayerControlChip(
                                     icon = Icons.Default.AutoAwesome,
                                     label = strings.pictureEnhanceLabel,
+                                    testTag = "player_chip_picture",
                                     onClick = { activeSheet = PlayerSheetType.PICTURE },
                                 )
                             }
@@ -1065,6 +1113,7 @@ fun PlayerScreen(
                                     PlayerControlChip(
                                         icon = Icons.Default.SkipNext,
                                         label = if (strings.isArabic) "الحلقة التالية" else "Next Ep",
+                                        testTag = "player_chip_next_episode",
                                         onClick = { onPlayNextEpisode(config) },
                                     )
                                 }
@@ -1094,6 +1143,9 @@ fun PlayerScreen(
                                 .filter { it.isNotBlank() }
                                 .distinct()
                             listOf(strings.allLabel) + distinctCats
+                        }
+                        val sheetBouquetCounts = remember(liveChannels) {
+                            liveChannels.groupingBy { it.categoryName.trim() }.eachCount()
                         }
                         var selectedSheetBouquet by remember(config.mediaId, sheetBouquets) {
                             val activeBouquet = liveChannels.firstOrNull { it.id == config.mediaId }?.categoryName?.trim().orEmpty()
@@ -1134,7 +1186,7 @@ fun PlayerScreen(
                             // Bouquets column inside player sheet
                             LazyColumn(
                                 modifier = Modifier
-                                    .width(126.dp)
+                                    .width(136.dp)
                                     .fillMaxHeight()
                                     .background(ObsidianBlack.copy(alpha = 0.4f), RoundedCornerShape(10.dp)),
                                 contentPadding = PaddingValues(6.dp),
@@ -1142,7 +1194,8 @@ fun PlayerScreen(
                             ) {
                                 items(sheetBouquets, key = { "pl_bq_$it" }) { bq ->
                                     val selected = bq == selectedSheetBouquet
-                                    val bqCount = if (bq == strings.allLabel) liveChannels.size else liveChannels.count { it.categoryName.trim() == bq }
+                                    val bqCount = if (bq == strings.allLabel) liveChannels.size else (sheetBouquetCounts[bq] ?: 0)
+                                    val displayBq = if (bq == strings.allLabel) bq else LocalMetadataTranslator.translateLabel(bq, strings.isArabic)
                                     Surface(
                                         onClick = { selectedSheetBouquet = bq },
                                         color = if (selected) PlexoCrimson else ElevatedSlate,
@@ -1154,7 +1207,7 @@ fun PlayerScreen(
                                     ) {
                                         Column(modifier = Modifier.padding(8.dp)) {
                                             Text(
-                                                text = bq,
+                                                text = displayBq,
                                                 style = MaterialTheme.typography.labelMedium,
                                                 color = if (selected) Color.White else TextPrimary,
                                                 maxLines = 2,
@@ -1254,29 +1307,82 @@ fun PlayerScreen(
                                     activeSheet = null
                                 },
                                 label = { Text(cap.label) },
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .tvFocusHighlight(RoundedCornerShape(10.dp)),
                             )
                         }
                     }
 
                     PlayerSheetType.AUDIO -> {
-                        Text(strings.audioDubbingLabel, style = MaterialTheme.typography.titleLarge, color = TextPrimary)
-                        if (audioTracks.isEmpty()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text(strings.audioDubbingLabel, style = MaterialTheme.typography.titleLarge, color = TextPrimary)
+
                             Text(
-                                if (strings.isArabic) "المسار الافتراضي نشط حالياً." else "Default stream audio track is active.",
-                                color = TextSecondary,
+                                text = "${strings.audioVolumeLabel}: ${(audioVolume * 100).toInt()}%",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = RoyalGold,
                             )
-                        } else {
-                            audioTracks.forEach { track ->
-                                FilterChip(
-                                    selected = track.isSelected,
+                            TvStepSliderControl(
+                                value = audioVolume,
+                                valueRange = 0f..1f,
+                                step = 0.1f,
+                                onValueChange = { v ->
+                                    audioVolume = v.coerceIn(0f, 1f)
+                                    player.volume = audioVolume
+                                },
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
                                     onClick = {
-                                        PlexoPlayerFactory.selectTrack(player, C.TRACK_TYPE_AUDIO, track)
-                                        activeSheet = null
+                                        audioVolume = if (audioVolume > 0f) 0f else 1f
+                                        player.volume = audioVolume
                                     },
-                                    label = { Text("${track.label} (${track.language})") },
-                                    modifier = Modifier.fillMaxWidth(),
+                                    border = BorderStroke(1.dp, BorderSubtle),
+                                    modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
+                                ) {
+                                    Icon(
+                                        imageVector = if (audioVolume == 0f) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                                        contentDescription = null,
+                                        tint = RoyalGold,
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = if (audioVolume == 0f) {
+                                            if (strings.isArabic) "إلغاء الكتم" else "Unmute"
+                                        } else {
+                                            if (strings.isArabic) "كتم الصوت" else "Mute"
+                                        },
+                                        color = TextPrimary,
+                                    )
+                                }
+                            }
+
+                            HorizontalDivider(color = BorderSubtle)
+                            if (audioTracks.isEmpty()) {
+                                Text(
+                                    if (strings.isArabic) "المسار الافتراضي نشط حالياً." else "Default stream audio track is active.",
+                                    color = TextSecondary,
                                 )
+                            } else {
+                                audioTracks.forEach { track ->
+                                    FilterChip(
+                                        selected = track.isSelected,
+                                        onClick = {
+                                            PlexoPlayerFactory.selectTrack(player, C.TRACK_TYPE_AUDIO, track)
+                                            activeSheet = null
+                                        },
+                                        label = { Text("${track.label} (${track.language})") },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .tvFocusHighlight(RoundedCornerShape(10.dp)),
+                                    )
+                                }
                             }
                         }
                     }
@@ -1295,7 +1401,9 @@ fun PlayerScreen(
                                     PlexoPlayerFactory.selectTrack(player, C.TRACK_TYPE_TEXT, null)
                                 },
                                 label = { Text(if (strings.isArabic) "إيقاف الترجمة" else "Subtitles Off") },
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .tvFocusHighlight(RoundedCornerShape(10.dp)),
                             )
                             val prioritizedTracks = subtitleTracks.sortedByDescending {
                                 it.language.equals("AR", ignoreCase = true) ||
@@ -1309,7 +1417,9 @@ fun PlayerScreen(
                                         PlexoPlayerFactory.selectTrack(player, C.TRACK_TYPE_TEXT, track)
                                     },
                                     label = { Text("${track.label} (${track.language})") },
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .tvFocusHighlight(RoundedCornerShape(10.dp)),
                                 )
                             }
 
@@ -1332,6 +1442,7 @@ fun PlayerScreen(
                                             containerColor = ElevatedSlate,
                                             labelColor = TextSecondary,
                                         ),
+                                        modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
                                     )
                                 }
                             }
@@ -1354,6 +1465,23 @@ fun PlayerScreen(
                                             containerColor = ElevatedSlate,
                                             labelColor = TextSecondary,
                                         ),
+                                        modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
+                                    )
+                                }
+                            }
+
+                            Text(strings.subtitlePositionLabel, style = MaterialTheme.typography.titleSmall, color = RoyalGold)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                listOf(
+                                    0.04f to (if (strings.isArabic) "أسفل" else "Bottom"),
+                                    0.12f to (if (strings.isArabic) "مرتفع قليلاً" else "Raised"),
+                                    0.22f to (if (strings.isArabic) "منتصف سفلي" else "High"),
+                                ).forEach { (frac, label) ->
+                                    FilterChip(
+                                        selected = kotlin.math.abs(subtitleBottomFraction - frac) < 0.02f,
+                                        onClick = { subtitleBottomFraction = frac },
+                                        label = { Text(label) },
+                                        modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
                                     )
                                 }
                             }
@@ -1389,46 +1517,90 @@ fun PlayerScreen(
                                         activeSheet = null
                                     },
                                     label = { Text("${sp}x") },
+                                    modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
                                 )
                             }
                         }
                     }
 
                     PlayerSheetType.PICTURE -> {
-                        Text(strings.pictureEnhanceLabel, style = MaterialTheme.typography.titleLarge, color = TextPrimary)
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(PicturePreset.entries) { preset ->
-                                FilterChip(
-                                    selected = picturePreset == preset,
-                                    onClick = {
-                                        picturePreset = preset
-                                        brightnessBoost = preset.brightness
-                                        contrastBoost = preset.contrast
-                                        saturationBoost = preset.saturation
-                                        onPersistPreferences(preset, playbackSpeed, qualityCap.label)
-                                    },
-                                    label = { Text(preset.name.replace('_', ' ')) },
-                                )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text(strings.pictureEnhanceLabel, style = MaterialTheme.typography.titleLarge, color = TextPrimary)
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(PicturePreset.entries) { preset ->
+                                    FilterChip(
+                                        selected = picturePreset == preset,
+                                        onClick = {
+                                            picturePreset = preset
+                                            brightnessBoost = preset.brightness
+                                            contrastBoost = preset.contrast
+                                            saturationBoost = preset.saturation
+                                            onPersistPreferences(preset, playbackSpeed, qualityCap.label)
+                                        },
+                                        label = { Text(preset.name.replace('_', ' ')) },
+                                        modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
+                                    )
+                                }
                             }
+
+                            Text(
+                                text = if (strings.isArabic) "أبعاد الشاشة" else "Aspect Ratio",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = RoyalGold,
+                            )
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                listOf(
+                                    AspectRatioFrameLayout.RESIZE_MODE_FILL to (if (strings.isArabic) "ملء الشاشة" else "Fill"),
+                                    AspectRatioFrameLayout.RESIZE_MODE_ZOOM to (if (strings.isArabic) "تكبير سينمائي" else "Zoom"),
+                                    AspectRatioFrameLayout.RESIZE_MODE_FIT to (if (strings.isArabic) "أصلي" else "Original"),
+                                ).forEach { (mode, label) ->
+                                    FilterChip(
+                                        selected = resizeMode == mode,
+                                        onClick = { resizeMode = mode },
+                                        label = { Text(label) },
+                                        modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
+                                    )
+                                }
+                            }
+
+                            Text(
+                                text = if (strings.isArabic) "السطوع: ${(brightnessBoost * 100).toInt()}%" else "Brightness: ${(brightnessBoost * 100).toInt()}%",
+                                color = TextSecondary,
+                            )
+                            TvStepSliderControl(
+                                value = brightnessBoost,
+                                valueRange = -0.5f..0.5f,
+                                step = 0.05f,
+                                onValueChange = { brightnessBoost = it.coerceIn(-0.5f, 0.5f) },
+                            )
+
+                            Text(
+                                text = if (strings.isArabic) "التباين والوضوح: ${String.format("%.2f", contrastBoost)}x" else "Contrast & Sharpness: ${String.format("%.2f", contrastBoost)}x",
+                                color = TextSecondary,
+                            )
+                            TvStepSliderControl(
+                                value = contrastBoost,
+                                valueRange = 0.8f..1.4f,
+                                step = 0.05f,
+                                onValueChange = { contrastBoost = it.coerceIn(0.8f, 1.4f) },
+                            )
+
+                            Text(
+                                text = if (strings.isArabic) "تشبع الألوان: ${String.format("%.2f", saturationBoost)}x" else "Color Saturation: ${String.format("%.2f", saturationBoost)}x",
+                                color = TextSecondary,
+                            )
+                            TvStepSliderControl(
+                                value = saturationBoost,
+                                valueRange = 0.7f..1.5f,
+                                step = 0.05f,
+                                onValueChange = { saturationBoost = it.coerceIn(0.7f, 1.5f) },
+                            )
                         }
-                        Text(
-                            text = if (strings.isArabic) "السطوع: ${(brightnessBoost * 100).toInt()}%" else "Brightness: ${(brightnessBoost * 100).toInt()}%",
-                            color = TextSecondary,
-                        )
-                        Slider(
-                            value = brightnessBoost,
-                            onValueChange = { brightnessBoost = it },
-                            valueRange = -0.5f..0.5f,
-                        )
-                        Text(
-                            text = if (strings.isArabic) "التباين والوضوح: ${String.format("%.2f", contrastBoost)}x" else "Contrast & Sharpness: ${String.format("%.2f", contrastBoost)}x",
-                            color = TextSecondary,
-                        )
-                        Slider(
-                            value = contrastBoost,
-                            onValueChange = { contrastBoost = it },
-                            valueRange = 0.8f..1.4f,
-                        )
                     }
                 }
                 Spacer(modifier = Modifier.height(20.dp))
@@ -1438,20 +1610,67 @@ fun PlayerScreen(
 }
 
 @Composable
+private fun TvStepSliderControl(
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    step: Float,
+    onValueChange: (Float) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        IconButton(
+            onClick = { onValueChange((value - step).coerceIn(valueRange.start, valueRange.endInclusive)) },
+            modifier = Modifier
+                .size(44.dp)
+                .background(ElevatedSlate, CircleShape)
+                .tvFocusHighlight(CircleShape),
+        ) {
+            Icon(Icons.Default.Remove, contentDescription = "Decrease", tint = RoyalGold)
+        }
+        Slider(
+            value = value,
+            onValueChange = onValueChange,
+            valueRange = valueRange,
+            colors = SliderDefaults.colors(
+                thumbColor = PlexoCrimson,
+                activeTrackColor = PlexoCrimson,
+                inactiveTrackColor = BorderSubtle,
+            ),
+            modifier = Modifier.weight(1f),
+        )
+        IconButton(
+            onClick = { onValueChange((value + step).coerceIn(valueRange.start, valueRange.endInclusive)) },
+            modifier = Modifier
+                .size(44.dp)
+                .background(ElevatedSlate, CircleShape)
+                .tvFocusHighlight(CircleShape),
+        ) {
+            Icon(Icons.Default.Add, contentDescription = "Increase", tint = RoyalGold)
+        }
+    }
+}
+
+@Composable
 private fun PlayerControlChip(
     icon: ImageVector,
     label: String,
+    testTag: String = "",
     onClick: () -> Unit,
 ) {
     Surface(
-        color = ElevatedSlate.copy(alpha = 0.88f),
+        onClick = onClick,
+        color = ElevatedSlate.copy(alpha = 0.90f),
+        border = BorderStroke(1.dp, BorderSubtle.copy(alpha = 0.7f)),
         shape = RoundedCornerShape(20.dp),
         modifier = Modifier
             .tvFocusHighlight(RoundedCornerShape(20.dp))
-            .clickable(onClick = onClick),
+            .then(if (testTag.isNotBlank()) Modifier.testTag(testTag) else Modifier),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(icon, contentDescription = label, tint = RoyalGold, modifier = Modifier.size(16.dp))

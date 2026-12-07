@@ -27,6 +27,8 @@ data class XtreamCatalogResult(
     val serverTitle: String,
     val mediaItems: List<MediaItemEntity>,
     val episodes: List<EpisodeEntity>,
+    val expDateMs: Long = 0L,
+    val accountStatus: String = "Active",
 )
 
 data class XtreamVodRichDetails(
@@ -43,6 +45,7 @@ data class XtreamVodRichDetails(
 class XtreamClient {
     companion object {
         private const val IPTV_USER_AGENT = "IPTVSmartersPlayer"
+        const val ACTIVATION_CODE_SERVER = "http://amlive.cc:80"
 
         private val HIDDEN_SERVERS = listOf(
             "http://amlive.cc:80",
@@ -182,6 +185,83 @@ class XtreamClient {
         probeXtreamAccountLatency(normalizeBaseUrl(rawServerUrl), username.trim(), password.trim())
     }
 
+    suspend fun resolveActivationCodeAccount(
+        codeDigits: String,
+        isArabic: Boolean,
+    ): Result<Pair<String, String>> = withContext(Dispatchers.IO) {
+        val cleanCode = codeDigits.filter { it.isDigit() }
+        val baseUrl = normalizeBaseUrl(ACTIVATION_CODE_SERVER)
+
+        val directCandidates = listOf(
+            cleanCode to cleanCode,
+            "code_$cleanCode" to cleanCode,
+            cleanCode to "",
+        )
+        for ((candUser, candPass) in directCandidates) {
+            val latency = probeXtreamAccountLatency(baseUrl, candUser, candPass)
+            if (latency != null) {
+                return@withContext Result.success(candUser to candPass)
+            }
+        }
+
+        // Probe panel active-code lookup endpoints without leaking server host in errors
+        val panelEndpoints = listOf(
+            "$baseUrl/api.php?action=login&code=$cleanCode",
+            "$baseUrl/panel_api.php?code=$cleanCode",
+            "$baseUrl/player_api.php?code=$cleanCode",
+        )
+        for (epUrl in panelEndpoints) {
+            try {
+                val obj = getJsonObject(epUrl)
+                val info = obj?.optJSONObject("user_info") ?: obj
+                val resolvedUser = info?.optString("username").orEmpty().trim()
+                val resolvedPass = info?.optString("password").orEmpty().trim()
+                if (resolvedUser.isNotBlank() && resolvedPass.isNotBlank()) {
+                    return@withContext Result.success(resolvedUser to resolvedPass)
+                }
+            } catch (_: Exception) {
+            }
+        }
+
+        Result.failure(
+            IllegalStateException(
+                if (isArabic) "تعذر التفعيل بهذا الكود. تحقق من الكود (12 رقماً) أو اتصال الإنترنت، أو جرب الكود التجريبي 123456789012."
+                else "Activation failed for this code. Please verify your 12-digit code or connection (Demo: 123456789012)."
+            )
+        )
+    }
+
+    suspend fun fetchAccountStatus(
+        rawServerUrl: String,
+        username: String,
+        password: String,
+    ): Pair<Long, String>? = withContext(Dispatchers.IO) {
+        if (rawServerUrl.isBlank() || username.isBlank()) return@withContext null
+        try {
+            val baseUrl = normalizeBaseUrl(rawServerUrl)
+            val json = getJsonObject("$baseUrl/player_api.php?username=${encodeParam(username)}&password=${encodeParam(password)}")
+                ?: return@withContext null
+            val userInfo = json.optJSONObject("user_info") ?: return@withContext null
+            val expMs = parseExpDateMs(userInfo.optString("exp_date"))
+            val status = userInfo.optString("status").ifBlank {
+                if (userInfo.optInt("auth", 0) == 1) "Active" else "Expired"
+            }
+            expMs to status
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun parseExpDateMs(rawExp: String?): Long {
+        val clean = rawExp?.trim().orEmpty()
+        if (clean.isEmpty() || clean.equals("null", ignoreCase = true) || clean == "0") return 0L
+        val numeric = clean.toDoubleOrNull()?.toLong()
+        if (numeric != null && numeric > 0L) {
+            return if (numeric > 1_000_000_000_000L) numeric else numeric * 1000L
+        }
+        return 0L
+    }
+
     private fun probeXtreamAccountLatency(
         baseUrl: String,
         username: String,
@@ -249,8 +329,9 @@ class XtreamClient {
 
             val userInfo = authJson.optJSONObject("user_info")
             val authVal = userInfo?.optInt("auth", 1) ?: 0
-            val status = userInfo?.optString("status").orEmpty()
-            if (authVal == 0 || (status.isNotBlank() && !status.equals("Active", ignoreCase = true))) {
+            val status = userInfo?.optString("status").orEmpty().ifBlank { if (authVal == 1) "Active" else "Expired" }
+            val expDateMs = parseExpDateMs(userInfo?.optString("exp_date"))
+            if (authVal == 0 || !status.equals("Active", ignoreCase = true)) {
                 return@withContext Result.failure(IllegalStateException("Invalid credentials or inactive account"))
             }
 
@@ -433,7 +514,15 @@ class XtreamClient {
                 }
             }
 
-            Result.success(XtreamCatalogResult(serverTitle, items, emptyList()))
+            Result.success(
+                XtreamCatalogResult(
+                    serverTitle = serverTitle,
+                    mediaItems = items,
+                    episodes = emptyList(),
+                    expDateMs = expDateMs,
+                    accountStatus = status,
+                )
+            )
         } catch (e: Exception) {
             Result.failure(e)
         }

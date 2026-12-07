@@ -67,6 +67,28 @@ object CategoryOrderHelper {
         return catalog.filter { isKidsAndAnimeItem(it) }
     }
 
+    private val arabicKeywords = listOf("عرب", "عربي", "مصري", "خليجي", "سوري", "لبناني", "شامي", "مغربي", "arabic", "arab", "egypt", "khaleeji", "rotana", "mbc", "shahid")
+    private val asianKeywords = listOf("آسي", "اسيوي", "كوري", "ياباني", "صيني", "تايلندي", "asian", "korea", "korean", "kdrama", "japan", "japanese", "china", "chinese", "anime")
+    private val indianKeywords = listOf("هند", "هندي", "بوليود", "بوليوود", "indian", "india", "hindi", "bollywood", "tamil", "telugu")
+    private val turkishKeywords = listOf("ترك", "تركي", "مدبلج", "turkish", "turkey", "turk")
+
+    fun matchesOrigin(item: MediaItem, origin: OriginRegion): Boolean {
+        if (origin == OriginRegion.ALL) return true
+        val hay = "${item.categoryName} ${item.title} ${item.originalTitle} ${item.genres.joinToString(" ")} ${item.audioLanguages.joinToString(" ")}".lowercase(Locale.ROOT)
+        return when (origin) {
+            OriginRegion.ALL -> true
+            OriginRegion.ARABIC -> arabicKeywords.any { hay.contains(it) } || item.title.any { it in '\u0600'..'\u06FF' }
+            OriginRegion.ASIAN -> asianKeywords.any { hay.contains(it) }
+            OriginRegion.INDIAN -> indianKeywords.any { hay.contains(it) }
+            OriginRegion.TURKISH -> turkishKeywords.any { hay.contains(it) }
+            OriginRegion.FOREIGN -> !arabicKeywords.any { hay.contains(it) } &&
+                !asianKeywords.any { hay.contains(it) } &&
+                !indianKeywords.any { hay.contains(it) } &&
+                !turkishKeywords.any { hay.contains(it) } ||
+                hay.contains("english") || hay.contains("foreign") || hay.contains("أجنبي") || hay.contains("اجنبي") || hay.contains("hollywood") || hay.contains("usa")
+        }
+    }
+
     fun applyCatalogSortAndFilter(
         items: List<MediaItem>,
         sortMode: CatalogSortMode,
@@ -76,6 +98,8 @@ object CategoryOrderHelper {
         allLabel: String,
         yearFilter: String = "ALL",
         minRating: Double = 0.0,
+        originFilter: OriginRegion = OriginRegion.ALL,
+        genreFilter: String = "ALL",
     ): List<MediaItem> {
         val filtered = items.filter { item ->
             val matchesCat = selectedCategory == allLabel || item.categoryName.trim() == selectedCategory
@@ -91,7 +115,11 @@ object CategoryOrderHelper {
                 else -> true
             }
             val matchesRating = item.rating >= minRating
-            matchesCat && matchesQuick && matchesYear && matchesRating
+            val matchesOriginRegion = matchesOrigin(item, originFilter)
+            val matchesGenre = genreFilter == "ALL" ||
+                item.genres.any { it.contains(genreFilter, ignoreCase = true) } ||
+                item.categoryName.contains(genreFilter, ignoreCase = true)
+            matchesCat && matchesQuick && matchesYear && matchesRating && matchesOriginRegion && matchesGenre
         }
 
         val effectiveSort = if (quickFilter == CatalogQuickFilter.LATEST && sortMode == CatalogSortMode.SERVER_ORDER) {

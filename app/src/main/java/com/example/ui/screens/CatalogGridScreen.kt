@@ -4,16 +4,19 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -23,21 +26,21 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChildCare
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FiberNew
 import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Movie
-import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
@@ -50,20 +53,25 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.local.ProfileCategoryConfigEntity
+import com.example.data.translation.LocalMetadataTranslator
 import com.example.localization.PlexoStrings
 import com.example.model.CatalogQuickFilter
 import com.example.model.CatalogSortMode
 import com.example.model.CategoryOrderHelper
 import com.example.model.MediaItem
 import com.example.model.MediaType
+import com.example.model.OriginRegion
 import com.example.ui.components.MediaPosterCard
 import com.example.ui.components.SectionHeader
+import com.example.ui.components.UnifiedFilterModal
 import com.example.ui.components.tvFocusHighlight
 import com.example.ui.theme.BorderSubtle
 import com.example.ui.theme.ElectricSky
 import com.example.ui.theme.ElevatedSlate
+import com.example.ui.theme.ErrorRose
 import com.example.ui.theme.LiveEmerald
 import com.example.ui.theme.MidnightSurface
 import com.example.ui.theme.ObsidianBlack
@@ -94,20 +102,23 @@ fun CatalogGridScreen(
         }
     }
     val allCatalogOfType = remember(catalog, mediaType) { catalog.filter { it.type == mediaType } }
+    val categoryCounts = remember(allCatalogOfType) {
+        allCatalogOfType.groupingBy { it.categoryName.trim() }.eachCount()
+    }
     val categories = remember(allCatalogOfType, categoryConfigs, mediaType, strings.allLabel) {
         val visibleCats = CategoryOrderHelper.orderedVisibleCategories(allCatalogOfType, categoryConfigs, mediaType)
         listOf(strings.allLabel) + visibleCats
     }
-    var selectedCategory by remember(mediaType, categories) {
-        mutableStateOf(
-            if (categories.contains(strings.allLabel)) strings.allLabel else categories.firstOrNull() ?: strings.allLabel
-        )
+    var selectedCategory by remember(mediaType, strings.allLabel) {
+        mutableStateOf(strings.allLabel)
     }
     var sortMode by remember(mediaType) { mutableStateOf(CatalogSortMode.SERVER_ORDER) }
     var quickFilter by remember(mediaType) { mutableStateOf(CatalogQuickFilter.ALL) }
+    var originFilter by remember(mediaType) { mutableStateOf(OriginRegion.ALL) }
+    var genreFilter by remember(mediaType) { mutableStateOf("ALL") }
     var yearFilter by remember(mediaType) { mutableStateOf("ALL") }
     var minRating by remember(mediaType) { mutableDoubleStateOf(0.0) }
-    var showAdvancedFilters by remember(mediaType) { mutableStateOf(false) }
+    var showUnifiedFilterModal by remember(mediaType) { mutableStateOf(false) }
 
     val sectionFavorites = remember(orderedItems, favoriteIds) {
         orderedItems.filter { it.id in favoriteIds }
@@ -126,6 +137,8 @@ fun CatalogGridScreen(
         favoriteIds,
         selectedCategory,
         strings.allLabel,
+        originFilter,
+        genreFilter,
         yearFilter,
         minRating,
     ) {
@@ -138,7 +151,20 @@ fun CatalogGridScreen(
             allLabel = strings.allLabel,
             yearFilter = yearFilter,
             minRating = minRating,
+            originFilter = originFilter,
+            genreFilter = genreFilter,
         )
+    }
+
+    val activeFilterCount = remember(quickFilter, originFilter, genreFilter, yearFilter, minRating, sortMode) {
+        var count = 0
+        if (quickFilter != CatalogQuickFilter.ALL) count++
+        if (originFilter != OriginRegion.ALL) count++
+        if (genreFilter != "ALL") count++
+        if (yearFilter != "ALL") count++
+        if (minRating > 0.0) count++
+        if (sortMode != CatalogSortMode.SERVER_ORDER) count++
+        count
     }
 
     val accentColor = if (isMovies) PlexoCrimson else VibrantViolet
@@ -153,384 +179,355 @@ fun CatalogGridScreen(
         CatalogSortMode.TOP_RATED -> strings.sortModeRating
     }
 
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(minSize = 148.dp),
-        contentPadding = PaddingValues(bottom = 24.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+    Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(ObsidianBlack)
-            .testTag(if (isMovies) "movies_grid" else "series_grid"),
+            .background(ObsidianBlack),
     ) {
-        // Section Header Banner
-        item(span = { GridItemSpan(maxLineSpan) }, key = "catalog_header_card") {
-            Column {
-                if (isKidsMode) {
+        if (isKidsMode) {
+            Surface(
+                color = LiveEmerald.copy(alpha = 0.14f),
+                border = BorderStroke(1.dp, LiveEmerald.copy(alpha = 0.55f)),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Default.ChildCare, contentDescription = null, tint = LiveEmerald)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "${strings.kidsModeBannerTitle} • ${strings.kidsModeBannerSubtitle}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = LiveEmerald,
+                    )
+                }
+            }
+        }
+
+        // Compact Top Library Bar with SINGLE Unified Filter Button
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 6.dp),
+            colors = CardDefaults.cardColors(containerColor = MidnightSurface),
+            border = BorderStroke(1.dp, accentColor.copy(alpha = 0.45f)),
+            shape = RoundedCornerShape(16.dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(
+                                accentColor.copy(alpha = 0.18f),
+                                secondaryAccent.copy(alpha = 0.08f),
+                                Color.Transparent,
+                            )
+                        )
+                    )
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                     Surface(
-                        color = LiveEmerald.copy(alpha = 0.14f),
-                        border = BorderStroke(1.dp, LiveEmerald.copy(alpha = 0.55f)),
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                        color = accentColor.copy(alpha = 0.22f),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.size(38.dp),
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(Icons.Default.ChildCare, contentDescription = null, tint = LiveEmerald)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "${strings.kidsModeBannerTitle} • ${strings.kidsModeBannerSubtitle}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = LiveEmerald,
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = if (isMovies) Icons.Default.Movie else Icons.Default.Tv,
+                                contentDescription = null,
+                                tint = accentColor,
                             )
                         }
                     }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column {
+                        Text(
+                            text = if (isMovies) strings.navMovies else strings.navSeries,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = TextPrimary,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = "$sortLabel • ${filtered.size}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = secondaryAccent,
+                        )
+                    }
                 }
 
-                Card(
+                // SINGLE UNIFIED FILTER & SORT BUTTON
+                Button(
+                    onClick = { showUnifiedFilterModal = true },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (activeFilterCount > 0) PlexoCrimson else ElevatedSlate,
+                        contentColor = Color.White,
+                    ),
+                    border = BorderStroke(1.dp, if (activeFilterCount > 0) RoyalGold else BorderSubtle),
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                    colors = CardDefaults.cardColors(containerColor = MidnightSurface),
-                    border = BorderStroke(1.dp, accentColor.copy(alpha = 0.45f)),
-                    shape = RoundedCornerShape(18.dp),
+                        .height(48.dp)
+                        .tvFocusHighlight(RoundedCornerShape(12.dp))
+                        .testTag("catalog_unified_filter_button"),
+                ) {
+                    Icon(Icons.Default.FilterList, contentDescription = strings.filterButtonLabel, tint = RoyalGold, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (activeFilterCount > 0) "${strings.filterButtonLabel} ($activeFilterCount)" else strings.filterButtonLabel,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = TextPrimary,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+
+        // Sideways Layout: Side Vertical Categories Panel + Main Poster Grid beside it
+        BoxWithConstraints(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+        ) {
+            val isWide = maxWidth >= 600.dp
+            val sideCategoryWidth = if (isWide) 196.dp else 112.dp
+
+            Row(modifier = Modifier.fillMaxSize()) {
+                // Vertical Side Categories Column
+                Column(
+                    modifier = Modifier
+                        .width(sideCategoryWidth)
+                        .fillMaxHeight()
+                        .background(MidnightSurface.copy(alpha = 0.68f)),
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(
-                                Brush.horizontalGradient(
-                                    listOf(
-                                        accentColor.copy(alpha = 0.18f),
-                                        secondaryAccent.copy(alpha = 0.08f),
-                                        Color.Transparent,
-                                    )
-                                )
-                            )
-                            .padding(14.dp),
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Default.List, contentDescription = null, tint = RoyalGold, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = "${strings.bouquetsTitle} (${categories.size})",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = RoyalGold,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    HorizontalDivider(color = BorderSubtle)
+
+                    LazyColumn(
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .testTag("catalog_side_categories"),
+                    ) {
+                        items(categories, key = { "cat_$it" }) { category ->
+                            val isAll = category == strings.allLabel
+                            val isCatLocked = !isAll &&
+                                category in lockedCategories &&
+                                category !in unlockedCategories
+                            val selected = selectedCategory == category
+                            val count = if (isAll) orderedItems.size else (categoryCounts[category.trim()] ?: 0)
+                            val displayCat = remember(category, strings.isArabic) {
+                                if (isAll) category
+                                else LocalMetadataTranslator.translateLabel(category, strings.isArabic)
+                            }
+
                             Surface(
-                                color = accentColor.copy(alpha = 0.22f),
+                                onClick = {
+                                    if (isCatLocked) onRequestUnlockCategory(category)
+                                    else selectedCategory = category
+                                },
+                                color = if (selected) accentColor else ElevatedSlate,
+                                border = BorderStroke(
+                                    width = if (selected) 1.5.dp else 1.dp,
+                                    color = when {
+                                        isCatLocked -> ErrorRose.copy(alpha = 0.65f)
+                                        selected -> RoyalGold
+                                        else -> BorderSubtle.copy(alpha = 0.6f)
+                                    },
+                                ),
                                 shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.size(42.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .tvFocusHighlight(RoundedCornerShape(12.dp)),
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = if (isMovies) Icons.Default.Movie else Icons.Default.Tv,
-                                        contentDescription = null,
-                                        tint = accentColor,
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        if (isCatLocked) {
+                                            Icon(
+                                                imageVector = Icons.Default.Lock,
+                                                contentDescription = strings.lockedBadge,
+                                                tint = RoyalGold,
+                                                modifier = Modifier.size(13.dp),
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                        }
+                                        Text(
+                                            text = displayCat,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = if (selected) Color.White else TextPrimary,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    Text(
+                                        text = if (isCatLocked) "$count • ${strings.lockedBadge}" else "$count",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (isCatLocked) ErrorRose else if (selected) RoyalGold else TextSecondary,
                                     )
                                 }
                             }
-                            Spacer(modifier = Modifier.width(12.dp))
+                        }
+                    }
+                }
+
+                VerticalDivider(color = BorderSubtle, thickness = 1.dp)
+
+                // End Pane: Poster Grid + Inline Latest / Section Favorites Strips
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(minSize = if (isWide) 154.dp else 118.dp),
+                    contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 24.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .testTag(if (isMovies) "movies_grid" else "series_grid"),
+                ) {
+                    if (sectionFavorites.isNotEmpty() && activeFilterCount == 0 && selectedCategory == strings.allLabel) {
+                        item(span = { GridItemSpan(maxLineSpan) }, key = "inline_section_favorites") {
                             Column {
-                                Text(
-                                    text = if (isMovies) strings.navMovies else strings.navSeries,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = TextPrimary,
-                                    fontWeight = FontWeight.Bold,
+                                SectionHeader(
+                                    title = "$sectionFavTitle (${sectionFavorites.size})",
+                                    actionLabel = strings.allLabel,
+                                    onAction = { quickFilter = CatalogQuickFilter.FAVORITES },
                                 )
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                                ) {
+                                    items(sectionFavorites.take(12), key = { "sec_fav_${it.id}" }) { fav ->
+                                        MediaPosterCard(
+                                            item = fav,
+                                            isFavorite = true,
+                                            onClick = { onSelectMedia(fav.id) },
+                                            onToggleFavorite = { onToggleFavorite(fav.id) },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (latestAddedStrip.isNotEmpty() && activeFilterCount == 0 && selectedCategory == strings.allLabel) {
+                        item(span = { GridItemSpan(maxLineSpan) }, key = "inline_section_latest") {
+                            Column {
+                                SectionHeader(
+                                    title = sectionLatestTitle,
+                                    actionLabel = strings.sortModeLatest,
+                                    onAction = { sortMode = CatalogSortMode.LATEST_ADDED },
+                                )
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                                ) {
+                                    items(latestAddedStrip, key = { "sec_latest_${it.id}" }) { latest ->
+                                        MediaPosterCard(
+                                            item = latest,
+                                            isFavorite = latest.id in favoriteIds,
+                                            onClick = { onSelectMedia(latest.id) },
+                                            onToggleFavorite = { onToggleFavorite(latest.id) },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (filtered.isEmpty()) {
+                        item(span = { GridItemSpan(maxLineSpan) }, key = "empty_grid_state") {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(36.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
                                 Text(
-                                    text = sortLabel,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = secondaryAccent,
+                                    text = if (quickFilter == CatalogQuickFilter.FAVORITES) {
+                                        if (strings.isArabic) "لا توجد عناصر مضافة إلى $sectionFavTitle بعد"
+                                        else "No saved favorites in this section yet."
+                                    } else {
+                                        if (strings.isArabic) "لا توجد عناصر مطابقة للفلتر حالياً"
+                                        else "No items match your active filters."
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = TextSecondary,
                                 )
                             }
                         }
-                        Surface(
-                            color = ElevatedSlate,
-                            border = BorderStroke(1.dp, BorderSubtle),
-                            shape = RoundedCornerShape(10.dp),
-                        ) {
-                            Text(
-                                text = "${filtered.size}",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = RoyalGold,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Quick Filter + Sort Controls
-        item(span = { GridItemSpan(maxLineSpan) }, key = "catalog_filters") {
-            Column {
-                // Quick Mode Chips: All | Section Favorites | Latest Added | Filter toggle
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                ) {
-                    item {
-                        FilterChip(
-                            selected = quickFilter == CatalogQuickFilter.ALL,
-                            onClick = { quickFilter = CatalogQuickFilter.ALL },
-                            label = { Text(strings.allLabel) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = accentColor,
-                                selectedLabelColor = Color.White,
-                                containerColor = ElevatedSlate,
-                                labelColor = TextSecondary,
-                            ),
-                            modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
-                        )
-                    }
-                    item {
-                        FilterChip(
-                            selected = quickFilter == CatalogQuickFilter.FAVORITES,
-                            onClick = { quickFilter = CatalogQuickFilter.FAVORITES },
-                            label = { Text("$sectionFavTitle (${sectionFavorites.size})") },
-                            leadingIcon = { Icon(Icons.Default.Favorite, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = PlexoCrimson,
-                                selectedLabelColor = Color.White,
-                                containerColor = ElevatedSlate,
-                                labelColor = TextSecondary,
-                            ),
-                            modifier = Modifier
-                                .tvFocusHighlight(RoundedCornerShape(10.dp))
-                                .testTag("section_favorites_chip"),
-                        )
-                    }
-                    item {
-                        FilterChip(
-                            selected = quickFilter == CatalogQuickFilter.LATEST,
-                            onClick = { quickFilter = CatalogQuickFilter.LATEST },
-                            label = { Text(strings.latestAdded) },
-                            leadingIcon = { Icon(Icons.Default.FiberNew, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = RoyalGold,
-                                selectedLabelColor = ObsidianBlack,
-                                containerColor = ElevatedSlate,
-                                labelColor = TextSecondary,
-                            ),
-                            modifier = Modifier
-                                .tvFocusHighlight(RoundedCornerShape(10.dp))
-                                .testTag("section_latest_chip"),
-                        )
-                    }
-                    item {
-                        FilterChip(
-                            selected = showAdvancedFilters || yearFilter != "ALL" || minRating > 0.0,
-                            onClick = { showAdvancedFilters = !showAdvancedFilters },
-                            label = { Text(if (strings.isArabic) "فلترة" else "Filter") },
-                            leadingIcon = { Icon(Icons.Default.FilterList, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = ElectricSky.copy(alpha = 0.25f),
-                                selectedLabelColor = ElectricSky,
-                                containerColor = ElevatedSlate,
-                                labelColor = TextSecondary,
-                            ),
-                            modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
-                        )
-                    }
-                }
-
-                // Sorting Modes Row
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                ) {
-                    val sortChoices = listOf(
-                        CatalogSortMode.SERVER_ORDER to strings.sortModeServer,
-                        CatalogSortMode.LATEST_ADDED to strings.sortModeLatest,
-                        CatalogSortMode.ALPHABETICAL to strings.sortModeAlpha,
-                        CatalogSortMode.TOP_RATED to strings.sortModeRating,
-                    )
-                    items(sortChoices) { (mode, label) ->
-                        FilterChip(
-                            selected = sortMode == mode,
-                            onClick = { sortMode = mode },
-                            label = { Text(label) },
-                            leadingIcon = { Icon(Icons.Default.Sort, contentDescription = null, modifier = Modifier.size(15.dp)) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = RoyalGold.copy(alpha = 0.24f),
-                                selectedLabelColor = RoyalGold,
-                                containerColor = MidnightSurface,
-                                labelColor = TextSecondary,
-                            ),
-                            modifier = Modifier
-                                .tvFocusHighlight(RoundedCornerShape(10.dp))
-                                .testTag("sort_mode_${mode.name}"),
-                        )
-                    }
-                }
-
-                // Expandable Year + Rating Filters
-                if (showAdvancedFilters) {
-                    val yearChoices = listOf(
-                        "ALL" to strings.allLabel,
-                        "2024+" to "2024+",
-                        "2020-2023" to "2020–2023",
-                        "CLASSIC" to (if (strings.isArabic) "قبل 2020" else "Classic"),
-                    )
-                    val ratingChoices = listOf(
-                        0.0 to strings.allLabel,
-                        7.0 to "7.0+ ★",
-                        8.0 to "8.0+ ★",
-                        9.0 to "9.0+ ★",
-                    )
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                    ) {
-                        items(yearChoices) { (key, label) ->
-                            FilterChip(
-                                selected = yearFilter == key,
-                                onClick = { yearFilter = key },
-                                label = { Text(label) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = accentColor,
-                                    selectedLabelColor = Color.White,
-                                    containerColor = MidnightSurface,
-                                    labelColor = TextSecondary,
-                                ),
-                                modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
-                            )
-                        }
-                        items(ratingChoices) { (score, label) ->
-                            FilterChip(
-                                selected = minRating == score,
-                                onClick = { minRating = score },
-                                label = { Text(label) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = RoyalGold,
-                                    selectedLabelColor = ObsidianBlack,
-                                    containerColor = MidnightSurface,
-                                    labelColor = TextSecondary,
-                                ),
-                                modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
-                            )
-                        }
-                    }
-                }
-
-                // Server Categories Strip
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                ) {
-                    items(categories) { category ->
-                        val isCatLocked = category != strings.allLabel &&
-                            category in lockedCategories &&
-                            category !in unlockedCategories
-                        FilterChip(
-                            selected = selectedCategory == category,
-                            onClick = {
-                                if (isCatLocked) onRequestUnlockCategory(category)
-                                else selectedCategory = category
-                            },
-                            label = { Text(category) },
-                            leadingIcon = if (isCatLocked) {
-                                { Icon(Icons.Default.Lock, contentDescription = strings.lockedBadge, modifier = Modifier.size(15.dp)) }
-                            } else null,
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = accentColor,
-                                selectedLabelColor = Color.White,
-                                containerColor = ElevatedSlate,
-                                labelColor = if (isCatLocked) RoyalGold else TextSecondary,
-                            ),
-                            modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
-                        )
-                    }
-                }
-            }
-        }
-
-        // Inline Section Favorites Strip
-        if (sectionFavorites.isNotEmpty() && quickFilter == CatalogQuickFilter.ALL && selectedCategory == strings.allLabel) {
-            item(span = { GridItemSpan(maxLineSpan) }, key = "inline_section_favorites") {
-                Column {
-                    SectionHeader(
-                        title = "$sectionFavTitle (${sectionFavorites.size})",
-                        actionLabel = strings.allLabel,
-                        onAction = { quickFilter = CatalogQuickFilter.FAVORITES },
-                    )
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                    ) {
-                        items(sectionFavorites.take(12), key = { "sec_fav_${it.id}" }) { fav ->
+                    } else {
+                        items(filtered, key = { it.id }) { item ->
                             MediaPosterCard(
-                                item = fav,
-                                isFavorite = true,
-                                onClick = { onSelectMedia(fav.id) },
-                                onToggleFavorite = { onToggleFavorite(fav.id) },
+                                item = item,
+                                isFavorite = item.id in favoriteIds,
+                                onClick = { onSelectMedia(item.id) },
+                                onToggleFavorite = { onToggleFavorite(item.id) },
+                                cardWidth = null,
+                                modifier = Modifier.fillMaxWidth(),
                             )
                         }
                     }
                 }
             }
         }
+    }
 
-        // Inline Latest Added Strip inside Movies or Series
-        if (latestAddedStrip.isNotEmpty() && quickFilter == CatalogQuickFilter.ALL && selectedCategory == strings.allLabel) {
-            item(span = { GridItemSpan(maxLineSpan) }, key = "inline_section_latest") {
-                Column {
-                    SectionHeader(
-                        title = sectionLatestTitle,
-                        actionLabel = strings.sortModeLatest,
-                        onAction = { sortMode = CatalogSortMode.LATEST_ADDED },
-                    )
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                    ) {
-                        items(latestAddedStrip, key = { "sec_latest_${it.id}" }) { latest ->
-                            MediaPosterCard(
-                                item = latest,
-                                isFavorite = latest.id in favoriteIds,
-                                onClick = { onSelectMedia(latest.id) },
-                                onToggleFavorite = { onToggleFavorite(latest.id) },
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        if (filtered.isEmpty()) {
-            item(span = { GridItemSpan(maxLineSpan) }, key = "empty_grid_state") {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(36.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = if (quickFilter == CatalogQuickFilter.FAVORITES) {
-                            if (strings.isArabic) "لا توجد عناصر مضافة إلى $sectionFavTitle بعد"
-                            else "No saved favorites in this section yet."
-                        } else {
-                            if (strings.isArabic) "لا توجد عناصر مطابقة للفلتر حالياً"
-                            else "No items match your active filters."
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondary,
-                    )
-                }
-            }
-        } else {
-            items(filtered, key = { it.id }) { item ->
-                Box(modifier = Modifier.padding(horizontal = 6.dp)) {
-                    MediaPosterCard(
-                        item = item,
-                        isFavorite = item.id in favoriteIds,
-                        onClick = { onSelectMedia(item.id) },
-                        onToggleFavorite = { onToggleFavorite(item.id) },
-                        cardWidth = null,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            }
-        }
+    if (showUnifiedFilterModal) {
+        UnifiedFilterModal(
+            strings = strings,
+            showMediaTypeFilter = false,
+            selectedMediaType = mediaType,
+            onSelectMediaType = {},
+            selectedOrigin = originFilter,
+            onSelectOrigin = { originFilter = it },
+            selectedGenre = genreFilter,
+            onSelectGenre = { genreFilter = it },
+            selectedYear = yearFilter,
+            onSelectYear = { yearFilter = it },
+            minRating = minRating,
+            onSelectMinRating = { minRating = it },
+            showSortAndQuick = true,
+            quickFilter = quickFilter,
+            onSelectQuickFilter = { quickFilter = it },
+            sortMode = sortMode,
+            onSelectSortMode = { sortMode = it },
+            onResetAll = {
+                quickFilter = CatalogQuickFilter.ALL
+                originFilter = OriginRegion.ALL
+                genreFilter = "ALL"
+                yearFilter = "ALL"
+                minRating = 0.0
+                sortMode = CatalogSortMode.SERVER_ORDER
+            },
+            onDismiss = { showUnifiedFilterModal = false },
+        )
     }
 }

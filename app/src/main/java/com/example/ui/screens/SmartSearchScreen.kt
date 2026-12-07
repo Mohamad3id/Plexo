@@ -5,6 +5,7 @@ import android.content.Intent
 import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -30,12 +31,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.LiveTv
+import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.Keyboard
+import androidx.compose.material.icons.filled.KeyboardHide
 import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -43,7 +46,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -56,23 +59,34 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.localization.PlexoStrings
+import com.example.model.CatalogQuickFilter
+import com.example.model.CatalogSortMode
+import com.example.model.CategoryOrderHelper
 import com.example.model.MediaItem
 import com.example.model.MediaType
+import com.example.model.OriginRegion
 import com.example.ui.components.MediaPosterCard
+import com.example.ui.components.OpenVirtualKeyboardPanel
+import com.example.ui.components.TvOkTextField
+import com.example.ui.components.UnifiedFilterModal
+import com.example.ui.components.rememberIsTvDevice
 import com.example.ui.components.tvFocusHighlight
 import com.example.ui.theme.BorderSubtle
 import com.example.ui.theme.ElevatedSlate
 import com.example.ui.theme.ErrorRose
-import com.example.ui.theme.LiveEmerald
-import com.example.ui.theme.MidnightSurface
 import com.example.ui.theme.ObsidianBlack
 import com.example.ui.theme.PlexoCrimson
 import com.example.ui.theme.RoyalGold
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
 @Composable
@@ -86,13 +100,19 @@ fun SmartSearchScreen(
     onToggleFavorite: (String) -> Unit,
     onRecordInterest: (String) -> Unit = {},
 ) {
+    val context = LocalContext.current
+    val isTvDevice = rememberIsTvDevice()
+
     var query by remember { mutableStateOf("") }
     var voiceStatusMessage by remember { mutableStateOf<String?>(null) }
     var searchByPeople by remember { mutableStateOf(false) }
     var selectedMediaTypeFilter by remember { mutableStateOf<MediaType?>(null) }
+    var selectedOrigin by remember { mutableStateOf(OriginRegion.ALL) }
     var selectedGenre by remember { mutableStateOf("ALL") }
     var selectedYearFilter by remember { mutableStateOf("ALL") }
     var minRating by remember { mutableDoubleStateOf(0.0) }
+    var showUnifiedFilterModal by remember { mutableStateOf(false) }
+    var showOpenKeyboard by remember(isTvDevice) { mutableStateOf(isTvDevice) }
 
     val voiceSearchLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
@@ -110,87 +130,129 @@ fun SmartSearchScreen(
         }
     }
 
+    val launchVoiceSearch: () -> Unit = {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, if (strings.isArabic) "ar-SA" else "en-US")
+            putExtra(RecognizerIntent.EXTRA_PROMPT, strings.voiceSearchLabel)
+        }
+        val canResolve = runCatching {
+            intent.resolveActivity(context.packageManager) != null
+        }.getOrDefault(false)
+
+        if (!canResolve) {
+            showOpenKeyboard = true
+            voiceStatusMessage = if (strings.isArabic) {
+                "جهاز التلفاز لا يحتوي على خدمة البحث الصوتي؛ تم فتح لوحة المفاتيح للبحث السريع."
+            } else {
+                "Voice search service not installed on this TV; open keyboard activated instead."
+            }
+        } else {
+            try {
+                voiceStatusMessage = null
+                voiceSearchLauncher.launch(intent)
+            } catch (_: Exception) {
+                showOpenKeyboard = true
+                voiceStatusMessage = if (strings.isArabic) {
+                    "تعذر تشغيل البحث الصوتي من جهاز التحكم؛ استخدم لوحة المفاتيح بالأسفل."
+                } else {
+                    "Voice search could not launch from remote; please use the on-screen keyboard."
+                }
+            }
+        }
+    }
+
     LaunchedEffect(query) {
         val clean = query.trim()
         if (clean.length >= 2) {
-            kotlinx.coroutines.delay(500)
+            delay(500)
             onRecordInterest(clean)
         }
     }
 
-    val genreOptions = listOf(
-        "ALL" to strings.allLabel,
-        "Drama" to (if (strings.isArabic) "دراما" else "Drama"),
-        "Horror" to (if (strings.isArabic) "رعب" else "Horror"),
-        "Action" to (if (strings.isArabic) "أكشن" else "Action"),
-        "Sci-Fi" to (if (strings.isArabic) "خيال علمي" else "Sci-Fi"),
-        "Comedy" to (if (strings.isArabic) "كوميديا" else "Comedy"),
-        "Adventure" to (if (strings.isArabic) "مغامرة" else "Adventure"),
-        "Crime" to (if (strings.isArabic) "جريمة" else "Crime"),
-        "Documentary" to (if (strings.isArabic) "وثائقي" else "Documentary"),
-        "Kids" to (if (strings.isArabic) "أطفال" else "Kids"),
-        "Anime" to (if (strings.isArabic) "أنيمي" else "Anime"),
-    )
+    var filteredItems by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
+    var peopleList by remember { mutableStateOf<List<Triple<String, Boolean, Int>>>(emptyList()) }
 
-    val yearOptions = listOf(
-        "ALL" to strings.allLabel,
-        "2024+" to "2024+",
-        "2020-2023" to "2020–2023",
-        "CLASSIC" to (if (strings.isArabic) "قبل 2020" else "Before 2020"),
-    )
+    // Offload search & filtering to Default dispatcher with lightweight debounce so typing never stalls UI
+    LaunchedEffect(
+        catalog,
+        query,
+        selectedMediaTypeFilter,
+        selectedOrigin,
+        selectedGenre,
+        selectedYearFilter,
+        minRating,
+        searchByPeople,
+    ) {
+        if (query.isNotBlank()) delay(150)
+        if (!searchByPeople) {
+            val result = withContext(Dispatchers.Default) {
+                val q = query.trim().lowercase(Locale.ROOT)
+                catalog
+                    .filter { item ->
+                        val matchesType = selectedMediaTypeFilter == null || item.type == selectedMediaTypeFilter
+                        val matchesQuery = if (q.isBlank()) true else {
+                            item.title.lowercase(Locale.ROOT).contains(q) ||
+                                item.originalTitle.lowercase(Locale.ROOT).contains(q) ||
+                                item.categoryName.lowercase(Locale.ROOT).contains(q) ||
+                                item.director.lowercase(Locale.ROOT).contains(q) ||
+                                item.cast.any { it.lowercase(Locale.ROOT).contains(q) } ||
+                                item.genres.any { it.lowercase(Locale.ROOT).contains(q) }
+                        }
+                        val matchesOrigin = CategoryOrderHelper.matchesOrigin(item, selectedOrigin)
+                        val matchesGenre = selectedGenre == "ALL" ||
+                            item.genres.any { it.equals(selectedGenre, ignoreCase = true) } ||
+                            item.categoryName.contains(selectedGenre, ignoreCase = true)
 
-    val ratingOptions = listOf(
-        0.0 to strings.allLabel,
-        7.0 to "7.0+ ★",
-        8.0 to "8.0+ ★",
-        9.0 to "9.0+ ★",
-    )
+                        val matchesYear = when (selectedYearFilter) {
+                            "2024+" -> item.year >= 2024
+                            "2020-2023" -> item.year in 2020..2023
+                            "CLASSIC" -> item.year < 2020
+                            else -> true
+                        }
+                        val matchesRating = item.rating >= minRating
 
-    val filteredItems = remember(catalog, query, selectedMediaTypeFilter, selectedGenre, selectedYearFilter, minRating) {
-        val q = query.trim().lowercase(Locale.ROOT)
-        catalog
-            .filter { item ->
-                val matchesType = selectedMediaTypeFilter == null || item.type == selectedMediaTypeFilter
-                val matchesQuery = if (q.isBlank()) true else {
-                    item.title.lowercase(Locale.ROOT).contains(q) ||
-                        item.originalTitle.lowercase(Locale.ROOT).contains(q) ||
-                        item.categoryName.lowercase(Locale.ROOT).contains(q) ||
-                        item.director.lowercase(Locale.ROOT).contains(q) ||
-                        item.cast.any { it.lowercase(Locale.ROOT).contains(q) } ||
-                        item.genres.any { it.lowercase(Locale.ROOT).contains(q) }
-                }
-                val matchesGenre = selectedGenre == "ALL" ||
-                    item.genres.any { it.equals(selectedGenre, ignoreCase = true) } ||
-                    item.categoryName.contains(selectedGenre, ignoreCase = true)
-
-                val matchesYear = when (selectedYearFilter) {
-                    "2024+" -> item.year >= 2024
-                    "2020-2023" -> item.year in 2020..2023
-                    "CLASSIC" -> item.year < 2020
-                    else -> true
-                }
-                val matchesRating = item.rating >= minRating
-
-                matchesType && matchesQuery && matchesGenre && matchesYear && matchesRating
+                        matchesType && matchesQuery && matchesOrigin && matchesGenre && matchesYear && matchesRating
+                    }
+                    .distinctBy { it.groupKey }
+                    .take(150)
             }
-            .distinctBy { it.groupKey }
+            filteredItems = result
+        } else {
+            val resultPeople = withContext(Dispatchers.Default) {
+                val q = query.trim().lowercase(Locale.ROOT)
+                val map = HashMap<String, Pair<Boolean, HashSet<String>>>()
+                for (item in catalog) {
+                    val dir = item.director.trim()
+                    if (dir.isNotEmpty() && (q.isEmpty() || dir.lowercase(Locale.ROOT).contains(q))) {
+                        val existing = map.getOrPut(dir) { true to HashSet() }
+                        map[dir] = true to existing.second.apply { add(item.groupKey) }
+                    }
+                    for (actorRaw in item.cast) {
+                        val actor = actorRaw.trim()
+                        if (actor.isNotEmpty() && (q.isEmpty() || actor.lowercase(Locale.ROOT).contains(q))) {
+                            val existing = map.getOrPut(actor) { false to HashSet() }
+                            map[actor] = existing.first to existing.second.apply { add(item.groupKey) }
+                        }
+                    }
+                }
+                map.entries
+                    .map { (name, data) -> Triple(name, data.first, data.second.size) }
+                    .sortedByDescending { it.third }
+                    .take(100)
+            }
+            peopleList = resultPeople
+        }
     }
 
-    val peopleList = remember(catalog, query) {
-        val q = query.trim().lowercase(Locale.ROOT)
-        val directors = catalog.mapNotNull { item ->
-            item.director.takeIf { it.isNotBlank() }?.let { Triple(it, true, item) }
-        }
-        val actors = catalog.flatMap { item ->
-            item.cast.map { Triple(it, false, item) }
-        }
-        (directors + actors)
-            .groupBy { it.first.trim() }
-            .map { (name, entries) ->
-                Triple(name, entries.any { it.second }, entries.map { it.third }.distinctBy { it.groupKey }.size)
-            }
-            .filter { (name, _, _) -> q.isBlank() || name.lowercase(Locale.ROOT).contains(q) }
-            .sortedByDescending { it.third }
+    val activeFilterCount = remember(selectedMediaTypeFilter, selectedOrigin, selectedGenre, selectedYearFilter, minRating) {
+        var c = 0
+        if (selectedMediaTypeFilter != null) c++
+        if (selectedOrigin != OriginRegion.ALL) c++
+        if (selectedGenre != "ALL") c++
+        if (selectedYearFilter != "ALL") c++
+        if (minRating > 0.0) c++
+        c
     }
 
     Column(
@@ -198,224 +260,198 @@ fun SmartSearchScreen(
             .fillMaxSize()
             .background(ObsidianBlack),
     ) {
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            placeholder = { Text(strings.smartSearchHint) },
-            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = RoyalGold) },
-            trailingIcon = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (query.isNotEmpty()) {
-                        IconButton(onClick = { query = "" }) {
-                            Icon(Icons.Default.Close, contentDescription = "Clear", tint = TextSecondary)
-                        }
-                    }
-                    IconButton(
-                        onClick = {
-                            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                                putExtra(RecognizerIntent.EXTRA_LANGUAGE, if (strings.isArabic) "ar-SA" else "en-US")
-                                putExtra(RecognizerIntent.EXTRA_PROMPT, strings.voiceSearchLabel)
-                            }
-                            try {
-                                voiceSearchLauncher.launch(intent)
-                            } catch (_: Exception) {
-                                voiceStatusMessage = if (strings.isArabic) {
-                                    "البحث الصوتي غير متوفر على هذا الجهاز"
-                                } else {
-                                    "Voice search service is unavailable on this device"
-                                }
-                            }
-                        },
-                        modifier = Modifier
-                            .tvFocusHighlight(CircleShape)
-                            .testTag("voice_search_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Mic,
-                            contentDescription = strings.voiceSearchLabel,
-                            tint = PlexoCrimson,
-                        )
-                    }
-                }
-            },
-            singleLine = true,
-            shape = RoundedCornerShape(16.dp),
+        // Search Input Row: OK-first Input + Clear + Open Keyboard + Voice Search + ONE Unified Filter Button
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp)
-                .testTag("smart_search_input"),
-        )
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            TvOkTextField(
+                value = query,
+                onValueChange = { query = it },
+                label = strings.smartSearchHint,
+                strings = strings,
+                leadingIcon = Icons.Default.Search,
+                isTargetActive = showOpenKeyboard,
+                useOpenVirtualKeyboard = showOpenKeyboard,
+                testTag = "smart_search_input",
+                modifier = Modifier.weight(1f),
+            )
+
+            if (query.isNotEmpty()) {
+                IconButton(
+                    onClick = { query = "" },
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(ElevatedSlate)
+                        .tvFocusHighlight(CircleShape),
+                ) {
+                    Icon(Icons.Default.Close, contentDescription = "Clear", tint = TextSecondary)
+                }
+            }
+
+            IconButton(
+                onClick = { showOpenKeyboard = !showOpenKeyboard },
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(if (showOpenKeyboard) PlexoCrimson else ElevatedSlate)
+                    .tvFocusHighlight(CircleShape)
+                    .testTag("search_keyboard_toggle"),
+            ) {
+                Icon(
+                    imageVector = if (showOpenKeyboard) Icons.Default.KeyboardHide else Icons.Default.Keyboard,
+                    contentDescription = strings.openKeyboardLabel,
+                    tint = if (showOpenKeyboard) Color.White else RoyalGold,
+                )
+            }
+
+            IconButton(
+                onClick = launchVoiceSearch,
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(ElevatedSlate)
+                    .tvFocusHighlight(CircleShape)
+                    .testTag("voice_search_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Mic,
+                    contentDescription = strings.voiceSearchLabel,
+                    tint = PlexoCrimson,
+                )
+            }
+        }
 
         if (!voiceStatusMessage.isNullOrBlank()) {
             Text(
                 text = voiceStatusMessage.orEmpty(),
                 style = MaterialTheme.typography.labelSmall,
-                color = ErrorRose,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp),
+                color = RoyalGold,
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 2.dp),
             )
         }
 
-        // Unified Scope Row: All / Channels / Movies / Series + Titles vs People
-        LazyRow(
+        // Compact Control Bar: Titles vs Actors/Directors + ONE Unified Filter Button + Quick Suggestion Tags
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            item {
-                FilterChip(
-                    selected = !searchByPeople && selectedMediaTypeFilter == null,
-                    onClick = {
-                        searchByPeople = false
-                        selectedMediaTypeFilter = null
-                    },
-                    label = { Text(strings.allLabel) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = PlexoCrimson,
-                        selectedLabelColor = Color.White,
-                        containerColor = ElevatedSlate,
-                        labelColor = TextSecondary,
+            FilterChip(
+                selected = !searchByPeople,
+                onClick = { searchByPeople = false },
+                label = { Text(strings.searchByTitles) },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = PlexoCrimson,
+                    selectedLabelColor = Color.White,
+                    containerColor = ElevatedSlate,
+                    labelColor = TextSecondary,
+                ),
+                modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
+            )
+
+            FilterChip(
+                selected = searchByPeople,
+                onClick = { searchByPeople = true },
+                label = { Text(strings.searchByPeople) },
+                leadingIcon = { Icon(Icons.Default.Person, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = RoyalGold,
+                    selectedLabelColor = ObsidianBlack,
+                    containerColor = ElevatedSlate,
+                    labelColor = TextSecondary,
+                ),
+                modifier = Modifier
+                    .tvFocusHighlight(RoundedCornerShape(10.dp))
+                    .testTag("search_people_tab"),
+            )
+
+            Spacer(modifier = Modifier.weight(1f))
+
+            if (!searchByPeople) {
+                Button(
+                    onClick = { showUnifiedFilterModal = true },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (activeFilterCount > 0) PlexoCrimson else ElevatedSlate,
+                        contentColor = Color.White,
                     ),
-                    modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
-                )
-            }
-            item {
-                FilterChip(
-                    selected = !searchByPeople && selectedMediaTypeFilter == MediaType.LIVE,
-                    onClick = {
-                        searchByPeople = false
-                        selectedMediaTypeFilter = MediaType.LIVE
-                    },
-                    label = { Text(strings.navLive) },
-                    leadingIcon = { Icon(Icons.Default.LiveTv, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = LiveEmerald,
-                        selectedLabelColor = ObsidianBlack,
-                        containerColor = ElevatedSlate,
-                        labelColor = TextSecondary,
-                    ),
-                    modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
-                )
-            }
-            item {
-                FilterChip(
-                    selected = !searchByPeople && selectedMediaTypeFilter == MediaType.MOVIE,
-                    onClick = {
-                        searchByPeople = false
-                        selectedMediaTypeFilter = MediaType.MOVIE
-                    },
-                    label = { Text(strings.navMovies) },
-                    leadingIcon = { Icon(Icons.Default.Movie, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = PlexoCrimson,
-                        selectedLabelColor = Color.White,
-                        containerColor = ElevatedSlate,
-                        labelColor = TextSecondary,
-                    ),
-                    modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
-                )
-            }
-            item {
-                FilterChip(
-                    selected = !searchByPeople && selectedMediaTypeFilter == MediaType.SERIES,
-                    onClick = {
-                        searchByPeople = false
-                        selectedMediaTypeFilter = MediaType.SERIES
-                    },
-                    label = { Text(strings.navSeries) },
-                    leadingIcon = { Icon(Icons.Default.Tv, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = PlexoCrimson,
-                        selectedLabelColor = Color.White,
-                        containerColor = ElevatedSlate,
-                        labelColor = TextSecondary,
-                    ),
-                    modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
-                )
-            }
-            item {
-                FilterChip(
-                    selected = searchByPeople,
-                    onClick = { searchByPeople = true },
-                    label = { Text(strings.searchByPeople) },
-                    leadingIcon = { Icon(Icons.Default.Person, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = RoyalGold,
-                        selectedLabelColor = ObsidianBlack,
-                        containerColor = ElevatedSlate,
-                        labelColor = TextSecondary,
-                    ),
+                    border = BorderStroke(1.dp, if (activeFilterCount > 0) RoyalGold else BorderSubtle),
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                     modifier = Modifier
-                        .tvFocusHighlight(RoundedCornerShape(10.dp))
-                        .testTag("search_people_tab"),
+                        .height(48.dp)
+                        .tvFocusHighlight(RoundedCornerShape(12.dp))
+                        .testTag("search_unified_filter_button"),
+                ) {
+                    Icon(Icons.Default.FilterList, contentDescription = strings.filterButtonLabel, tint = RoyalGold, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (activeFilterCount > 0) "${strings.filterButtonLabel} ($activeFilterCount)" else strings.filterButtonLabel,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = TextPrimary,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+        }
+
+        // Open Virtual Keyboard Panel (for TV Remotes & non-voice search fallback)
+        AnimatedVisibility(visible = showOpenKeyboard) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                val quickTags = if (strings.isArabic) {
+                    listOf("أكشن", "دراما", "رعب", "عربي", "هندي", "تركي", "4K")
+                } else {
+                    listOf("Action", "Drama", "Horror", "Arabic", "4K", "2024")
+                }
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(quickTags) { tag ->
+                        Surface(
+                            onClick = { query = tag },
+                            color = ElevatedSlate,
+                            border = BorderStroke(1.dp, BorderSubtle),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.tvFocusHighlight(RoundedCornerShape(8.dp)),
+                        ) {
+                            Text(
+                                text = tag,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = RoyalGold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
+                }
+
+                OpenVirtualKeyboardPanel(
+                    strings = strings,
+                    numericOnly = false,
+                    onCharInput = { query += it },
+                    onBackspace = { if (query.isNotEmpty()) query = query.dropLast(1) },
+                    onClear = { query = "" },
+                    onSubmitDone = { showOpenKeyboard = false },
+                    onHideKeyboard = { showOpenKeyboard = false },
                 )
             }
         }
 
         if (!searchByPeople) {
-            // Genre Chips
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-            ) {
-                items(genreOptions) { (key, label) ->
-                    FilterChip(
-                        selected = selectedGenre == key,
-                        onClick = {
-                            selectedGenre = key
-                            if (key != "ALL") onRecordInterest(key)
-                        },
-                        label = { Text(label) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = PlexoCrimson,
-                            selectedLabelColor = Color.White,
-                            containerColor = MidnightSurface,
-                            labelColor = TextSecondary,
-                        ),
-                        modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
-                    )
-                }
-            }
-
-            // Year + Rating Row
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-            ) {
-                items(yearOptions) { (key, label) ->
-                    FilterChip(
-                        selected = selectedYearFilter == key,
-                        onClick = { selectedYearFilter = key },
-                        label = { Text(label) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = RoyalGold.copy(alpha = 0.25f),
-                            selectedLabelColor = RoyalGold,
-                            containerColor = MidnightSurface,
-                            labelColor = TextSecondary,
-                        ),
-                        modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
-                    )
-                }
-                items(ratingOptions) { (valRating, label) ->
-                    FilterChip(
-                        selected = minRating == valRating,
-                        onClick = { minRating = valRating },
-                        label = { Text(label) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = RoyalGold.copy(alpha = 0.25f),
-                            selectedLabelColor = RoyalGold,
-                            containerColor = MidnightSurface,
-                            labelColor = TextSecondary,
-                        ),
-                        modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
-                    )
-                }
-            }
-
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(minSize = 140.dp),
                 contentPadding = PaddingValues(16.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.weight(1f),
             ) {
                 items(filteredItems, key = { it.id }) { item ->
                     MediaPosterCard(
@@ -426,6 +462,7 @@ fun SmartSearchScreen(
                             else onSelectMedia(item.id)
                         },
                         onToggleFavorite = { onToggleFavorite(item.id) },
+                        cardWidth = null,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -434,6 +471,7 @@ fun SmartSearchScreen(
             LazyColumn(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.weight(1f),
             ) {
                 items(peopleList, key = { it.first }) { (name, isDirector, count) ->
                     Card(
@@ -481,5 +519,38 @@ fun SmartSearchScreen(
                 }
             }
         }
+    }
+
+    if (showUnifiedFilterModal) {
+        UnifiedFilterModal(
+            strings = strings,
+            showMediaTypeFilter = true,
+            selectedMediaType = selectedMediaTypeFilter,
+            onSelectMediaType = { selectedMediaTypeFilter = it },
+            selectedOrigin = selectedOrigin,
+            onSelectOrigin = { selectedOrigin = it },
+            selectedGenre = selectedGenre,
+            onSelectGenre = {
+                selectedGenre = it
+                if (it != "ALL") onRecordInterest(it)
+            },
+            selectedYear = selectedYearFilter,
+            onSelectYear = { selectedYearFilter = it },
+            minRating = minRating,
+            onSelectMinRating = { minRating = it },
+            showSortAndQuick = false,
+            quickFilter = CatalogQuickFilter.ALL,
+            onSelectQuickFilter = {},
+            sortMode = CatalogSortMode.SERVER_ORDER,
+            onSelectSortMode = {},
+            onResetAll = {
+                selectedMediaTypeFilter = null
+                selectedOrigin = OriginRegion.ALL
+                selectedGenre = "ALL"
+                selectedYearFilter = "ALL"
+                minRating = 0.0
+            },
+            onDismiss = { showUnifiedFilterModal = false },
+        )
     }
 }

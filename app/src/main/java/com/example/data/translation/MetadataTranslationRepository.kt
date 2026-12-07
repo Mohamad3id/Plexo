@@ -55,6 +55,8 @@ class LocalMetadataTranslator : MetadataTranslationRepository {
             "documentary" to "وثائقي",
             "sports" to "رياضة",
             "movies" to "أفلام",
+            "movie" to "أفلام",
+            "series" to "مسلسلات",
             "entertainment" to "ترفيه",
             "news" to "أخبار",
             "kids" to "أطفال",
@@ -77,14 +79,74 @@ class LocalMetadataTranslator : MetadataTranslationRepository {
             "talk" to "برامج حوارية",
             "arabic" to "عربي",
             "english" to "أجنبي",
+            "foreign" to "أجنبي",
+            "hollywood" to "هوليوود",
             "turkish" to "تركي",
             "indian" to "هندي",
+            "bollywood" to "بوليوود",
+            "asian" to "آسيوي",
+            "korean" to "كوري",
+            "japanese" to "ياباني",
+            "chinese" to "صيني",
+            "live" to "بث مباشر",
+            "live tv" to "بث مباشر",
+            "4k" to "4K فائق الدقة",
+        )
+
+        private val phraseTokensAr = listOf(
+            "arabic" to "عربي",
+            "english" to "أجنبي",
+            "foreign" to "أجنبي",
+            "turkish" to "تركي",
+            "indian" to "هندي",
+            "bollywood" to "بوليوود",
+            "asian" to "آسيوي",
+            "korean" to "كوري",
+            "action" to "أكشن",
+            "drama" to "دراما",
+            "horror" to "رعب",
+            "comedy" to "كوميديا",
+            "thriller" to "إثارة",
+            "romance" to "رومانسي",
+            "adventure" to "مغامرة",
+            "sci-fi" to "خيال علمي",
+            "science fiction" to "خيال علمي",
+            "crime" to "جريمة",
+            "mystery" to "غموض",
+            "fantasy" to "فانتازيا",
+            "family" to "عائلي",
+            "documentary" to "وثائقي",
+            "anime" to "أنيمي",
+            "animation" to "رسوم متحركة",
+            "kids" to "أطفال",
+            "sports" to "رياضة",
+            "sport" to "رياضة",
+            "movies" to "أفلام",
+            "series" to "مسلسلات",
+            "new releases" to "أحدث الإضافات",
+            "latest" to "الأحدث",
+            "multi-audio" to "متعدد اللغات",
+            "subtitled" to "مترجم",
+            "dubbed" to "مدبلج",
         )
 
         fun translateGenres(genres: List<String>, targetArabic: Boolean): List<String> {
             return genres.map { g ->
-                if (targetArabic) genreMapAr[g.trim().lowercase(Locale.ROOT)] ?: g else g
+                if (!targetArabic) return@map g
+                val trimmed = g.trim()
+                val lower = trimmed.lowercase(Locale.ROOT)
+                genreMapAr[lower] ?: translateLabel(trimmed, true)
             }
+        }
+
+        fun translateLabel(raw: String, targetArabic: Boolean): String {
+            val clean = raw.trim()
+            if (!targetArabic || clean.isEmpty() || containsArabic(clean)) return clean
+            var out = clean
+            phraseTokensAr.forEach { (en, ar) ->
+                out = out.replace(Regex("\\b${Regex.escape(en)}\\b", RegexOption.IGNORE_CASE), ar)
+            }
+            return out
         }
 
         fun buildDisplaySynopsis(item: MediaItem, targetArabic: Boolean): String {
@@ -111,7 +173,7 @@ class LocalMetadataTranslator : MetadataTranslationRepository {
                 MediaType.LIVE -> "قناة بث مباشر"
             }
             val genreText = arabicGenres.take(3).joinToString(" و").ifBlank {
-                item.categoryName.ifBlank { "متنوع" }
+                translateLabel(item.categoryName, true).ifBlank { "متنوع" }
             }
             val parts = mutableListOf<String>()
             parts += "$typeWord ${item.title} ضمن تصنيف $genreText"

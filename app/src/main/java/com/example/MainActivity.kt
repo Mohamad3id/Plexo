@@ -14,33 +14,27 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import android.widget.Toast
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Movie
-import androidx.compose.material.icons.filled.QrCode2
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
-import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -63,8 +57,8 @@ import com.example.ui.components.PlexoTopBar
 import com.example.ui.components.ProfileManagerSheet
 import com.example.ui.components.QrPairingSheet
 import com.example.ui.components.QrSheetTab
+import com.example.ui.components.TopNavTabItem
 import com.example.ui.components.rememberIsTvDevice
-import com.example.ui.components.tvFocusHighlight
 import com.example.ui.screens.AppSettingsScreen
 import com.example.ui.screens.CatalogGridScreen
 import com.example.ui.screens.DownloadsScreen
@@ -215,6 +209,7 @@ fun PlexoRootApp(
     var pendingUnlockCategory by remember { mutableStateOf<String?>(null) }
     var pendingSwitchProfileId by remember { mutableStateOf<Long?>(null) }
     var pinDialogError by remember { mutableStateOf<String?>(null) }
+    var lastHomeBackPressMs by remember { mutableLongStateOf(0L) }
 
     val unlockedVisibleCatalog = remember(visibleCatalog, lockedCategories, unlockedCategories) {
         if (lockedCategories.isEmpty()) {
@@ -251,12 +246,26 @@ fun PlexoRootApp(
         }
     }
 
+    LaunchedEffect(qrPairingState.loginCompletedNonce) {
+        if (qrPairingState.loginCompletedNonce > 0L && showQrPairingSheet) {
+            currentTab = PlexoTab.HOME
+            showQrPairingSheet = false
+            viewModel.stopQrPairing()
+        }
+    }
+
     val openQrModal: (QrSheetTab) -> Unit = { targetTab ->
         qrInitialTab = targetTab
         when (targetTab) {
-            QrSheetTab.PAIR_SHOW -> if (activeServerId != null) viewModel.startQrPairing()
+            QrSheetTab.PAIR_SHOW -> {
+                if (activeServerId != null) viewModel.startQrPairing()
+                else viewModel.startGuestQrPairing()
+            }
             QrSheetTab.SHARE_APP -> viewModel.startAppShareQr()
-            QrSheetTab.PAIR_SCAN -> Unit
+            QrSheetTab.PAIR_SCAN -> {
+                if (activeServerId != null) viewModel.startQrPairing()
+                else viewModel.startGuestQrPairing()
+            }
         }
         showQrPairingSheet = true
     }
@@ -337,6 +346,9 @@ fun PlexoRootApp(
                                 currentTab = PlexoTab.HOME
                             }
                         },
+                        onEditSavedServer = viewModel::editSavedServer,
+                        onDeleteSavedServer = viewModel::deleteSavedServer,
+                        onRefreshSavedServers = viewModel::refreshSavedServersExpiry,
                         onToggleLanguage = viewModel::setAppLanguage,
                         onClearError = viewModel::clearAuthError,
                     )
@@ -471,8 +483,23 @@ fun PlexoRootApp(
                 }
             }
         } else {
-            if (showSearchScreen) {
-                BackHandler { showSearchScreen = false }
+            // Safe Back button handling: close search, return to Home tab, require double-back to exit
+            BackHandler {
+                when {
+                    showNotificationsSheet -> showNotificationsSheet = false
+                    showProfileSheet -> showProfileSheet = false
+                    showSearchScreen -> showSearchScreen = false
+                    currentTab != PlexoTab.HOME -> currentTab = PlexoTab.HOME
+                    else -> {
+                        val now = System.currentTimeMillis()
+                        if (now - lastHomeBackPressMs <= 2000L) {
+                            (context as? Activity)?.finish()
+                        } else {
+                            lastHomeBackPressMs = now
+                            Toast.makeText(context, strings.pressBackAgainToExit, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
             }
 
             val unreadCount = notifications.count { !it.isRead }
@@ -485,12 +512,24 @@ fun PlexoRootApp(
             )
 
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                val useSideRail = isTvDevice || maxWidth >= 600.dp
+                val showTopNavTabs = isTvDevice || maxWidth >= 600.dp
+                val topNavItems = PlexoTab.entries.map { tab ->
+                    TopNavTabItem(
+                        label = tabLabels[tab].orEmpty(),
+                        icon = tab.icon,
+                        selected = !showSearchScreen && currentTab == tab,
+                        testTag = tab.testTag,
+                        onClick = {
+                            showSearchScreen = false
+                            currentTab = tab
+                        },
+                    )
+                }
 
                 Scaffold(
                     containerColor = ObsidianBlack,
                     bottomBar = {
-                        if (!useSideRail) {
+                        if (!showTopNavTabs) {
                             NavigationBar(containerColor = MidnightSurface) {
                                 PlexoTab.entries.forEach { tab ->
                                     NavigationBarItem(
@@ -515,91 +554,30 @@ fun PlexoRootApp(
                         }
                     },
                 ) { innerPadding ->
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(innerPadding)
                             .background(ObsidianBlack),
                     ) {
-                        if (useSideRail) {
-                            NavigationRail(containerColor = MidnightSurface) {
-                                PlexoTab.entries.forEach { tab ->
-                                    NavigationRailItem(
-                                        selected = !showSearchScreen && currentTab == tab,
-                                        onClick = {
-                                            showSearchScreen = false
-                                            currentTab = tab
-                                        },
-                                        icon = { Icon(tab.icon, contentDescription = tabLabels[tab]) },
-                                        label = { Text(tabLabels[tab].orEmpty(), maxLines = 1) },
-                                        colors = NavigationRailItemDefaults.colors(
-                                            selectedIconColor = Color.White,
-                                            selectedTextColor = TextPrimary,
-                                            indicatorColor = PlexoCrimson,
-                                            unselectedIconColor = TextSecondary,
-                                            unselectedTextColor = TextSecondary,
-                                        ),
-                                        modifier = Modifier
-                                            .tvFocusHighlight(RoundedCornerShape(14.dp))
-                                            .testTag(tab.testTag),
-                                    )
-                                }
-                                NavigationRailItem(
-                                    selected = showSearchScreen,
-                                    onClick = { showSearchScreen = true },
-                                    icon = { Icon(Icons.Default.Search, contentDescription = strings.navSearch) },
-                                    label = { Text(strings.navSearch, maxLines = 1) },
-                                    colors = NavigationRailItemDefaults.colors(
-                                        selectedIconColor = Color.White,
-                                        selectedTextColor = TextPrimary,
-                                        indicatorColor = PlexoCrimson,
-                                        unselectedIconColor = TextSecondary,
-                                        unselectedTextColor = TextSecondary,
-                                    ),
-                                    modifier = Modifier.tvFocusHighlight(RoundedCornerShape(14.dp)),
-                                )
-                                NavigationRailItem(
-                                    selected = false,
-                                    onClick = { openQrModal(QrSheetTab.PAIR_SHOW) },
-                                    icon = { Icon(Icons.Default.QrCode2, contentDescription = strings.qrPairingTitle) },
-                                    label = { Text("QR", maxLines = 1) },
-                                    colors = NavigationRailItemDefaults.colors(
-                                        unselectedIconColor = TextSecondary,
-                                        unselectedTextColor = TextSecondary,
-                                    ),
-                                    modifier = Modifier.tvFocusHighlight(RoundedCornerShape(14.dp)),
-                                )
-                                NavigationRailItem(
-                                    selected = false,
-                                    onClick = { showSettingsScreen = true },
-                                    icon = { Icon(Icons.Default.Settings, contentDescription = strings.appSettingsTitle) },
-                                    label = { Text(strings.appSettingsTitle, maxLines = 1) },
-                                    colors = NavigationRailItemDefaults.colors(
-                                        unselectedIconColor = TextSecondary,
-                                        unselectedTextColor = TextSecondary,
-                                    ),
-                                    modifier = Modifier.tvFocusHighlight(RoundedCornerShape(14.dp)),
-                                )
-                            }
-                        }
+                        PlexoTopBar(
+                            strings = strings,
+                            activeProfile = activeProfile,
+                            unreadNotifications = unreadCount,
+                            navTabs = topNavItems,
+                            showNavTabs = showTopNavTabs,
+                            onOpenSearch = { showSearchScreen = !showSearchScreen },
+                            onOpenQrPairing = { openQrModal(QrSheetTab.PAIR_SHOW) },
+                            onOpenNotifications = {
+                                viewModel.markNotificationsRead()
+                                showNotificationsSheet = true
+                            },
+                            onOpenDownloads = { showDownloadsScreen = true },
+                            onOpenProfileSwitcher = { showProfileSheet = true },
+                            onOpenSettings = { showSettingsScreen = true },
+                        )
 
-                        Column(modifier = Modifier.weight(1f)) {
-                            PlexoTopBar(
-                                strings = strings,
-                                activeProfile = activeProfile,
-                                unreadNotifications = unreadCount,
-                                onOpenSearch = { showSearchScreen = !showSearchScreen },
-                                onOpenQrPairing = { openQrModal(QrSheetTab.PAIR_SHOW) },
-                                onOpenNotifications = {
-                                    viewModel.markNotificationsRead()
-                                    showNotificationsSheet = true
-                                },
-                                onOpenDownloads = { showDownloadsScreen = true },
-                                onOpenProfileSwitcher = { showProfileSheet = true },
-                                onOpenSettings = { showSettingsScreen = true },
-                            )
-
-                            Box(modifier = Modifier.weight(1f)) {
+                        Box(modifier = Modifier.weight(1f)) {
                                 if (showSearchScreen) {
                                     SmartSearchScreen(
                                         strings = strings,
@@ -717,7 +695,6 @@ fun PlexoRootApp(
                                     }
                                 }
                             }
-                        }
                     }
                 }
             }
