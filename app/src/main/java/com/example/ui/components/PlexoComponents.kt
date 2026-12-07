@@ -1,0 +1,741 @@
+package com.example.ui.components
+
+import android.app.UiModeManager
+import android.content.Context
+import android.content.res.Configuration
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import com.example.R
+import com.example.data.local.ReleaseNotificationEntity
+import com.example.data.local.UserProfileEntity
+import com.example.localization.PlexoStrings
+import com.example.model.MediaItem
+import com.example.model.PersonCredits
+import com.example.ui.theme.BorderSubtle
+import com.example.ui.theme.ElevatedSlate
+import com.example.ui.theme.LiveEmerald
+import com.example.ui.theme.MidnightSurface
+import com.example.ui.theme.ObsidianBlack
+import com.example.ui.theme.PlexoCrimson
+import com.example.ui.theme.RoyalGold
+import com.example.ui.theme.TextPrimary
+import com.example.ui.theme.TextSecondary
+
+@Composable
+fun rememberIsTvDevice(): Boolean {
+    val context = LocalContext.current
+    return remember(context) {
+        val uiModeManager = context.getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
+        uiModeManager?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION
+    }
+}
+
+fun Modifier.tvFocusHighlight(
+    shape: Shape = RoundedCornerShape(14.dp),
+    borderColor: Color = RoyalGold,
+    focusedScale: Float = 1.03f,
+): Modifier = composed {
+    var isFocused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(targetValue = if (isFocused) focusedScale else 1.0f, label = "tv_focus_scale")
+    this
+        .scale(scale)
+        .onFocusChanged { isFocused = it.isFocused || it.hasFocus }
+        .then(
+            if (isFocused) Modifier.border(width = 2.5.dp, color = borderColor, shape = shape)
+            else Modifier
+        )
+}
+
+@Composable
+fun PlexoTopBar(
+    strings: PlexoStrings,
+    activeProfile: UserProfileEntity?,
+    unreadNotifications: Int,
+    onOpenSearch: () -> Unit,
+    onOpenQrPairing: () -> Unit,
+    onOpenNotifications: () -> Unit,
+    onOpenDownloads: () -> Unit,
+    onOpenProfileSwitcher: () -> Unit,
+    onOpenSettings: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = ObsidianBlack,
+                border = BorderStroke(1.2.dp, Brush.linearGradient(listOf(PlexoCrimson, RoyalGold))),
+                modifier = Modifier.size(38.dp),
+            ) {
+                Image(
+                    painter = painterResource(id = R.drawable.plexo_app_icon_fg),
+                    contentDescription = "Plexo",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = "PLEXO",
+                style = MaterialTheme.typography.titleLarge,
+                color = TextPrimary,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Surface(
+                color = PlexoCrimson.copy(alpha = 0.2f),
+                border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.55f)),
+                shape = RoundedCornerShape(6.dp),
+            ) {
+                Text(
+                    text = "4K",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = RoyalGold,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+            }
+        }
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(
+                onClick = onOpenSearch,
+                modifier = Modifier
+                    .tvFocusHighlight(CircleShape)
+                    .testTag("nav_search"),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Search,
+                    contentDescription = strings.navSearch,
+                    tint = TextPrimary,
+                )
+            }
+
+            IconButton(
+                onClick = onOpenQrPairing,
+                modifier = Modifier
+                    .tvFocusHighlight(CircleShape)
+                    .testTag("topbar_qr_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.QrCode2,
+                    contentDescription = strings.qrPairingTitle,
+                    tint = TextPrimary,
+                )
+            }
+
+            IconButton(
+                onClick = onOpenDownloads,
+                modifier = Modifier
+                    .tvFocusHighlight(CircleShape)
+                    .testTag("topbar_downloads_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Download,
+                    contentDescription = strings.navDownloads,
+                    tint = TextPrimary,
+                )
+            }
+
+            IconButton(
+                onClick = onOpenNotifications,
+                modifier = Modifier
+                    .tvFocusHighlight(CircleShape)
+                    .testTag("notifications_button"),
+            ) {
+                BadgedBox(
+                    badge = {
+                        if (unreadNotifications > 0) {
+                            Badge(containerColor = PlexoCrimson) {
+                                Text(unreadNotifications.toString(), color = Color.White)
+                            }
+                        }
+                    }
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Notifications,
+                        contentDescription = strings.notificationsTitle,
+                        tint = TextPrimary,
+                    )
+                }
+            }
+
+            IconButton(
+                onClick = onOpenSettings,
+                modifier = Modifier
+                    .tvFocusHighlight(CircleShape)
+                    .testTag("app_settings_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Settings,
+                    contentDescription = strings.appSettingsTitle,
+                    tint = RoyalGold,
+                )
+            }
+
+            Spacer(modifier = Modifier.width(2.dp))
+
+            Surface(
+                modifier = Modifier
+                    .tvFocusHighlight(RoundedCornerShape(24.dp))
+                    .clip(RoundedCornerShape(24.dp))
+                    .clickable(onClick = onOpenProfileSwitcher)
+                    .testTag("profile_switcher_pill"),
+                color = ElevatedSlate,
+                border = BorderStroke(1.dp, BorderSubtle),
+                shape = RoundedCornerShape(24.dp),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(26.dp)
+                            .clip(CircleShape)
+                            .background(Color(activeProfile?.avatarColorHex ?: 0xFFFF2E55)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(activeProfile?.avatarEmoji ?: "🎬", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun MediaPosterCard(
+    item: MediaItem,
+    isFavorite: Boolean,
+    onClick: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    cardWidth: Dp? = 142.dp,
+    modifier: Modifier = Modifier,
+) {
+    val sizedModifier = if (cardWidth != null) modifier.width(cardWidth) else modifier
+    Card(
+        modifier = sizedModifier
+            .tvFocusHighlight(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .testTag("media_card_${item.id}"),
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = ElevatedSlate),
+        border = BorderStroke(1.dp, BorderSubtle.copy(alpha = 0.6f)),
+    ) {
+        Column {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(0.72f)
+                    .background(MidnightSurface),
+            ) {
+                AsyncImage(
+                    model = item.posterUrl,
+                    contentDescription = item.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color.Transparent, ObsidianBlack.copy(alpha = 0.85f))
+                            )
+                        )
+                )
+                // Quality badge top-start
+                Surface(
+                    color = if (item.qualityLabel.contains("4K")) RoyalGold else PlexoCrimson,
+                    shape = RoundedCornerShape(6.dp),
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(6.dp),
+                ) {
+                    Text(
+                        text = item.qualityLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (item.qualityLabel.contains("4K")) ObsidianBlack else Color.White,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                    )
+                }
+                // Favorite icon top-end
+                IconButton(
+                    onClick = onToggleFavorite,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .size(34.dp)
+                        .padding(2.dp)
+                        .tvFocusHighlight(CircleShape),
+                ) {
+                    Icon(
+                        imageVector = if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                        contentDescription = "Favorite",
+                        tint = if (isFavorite) PlexoCrimson else Color.White,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                // Rating bottom-start
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Star,
+                        contentDescription = null,
+                        tint = RoyalGold,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Spacer(modifier = Modifier.width(3.dp))
+                    Text(
+                        text = String.format("%.1f", item.rating),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextPrimary,
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = item.year.toString(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextSecondary,
+                    )
+                }
+            }
+            Column(modifier = Modifier.padding(8.dp)) {
+                Text(
+                    text = item.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = item.categoryName,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun SectionHeader(title: String, actionLabel: String? = null, onAction: (() -> Unit)? = null) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .width(4.dp)
+                    .height(18.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(PlexoCrimson)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = TextPrimary,
+            )
+        }
+        if (actionLabel != null && onAction != null) {
+            Text(
+                text = actionLabel,
+                style = MaterialTheme.typography.labelMedium,
+                color = RoyalGold,
+                modifier = Modifier
+                    .tvFocusHighlight(RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onAction)
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PersonFilmographySheet(
+    personCredits: PersonCredits,
+    strings: PlexoStrings,
+    favoriteIds: Set<String>,
+    onDismiss: () -> Unit,
+    onSelectMedia: (String) -> Unit,
+    onToggleFavorite: (String) -> Unit,
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = MidnightSurface,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = personCredits.personName,
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = TextPrimary,
+                    )
+                    Text(
+                        text = if (personCredits.isDirector) {
+                            if (strings.isArabic) "أعمال المخرج المتوفرة في السيرفر (${personCredits.works.size})"
+                            else "Director Filmography on Server (${personCredits.works.size})"
+                        } else {
+                            if (strings.isArabic) "أعمال الممثل المتوفرة في السيرفر (${personCredits.works.size})"
+                            else "Actor Filmography on Server (${personCredits.works.size})"
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = RoyalGold,
+                    )
+                }
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Default.Close, contentDescription = "Close", tint = TextSecondary)
+                }
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(bottom = 28.dp),
+            ) {
+                items(personCredits.works, key = { it.id }) { work ->
+                    MediaPosterCard(
+                        item = work,
+                        isFavorite = work.id in favoriteIds,
+                        onClick = {
+                            onDismiss()
+                            onSelectMedia(work.id)
+                        },
+                        onToggleFavorite = { onToggleFavorite(work.id) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ProfileManagerSheet(
+    strings: PlexoStrings,
+    profiles: List<UserProfileEntity>,
+    activeProfile: UserProfileEntity?,
+    onSelectProfile: (Long) -> Unit,
+    onAddProfile: (String, String, Long, Boolean) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var showCreateForm by remember { mutableStateOf(false) }
+    var newName by remember { mutableStateOf("") }
+    var isKids by remember { mutableStateOf(false) }
+    val emojis = listOf("🎬", "🍿", "🦁", "🚀", "🎭", "👑")
+    var selectedEmoji by remember { mutableStateOf(emojis.first()) }
+    val colors = listOf(0xFFE50914L, 0xFFF5B841L, 0xFF10B981L, 0xFF38BDF8L, 0xFFA855F7L)
+    var selectedColor by remember { mutableLongStateOf(colors.first()) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = MidnightSurface,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+        ) {
+            Text(
+                text = strings.whoIsWatching,
+                style = MaterialTheme.typography.headlineSmall,
+                color = TextPrimary,
+            )
+            Spacer(modifier = Modifier.height(14.dp))
+
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                items(profiles, key = { it.id }) { profile ->
+                    val selected = profile.id == activeProfile?.id
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable {
+                                onSelectProfile(profile.id)
+                                onDismiss()
+                            }
+                            .padding(6.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(64.dp)
+                                .clip(CircleShape)
+                                .background(Color(profile.avatarColorHex))
+                                .then(
+                                    if (selected) Modifier.border(3.dp, Color.White, CircleShape)
+                                    else Modifier
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(profile.avatarEmoji, style = MaterialTheme.typography.headlineMedium)
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = profile.name,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (selected) RoyalGold else TextPrimary,
+                        )
+                        if (profile.isKidsMode) {
+                            Text(
+                                text = if (strings.isArabic) "أطفال" else "Kids",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = LiveEmerald,
+                            )
+                        }
+                    }
+                }
+                item {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { showCreateForm = !showCreateForm }
+                            .padding(6.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(64.dp)
+                                .clip(CircleShape)
+                                .background(ElevatedSlate)
+                                .border(1.dp, BorderSubtle, CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = strings.addProfile, tint = TextPrimary)
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(strings.addProfile, style = MaterialTheme.typography.labelMedium, color = TextSecondary)
+                    }
+                }
+            }
+
+            if (showCreateForm) {
+                Spacer(modifier = Modifier.height(16.dp))
+                OutlinedTextField(
+                    value = newName,
+                    onValueChange = { newName = it },
+                    label = { Text(if (strings.isArabic) "اسم المستخدم الجديد" else "New Profile Name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    emojis.forEach { emoji ->
+                        Surface(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clickable { selectedEmoji = emoji },
+                            shape = CircleShape,
+                            color = if (selectedEmoji == emoji) PlexoCrimson else ElevatedSlate,
+                        ) {
+                            Box(contentAlignment = Alignment.Center) { Text(emoji) }
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    colors.forEach { c ->
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(CircleShape)
+                                .background(Color(c))
+                                .then(
+                                    if (selectedColor == c) Modifier.border(2.dp, Color.White, CircleShape)
+                                    else Modifier
+                                )
+                                .clickable { selectedColor = c }
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = if (strings.isArabic) "وضع الأطفال والأنيمي (قنوات وأفلام الأطفال فقط)" else "Kids & Anime Mode (Kids channels & titles only)",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextPrimary,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                    )
+                    Switch(checked = isKids, onCheckedChange = { isKids = it })
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                Button(
+                    onClick = {
+                        if (newName.isNotBlank()) {
+                            onAddProfile(newName, selectedEmoji, selectedColor, isKids)
+                            newName = ""
+                            showCreateForm = false
+                            onDismiss()
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = PlexoCrimson),
+                ) {
+                    Text(strings.addProfile)
+                }
+            }
+            Spacer(modifier = Modifier.height(24.dp))
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun NotificationsSheet(
+    strings: PlexoStrings,
+    notifications: List<ReleaseNotificationEntity>,
+    onCheckNewReleases: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = MidnightSurface,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(strings.notificationsTitle, style = MaterialTheme.typography.titleLarge, color = TextPrimary)
+                FilledTonalButton(onClick = onCheckNewReleases) {
+                    Text(if (strings.isArabic) "تحديث الآن" else "Check Now")
+                }
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            if (notifications.isEmpty()) {
+                Text(
+                    text = if (strings.isArabic) "لا توجد إشعارات جديدة حالياً." else "No new release notifications yet.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TextSecondary,
+                    modifier = Modifier.padding(vertical = 24.dp),
+                )
+            } else {
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(bottom = 28.dp),
+                ) {
+                    items(notifications, key = { it.id }) { n ->
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = ElevatedSlate),
+                            shape = RoundedCornerShape(12.dp),
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp)) {
+                                Text(n.title, style = MaterialTheme.typography.titleSmall, color = RoyalGold)
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(n.body, style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

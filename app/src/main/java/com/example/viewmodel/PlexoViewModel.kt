@@ -1,0 +1,874 @@
+package com.example.viewmodel
+
+import android.app.Application
+import android.net.Uri
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.PlexoRepository
+import com.example.data.local.EpisodeEntity
+import com.example.data.local.OfflineDownloadEntity
+import com.example.data.local.ProfileCategoryConfigEntity
+import com.example.data.local.ReleaseNotificationEntity
+import com.example.data.local.ServerConnectionEntity
+import com.example.data.local.UserProfileEntity
+import com.example.data.local.WatchHistoryEntity
+import com.example.data.local.WatchlistEntity
+import com.example.data.local.WatchlistItemEntity
+import com.example.data.sync.QrMatrixData
+import com.example.data.sync.QrSyncManager
+import com.example.data.translation.LocalizedMediaMetadata
+import com.example.localization.PlexoStrings
+import com.example.localization.resolveStrings
+import com.example.model.AppLanguage
+import com.example.model.AuthMethod
+import com.example.model.CategoryOrderHelper
+import com.example.model.ChannelEpgSummary
+import com.example.model.EpgProgram
+import com.example.model.EpisodeItem
+import com.example.model.MediaItem
+import com.example.model.MediaType
+import com.example.model.PersonCredits
+import com.example.model.PicturePreset
+import com.example.model.PlaybackConfig
+import com.example.model.ServerSpeedReport
+import com.example.model.ServerVersion
+import com.example.model.SubtitleColorOption
+import com.example.model.SubtitleStyleConfig
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import java.util.concurrent.ConcurrentHashMap
+
+data class QrPairingUiState(
+    val qrMatrix: QrMatrixData? = null,
+    val deepLink: String = "",
+    val lanEndpoint: String? = null,
+    val pairingCode: String = "",
+    val profileCount: Int = 0,
+    val shareOfficialUrl: String = QrSyncManager.OFFICIAL_APP_DOWNLOAD_URL,
+    val shareOfficialQr: QrMatrixData? = null,
+    val shareWifiUrl: String? = null,
+    val shareWifiQr: QrMatrixData? = null,
+    val statusMessage: String? = null,
+    val errorMessage: String? = null,
+    val isBusy: Boolean = false,
+)
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class PlexoViewModel @JvmOverloads constructor(
+    application: Application,
+) : AndroidViewModel(application) {
+
+    val repository = PlexoRepository(application)
+
+    val appLanguage: StateFlow<AppLanguage> = repository.prefs.appLanguage
+        .stateIn(viewModelScope, SharingStarted.Eagerly, AppLanguage.SYSTEM)
+
+    val strings: StateFlow<PlexoStrings> = appLanguage
+        .map { resolveStrings(it) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, resolveStrings(AppLanguage.SYSTEM))
+
+    val notificationsEnabled: StateFlow<Boolean> = repository.prefs.notificationsEnabled
+        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
+    val activeServerId: StateFlow<Long?> = repository.prefs.activeServerId
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    val activeProfileId: StateFlow<Long?> = repository.prefs.activeProfileId
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    val savedServers: StateFlow<List<ServerConnectionEntity>> = repository.observeServers()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val profiles: StateFlow<List<UserProfileEntity>> = activeServerId
+        .flatMapLatest { sid -> if (sid == null) flowOf(emptyList()) else repository.observeProfiles(sid) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val activeProfile: StateFlow<UserProfileEntity?> = combine(profiles, activeProfileId) { list, pid ->
+        list.firstOrNull { it.id == pid } ?: list.firstOrNull()
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val catalog: StateFlow<List<MediaItem>> = activeServerId
+        .flatMapLatest { sid -> if (sid == null) flowOf(emptyList()) else repository.observeCatalog(sid) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val categoryConfigs: StateFlow<List<ProfileCategoryConfigEntity>> = activeProfileId
+        .flatMapLatest { pid -> if (pid == null) flowOf(emptyList()) else repository.observeCategoryConfigs(pid) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val visibleCatalog: StateFlow<List<MediaItem>> = combine(
+        catalog,
+        categoryConfigs,
+        activeProfile,
+    ) { items, configs, profile ->
+        val kidsFiltered = CategoryOrderHelper.filterForKidsProfile(items, profile?.isKidsMode == true)
+        CategoryOrderHelper.applyCategoryFilterAndOrder(kidsFiltered, configs)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val searchInterests: StateFlow<List<String>> = repository.prefs.searchInterests
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val parentalPin: StateFlow<String> = repository.prefs.parentalPin
+        .stateIn(viewModelScope, SharingStarted.Eagerly, "")
+
+    val lockedCategories: StateFlow<Set<String>> = repository.prefs.lockedCategories
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+
+    private val _unlockedCategoriesSession = MutableStateFlow<Set<String>>(emptySet())
+    val unlockedCategoriesSession: StateFlow<Set<String>> = _unlockedCategoriesSession.asStateFlow()
+
+    val subtitleStyle: StateFlow<SubtitleStyleConfig> = repository.prefs.subtitleStyle
+        .stateIn(viewModelScope, SharingStarted.Eagerly, SubtitleStyleConfig())
+
+    val epgReminderIds: StateFlow<Set<String>> = repository.prefs.epgReminderIds
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
+
+    val favoriteIds: StateFlow<Set<String>> = activeProfileId
+        .flatMapLatest { pid -> if (pid == null) flowOf(emptySet()) else repository.observeFavoriteIds(pid) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
+
+    val watchlists: StateFlow<List<WatchlistEntity>> = activeProfileId
+        .flatMapLatest { pid -> if (pid == null) flowOf(emptyList()) else repository.observeWatchlists(pid) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val watchlistItems: StateFlow<List<WatchlistItemEntity>> = activeProfileId
+        .flatMapLatest { pid -> if (pid == null) flowOf(emptyList()) else repository.observeWatchlistItems(pid) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val watchHistory: StateFlow<List<WatchHistoryEntity>> = activeProfileId
+        .flatMapLatest { pid -> if (pid == null) flowOf(emptyList()) else repository.observeWatchHistory(pid) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val downloads: StateFlow<List<OfflineDownloadEntity>> = activeProfileId
+        .flatMapLatest { pid -> if (pid == null) flowOf(emptyList()) else repository.observeDownloads(pid) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val notifications: StateFlow<List<ReleaseNotificationEntity>> = activeServerId
+        .flatMapLatest { sid -> if (sid == null) flowOf(emptyList()) else repository.observeNotifications(sid) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val pickedForYou: StateFlow<List<MediaItem>> = combine(
+        visibleCatalog,
+        watchHistory,
+        favoriteIds,
+        searchInterests,
+    ) { visible, history, favs, searches ->
+        CategoryOrderHelper.buildPersonalizedRecommendations(
+            visibleCatalog = visible,
+            watchHistory = history,
+            favoriteIds = favs,
+            searchInterests = searches,
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _isConnecting = MutableStateFlow(false)
+    val isConnecting: StateFlow<Boolean> = _isConnecting.asStateFlow()
+
+    private val _authError = MutableStateFlow<String?>(null)
+    val authError: StateFlow<String?> = _authError.asStateFlow()
+
+    private val _activePlayback = MutableStateFlow<PlaybackConfig?>(null)
+    val activePlayback: StateFlow<PlaybackConfig?> = _activePlayback.asStateFlow()
+
+    // Detail screen state
+    private val _selectedDetailItem = MutableStateFlow<MediaItem?>(null)
+    val selectedDetailItem: StateFlow<MediaItem?> = _selectedDetailItem.asStateFlow()
+
+    private val _localizedDetail = MutableStateFlow<LocalizedMediaMetadata?>(null)
+    val localizedDetail: StateFlow<LocalizedMediaMetadata?> = _localizedDetail.asStateFlow()
+
+    private val _serverVersions = MutableStateFlow<List<ServerVersion>>(emptyList())
+    val serverVersions: StateFlow<List<ServerVersion>> = _serverVersions.asStateFlow()
+
+    private val _episodes = MutableStateFlow<List<EpisodeItem>>(emptyList())
+    val episodes: StateFlow<List<EpisodeItem>> = _episodes.asStateFlow()
+
+    private val _similarItems = MutableStateFlow<List<MediaItem>>(emptyList())
+    val similarItems: StateFlow<List<MediaItem>> = _similarItems.asStateFlow()
+
+    private val _selectedPerson = MutableStateFlow<PersonCredits?>(null)
+    val selectedPerson: StateFlow<PersonCredits?> = _selectedPerson.asStateFlow()
+
+    private val _isRefreshingCatalog = MutableStateFlow(false)
+    val isRefreshingCatalog: StateFlow<Boolean> = _isRefreshingCatalog.asStateFlow()
+
+    private val _refreshMessage = MutableStateFlow<String?>(null)
+    val refreshMessage: StateFlow<String?> = _refreshMessage.asStateFlow()
+
+    private val _qrPairingState = MutableStateFlow(QrPairingUiState())
+    val qrPairingState: StateFlow<QrPairingUiState> = _qrPairingState.asStateFlow()
+
+    private val _channelEpgMap = MutableStateFlow<Map<String, ChannelEpgSummary>>(emptyMap())
+    val channelEpgMap: StateFlow<Map<String, ChannelEpgSummary>> = _channelEpgMap.asStateFlow()
+
+    private val epgCacheTimestamps = ConcurrentHashMap<String, Long>()
+    private val epgSemaphore = Semaphore(4)
+
+    private val _serverSpeedReport = MutableStateFlow(ServerSpeedReport())
+    val serverSpeedReport: StateFlow<ServerSpeedReport> = _serverSpeedReport.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            activeServerId.collectLatest { sid ->
+                if (sid != null) {
+                    testActiveServerSpeed()
+                } else {
+                    _serverSpeedReport.value = ServerSpeedReport()
+                }
+            }
+        }
+    }
+
+    fun clearAuthError() {
+        _authError.value = null
+    }
+
+    fun connectServer(
+        method: AuthMethod,
+        serverName: String,
+        serverUrl: String,
+        username: String,
+        password: String,
+        activationCode: String,
+        m3uUrl: String,
+        localM3uUri: Uri?,
+        onConnected: () -> Unit,
+    ) {
+        viewModelScope.launch {
+            _isConnecting.value = true
+            _authError.value = null
+            val res = repository.connectWithCredentials(
+                method = method,
+                serverName = serverName,
+                serverUrl = serverUrl,
+                username = username,
+                password = password,
+                activationCode = activationCode,
+                m3uUrl = m3uUrl,
+                localM3uUri = localM3uUri,
+                isArabic = strings.value.isArabic,
+            )
+            _isConnecting.value = false
+            res.onSuccess {
+                onConnected()
+            }.onFailure { err ->
+                _authError.value = err.localizedMessage ?: "Connection failed"
+            }
+        }
+    }
+
+    fun connectDemo(onConnected: () -> Unit) {
+        viewModelScope.launch {
+            _isConnecting.value = true
+            _authError.value = null
+            val res = repository.connectOpenDemo(strings.value.isArabic)
+            _isConnecting.value = false
+            res.onSuccess { onConnected() }
+                .onFailure { _authError.value = it.localizedMessage }
+        }
+    }
+
+    fun useSavedServer(serverId: Long, onConnected: () -> Unit) {
+        viewModelScope.launch {
+            repository.activateSavedServer(serverId)
+            onConnected()
+        }
+    }
+
+    fun selectProfile(profileId: Long) {
+        _unlockedCategoriesSession.value = emptySet()
+        viewModelScope.launch {
+            repository.selectProfile(profileId)
+        }
+    }
+
+    fun addProfile(name: String, emoji: String, colorHex: Long, isKids: Boolean) {
+        val sid = activeServerId.value ?: return
+        if (name.isBlank()) return
+        viewModelScope.launch {
+            repository.createProfile(sid, name, emoji, colorHex, isKids)
+        }
+    }
+
+    fun deleteProfile(profileId: Long) {
+        viewModelScope.launch {
+            repository.deleteProfile(profileId)
+        }
+    }
+
+    fun recordUserInterest(term: String) {
+        viewModelScope.launch {
+            repository.prefs.recordSearchInterest(term)
+        }
+    }
+
+    fun openMediaDetail(mediaId: String) {
+        viewModelScope.launch {
+            val baseItem = catalog.value.firstOrNull { it.id == mediaId } ?: return@launch
+            baseItem.genres.firstOrNull()?.let { repository.prefs.recordSearchInterest(it) }
+            _selectedDetailItem.value = baseItem
+            _serverVersions.value = repository.getServerVersionsFor(baseItem, strings.value.isArabic)
+            _similarItems.value = repository.findSimilarItems(baseItem, visibleCatalog.value.ifEmpty { catalog.value })
+            _localizedDetail.value = repository.translator.localizeMetadata(baseItem, strings.value.isArabic)
+
+            val enriched = repository.enrichMediaDetailsIfNeeded(baseItem)
+            _selectedDetailItem.value = enriched
+            _localizedDetail.value = repository.translator.localizeMetadata(enriched, strings.value.isArabic)
+
+            if (enriched.type == MediaType.SERIES && enriched.seriesId.isNotBlank()) {
+                repository.observeEpisodes(enriched.serverId, enriched.seriesId).collect { eps ->
+                    _episodes.value = eps
+                }
+            } else {
+                _episodes.value = emptyList()
+            }
+        }
+    }
+
+    fun openPersonCredits(name: String, isDirector: Boolean) {
+        recordUserInterest(name)
+        val scopeCatalog = visibleCatalog.value.ifEmpty { catalog.value }
+        _selectedPerson.value = repository.getPersonCredits(name, isDirector, scopeCatalog)
+    }
+
+    fun closePersonCredits() {
+        _selectedPerson.value = null
+    }
+
+    fun startPlayback(
+        mediaItem: MediaItem,
+        overrideStreamUrl: String? = null,
+        overrideSubtitle: String = "",
+        episodeItem: EpisodeItem? = null,
+        nextEpisode: EpisodeItem? = null,
+    ) {
+        val url = episodeItem?.streamUrl ?: overrideStreamUrl ?: mediaItem.streamUrl
+        if (url.isBlank()) return
+
+        mediaItem.genres.firstOrNull()?.let { recordUserInterest(it) }
+
+        val historyMatch = watchHistory.value.firstOrNull {
+            it.mediaId == (episodeItem?.id ?: mediaItem.id)
+        }
+        val resumeMs = if (mediaItem.type != MediaType.LIVE && historyMatch != null &&
+            historyMatch.durationMs > 0 && historyMatch.positionMs < historyMatch.durationMs - 10_000L
+        ) {
+            historyMatch.positionMs
+        } else {
+            0L
+        }
+
+        _activePlayback.value = PlaybackConfig(
+            mediaId = episodeItem?.id ?: mediaItem.id,
+            title = episodeItem?.let { "${mediaItem.title} • ${it.title}" } ?: mediaItem.title,
+            subtitle = overrideSubtitle.ifBlank { mediaItem.categoryName },
+            streamUrl = url,
+            isLive = mediaItem.type == MediaType.LIVE,
+            posterUrl = episodeItem?.stillUrl?.ifBlank { mediaItem.posterUrl } ?: mediaItem.posterUrl,
+            resumePositionMs = resumeMs,
+            mediaType = mediaItem.type,
+            isOffline = false,
+            seriesId = episodeItem?.seriesId?.ifBlank { mediaItem.seriesId } ?: mediaItem.seriesId,
+            nextEpisodeTitle = nextEpisode?.title,
+            nextEpisodeUrl = nextEpisode?.streamUrl,
+            nextEpisodeId = nextEpisode?.id,
+        )
+    }
+
+    fun playNextEpisodeFromPlayer(currentConfig: PlaybackConfig) {
+        val nextUrl = currentConfig.nextEpisodeUrl ?: return
+        val nextId = currentConfig.nextEpisodeId
+        viewModelScope.launch {
+            val sid = activeServerId.value
+            val seriesId = currentConfig.seriesId
+            if (sid != null && seriesId.isNotBlank()) {
+                val allEps = repository.getEpisodesOnce(sid, seriesId)
+                val nextIdx = allEps.indexOfFirst {
+                    (nextId != null && it.id == nextId) || it.streamUrl == nextUrl
+                }
+                if (nextIdx >= 0) {
+                    val targetEp = allEps[nextIdx]
+                    val followingEp = allEps.getOrNull(nextIdx + 1)
+                    val seriesMedia = catalog.value.firstOrNull { it.seriesId == seriesId }
+                    if (seriesMedia != null) {
+                        startPlayback(seriesMedia, episodeItem = targetEp, nextEpisode = followingEp)
+                        return@launch
+                    }
+                }
+            }
+            _activePlayback.value = currentConfig.copy(
+                mediaId = nextId ?: currentConfig.mediaId,
+                title = currentConfig.nextEpisodeTitle ?: currentConfig.title,
+                streamUrl = nextUrl,
+                resumePositionMs = 0L,
+                nextEpisodeTitle = null,
+                nextEpisodeUrl = null,
+                nextEpisodeId = null,
+            )
+        }
+    }
+
+    fun playOfflineDownload(download: OfflineDownloadEntity) {
+        _activePlayback.value = PlaybackConfig(
+            mediaId = download.mediaId,
+            title = download.title,
+            subtitle = download.qualityLabel,
+            streamUrl = download.localFilePath,
+            isLive = false,
+            posterUrl = download.posterUrl,
+            resumePositionMs = 0L,
+            mediaType = MediaType.MOVIE,
+            isOffline = true,
+        )
+    }
+
+    fun playFromHistory(entry: WatchHistoryEntity) {
+        _activePlayback.value = PlaybackConfig(
+            mediaId = entry.mediaId,
+            title = entry.title,
+            subtitle = entry.subtitle,
+            streamUrl = entry.streamUrl,
+            isLive = entry.mediaType == MediaType.LIVE.name,
+            posterUrl = entry.posterUrl,
+            resumePositionMs = entry.positionMs,
+            mediaType = MediaType.entries.firstOrNull { it.name == entry.mediaType } ?: MediaType.MOVIE,
+            isOffline = false,
+        )
+    }
+
+    fun closePlayer() {
+        _activePlayback.value = null
+    }
+
+    fun savePlaybackProgress(config: PlaybackConfig, positionMs: Long, durationMs: Long) {
+        val pid = activeProfile.value?.id ?: return
+        if (config.isLive || durationMs <= 0L) return
+        viewModelScope.launch {
+            repository.saveWatchProgress(
+                profileId = pid,
+                mediaId = config.mediaId,
+                title = config.title,
+                posterUrl = config.posterUrl,
+                streamUrl = config.streamUrl,
+                mediaType = config.mediaType,
+                positionMs = positionMs,
+                durationMs = durationMs,
+                subtitle = config.subtitle,
+            )
+        }
+    }
+
+    fun toggleFavorite(mediaId: String) {
+        val pid = activeProfile.value?.id ?: return
+        val currentlyFav = mediaId in favoriteIds.value
+        viewModelScope.launch {
+            repository.toggleFavorite(pid, mediaId, currentlyFav)
+        }
+    }
+
+    fun createWatchlistAndAdd(name: String, mediaId: String? = null) {
+        val pid = activeProfile.value?.id ?: return
+        if (name.isBlank()) return
+        viewModelScope.launch {
+            val wid = repository.createWatchlist(pid, name)
+            if (mediaId != null) repository.addToWatchlist(wid, mediaId)
+        }
+    }
+
+    fun addToWatchlist(watchlistId: Long, mediaId: String) {
+        viewModelScope.launch {
+            repository.addToWatchlist(watchlistId, mediaId)
+        }
+    }
+
+    fun startOfflineDownload(
+        mediaId: String,
+        title: String,
+        posterUrl: String,
+        streamUrl: String,
+        qualityLabel: String,
+    ) {
+        val pid = activeProfile.value?.id ?: return
+        repository.downloadManager.startDownload(pid, mediaId, title, posterUrl, streamUrl, qualityLabel)
+    }
+
+    fun deleteDownload(download: OfflineDownloadEntity) {
+        viewModelScope.launch {
+            repository.downloadManager.removeDownload(download)
+        }
+    }
+
+    fun clearWatchHistory() {
+        val pid = activeProfile.value?.id ?: return
+        viewModelScope.launch { repository.clearWatchHistory(pid) }
+    }
+
+    fun updateProfilePlayerPrefs(
+        preset: PicturePreset? = null,
+        speed: Float? = null,
+        quality: String? = null,
+        subtitleLang: String? = null,
+        audioLang: String? = null,
+    ) {
+        val pid = activeProfile.value?.id ?: return
+        viewModelScope.launch {
+            repository.updateProfilePreferences(
+                profileId = pid,
+                defaultQuality = quality,
+                defaultSubtitleLang = subtitleLang,
+                defaultAudioLang = audioLang,
+                picturePreset = preset,
+                playbackSpeed = speed,
+            )
+        }
+    }
+
+    fun setAppLanguage(language: AppLanguage) {
+        viewModelScope.launch {
+            repository.setAppLanguage(language)
+        }
+    }
+
+    fun setNotificationsEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.setNotificationsEnabled(enabled)
+        }
+    }
+
+    fun refreshServerCatalog() {
+        val sid = activeServerId.value ?: return
+        viewModelScope.launch {
+            _isRefreshingCatalog.value = true
+            _refreshMessage.value = null
+            val isAr = strings.value.isArabic
+            val res = repository.refreshActiveServer(sid, isAr)
+            _isRefreshingCatalog.value = false
+            res.onSuccess { count ->
+                _refreshMessage.value = if (isAr) {
+                    "تم تحديث $count عنصر من السيرفر بنجاح"
+                } else {
+                    "Synced $count items from server"
+                }
+            }.onFailure {
+                _refreshMessage.value = if (isAr) {
+                    "تعذر تحديث المحتوى من السيرفر"
+                } else {
+                    "Failed to refresh server content"
+                }
+            }
+        }
+    }
+
+    fun triggerReleaseCheckNotification() {
+        val sid = activeServerId.value ?: return
+        viewModelScope.launch {
+            repository.checkAndNotifyNewReleases(sid, strings.value.isArabic)
+        }
+    }
+
+    fun markNotificationsRead() {
+        val sid = activeServerId.value ?: return
+        viewModelScope.launch { repository.markNotificationsRead(sid) }
+    }
+
+    fun switchServerLogout() {
+        _refreshMessage.value = null
+        stopQrPairing()
+        viewModelScope.launch { repository.logoutServer() }
+    }
+
+    fun saveCategoryConfigs(mediaType: MediaType, orderedCategories: List<Pair<String, Boolean>>) {
+        val pid = activeProfile.value?.id ?: return
+        viewModelScope.launch {
+            repository.saveCategoryConfigs(pid, mediaType, orderedCategories)
+        }
+    }
+
+    fun resetCategoryConfigs(mediaType: MediaType) {
+        val pid = activeProfile.value?.id ?: return
+        viewModelScope.launch {
+            repository.resetCategoryConfigs(pid, mediaType)
+        }
+    }
+
+    fun startQrPairing() {
+        val sid = activeServerId.value ?: return
+        viewModelScope.launch {
+            _qrPairingState.value = _qrPairingState.value.copy(isBusy = true, errorMessage = null, statusMessage = null)
+            val initialBundle = repository.buildPairingBundle(sid)
+            if (initialBundle == null) {
+                _qrPairingState.value = _qrPairingState.value.copy(
+                    isBusy = false,
+                    errorMessage = if (strings.value.isArabic) "لا يوجد حساب نشط للمزامنة" else "No active server connection",
+                )
+                return@launch
+            }
+            val cachedBundleRef = java.util.concurrent.atomic.AtomicReference(initialBundle)
+            val lanUrl = QrSyncManager.startLanPairingServer(
+                bundleProvider = { cachedBundleRef.get() },
+                onBundleReceivedFromPhone = { incoming ->
+                    viewModelScope.launch {
+                        val isAr = strings.value.isArabic
+                        repository.importPairingBundle(incoming, isAr).onSuccess {
+                            cachedBundleRef.set(incoming)
+                            _qrPairingState.value = _qrPairingState.value.copy(
+                                statusMessage = if (isAr) {
+                                    "تمت مزامنة القوائم وملفات المستخدم (${incoming.profiles.size}) من الهاتف بنجاح!"
+                                } else {
+                                    "Synced ${incoming.profiles.size} profiles & lists from phone!"
+                                },
+                                errorMessage = null,
+                            )
+                        }.onFailure { err ->
+                            _qrPairingState.value = _qrPairingState.value.copy(errorMessage = err.localizedMessage)
+                        }
+                    }
+                },
+            )
+            val deepLink = QrSyncManager.encodeBundleToDeepLink(initialBundle, lanUrl)
+            val matrix = QrSyncManager.generateQrMatrix(deepLink, 240)
+            _qrPairingState.value = _qrPairingState.value.copy(
+                qrMatrix = matrix,
+                deepLink = deepLink,
+                lanEndpoint = lanUrl,
+                pairingCode = initialBundle.pairingCode,
+                profileCount = initialBundle.profiles.size,
+                statusMessage = null,
+                errorMessage = null,
+                isBusy = false,
+            )
+        }
+    }
+
+    fun startAppShareQr() {
+        viewModelScope.launch {
+            val apkPath = getApplication<Application>().applicationInfo.sourceDir
+            val info = QrSyncManager.startAppShareServer(apkPath)
+            val officialQr = QrSyncManager.generateQrMatrix(info.officialDownloadUrl, 240)
+            val wifiQr = info.wifiShareUrl?.let { QrSyncManager.generateQrMatrix(it, 240) }
+            _qrPairingState.value = _qrPairingState.value.copy(
+                shareOfficialUrl = info.officialDownloadUrl,
+                shareOfficialQr = officialQr,
+                shareWifiUrl = info.wifiShareUrl,
+                shareWifiQr = wifiQr,
+            )
+        }
+    }
+
+    fun switchLiveChannel(delta: Int) {
+        val current = _activePlayback.value ?: return
+        if (!current.isLive) return
+        val locked = lockedCategories.value
+        val unlocked = _unlockedCategoriesSession.value
+        val liveChannels = visibleCatalog.value.filter { ch ->
+            ch.type == MediaType.LIVE && (ch.categoryName.trim() !in locked || ch.categoryName.trim() in unlocked)
+        }
+        if (liveChannels.isEmpty()) return
+        val idx = liveChannels.indexOfFirst { it.id == current.mediaId }
+        val nextIndex = if (idx == -1) 0 else (idx + delta + liveChannels.size) % liveChannels.size
+        startPlayback(liveChannels[nextIndex])
+    }
+
+    fun stopQrPairing() {
+        QrSyncManager.stopLanPairingServer()
+        QrSyncManager.stopAppShareServer()
+    }
+
+    fun loadEpgForChannels(channels: List<MediaItem>) {
+        val now = System.currentTimeMillis()
+        val ttlMs = 5 * 60_000L
+        val toFetch = channels
+            .filter { ch ->
+                val lastFetched = epgCacheTimestamps[ch.id] ?: 0L
+                now - lastFetched > ttlMs
+            }
+            .take(16)
+        if (toFetch.isEmpty()) return
+
+        toFetch.forEach { ch ->
+            epgCacheTimestamps[ch.id] = now
+            viewModelScope.launch {
+                epgSemaphore.withPermit {
+                    val list = repository.fetchChannelEpg(ch)
+                    if (list.isNotEmpty()) {
+                        val currentTime = System.currentTimeMillis()
+                        val cur = list.firstOrNull { it.isCurrentAt(currentTime) } ?: list.firstOrNull()
+                        val next = if (cur != null) {
+                            list.firstOrNull { it.startTimeMs >= cur.endTimeMs }
+                                ?: list.getOrNull(1)
+                        } else null
+                        val summary = ChannelEpgSummary(
+                            current = cur,
+                            next = next,
+                            upcoming = list,
+                        )
+                        _channelEpgMap.value = _channelEpgMap.value + (ch.id to summary)
+                    }
+                }
+            }
+        }
+    }
+
+    fun toggleEpgReminder(channel: MediaItem, program: EpgProgram) {
+        val active = program.id in epgReminderIds.value
+        val isAr = strings.value.isArabic
+        viewModelScope.launch {
+            repository.prefs.setEpgReminderActive(program.id, !active)
+            if (!active) {
+                repository.notificationHelper.scheduleProgramReminder(
+                    programId = program.id,
+                    channelTitle = channel.title,
+                    programTitle = program.title,
+                    startTimeMs = program.startTimeMs,
+                    isArabic = isAr,
+                )
+            } else {
+                repository.notificationHelper.cancelProgramReminder(program.id)
+            }
+        }
+    }
+
+    fun setParentalPin(pin: String) {
+        viewModelScope.launch {
+            repository.prefs.setParentalPin(pin)
+        }
+    }
+
+    fun clearParentalPin() {
+        viewModelScope.launch {
+            repository.prefs.setParentalPin("")
+            repository.prefs.setLockedCategories(emptySet())
+            _unlockedCategoriesSession.value = emptySet()
+        }
+    }
+
+    fun toggleCategoryLock(categoryName: String) {
+        val clean = categoryName.trim()
+        if (clean.isEmpty()) return
+        val current = lockedCategories.value.toMutableSet()
+        if (!current.add(clean)) {
+            current.remove(clean)
+        }
+        viewModelScope.launch {
+            repository.prefs.setLockedCategories(current)
+        }
+    }
+
+    fun verifyParentalPin(enteredPin: String): Boolean {
+        val stored = parentalPin.value
+        return stored.length != 4 || enteredPin == stored
+    }
+
+    fun unlockCategoryWithPin(categoryName: String, enteredPin: String): Boolean {
+        if (!verifyParentalPin(enteredPin)) return false
+        _unlockedCategoriesSession.value = _unlockedCategoriesSession.value + categoryName.trim()
+        return true
+    }
+
+    fun updateSubtitleStyle(fontSizeSp: Float? = null, colorOption: SubtitleColorOption? = null) {
+        viewModelScope.launch {
+            repository.prefs.updateSubtitleStyle(fontSizeSp, colorOption)
+        }
+    }
+
+    fun testActiveServerSpeed() {
+        val sid = activeServerId.value ?: return
+        viewModelScope.launch {
+            _serverSpeedReport.value = _serverSpeedReport.value.copy(isTesting = true)
+            val latency = repository.measureActiveServerLatency(sid, strings.value.isArabic)
+            _serverSpeedReport.value = ServerSpeedReport(
+                latencyMs = latency,
+                isTesting = false,
+                isReachable = latency != null,
+                checkedAtMs = System.currentTimeMillis(),
+            )
+        }
+    }
+
+    fun importQrPayload(rawInput: String, onSuccess: () -> Unit = {}) {
+        viewModelScope.launch {
+            val isAr = strings.value.isArabic
+            _qrPairingState.value = _qrPairingState.value.copy(isBusy = true, errorMessage = null, statusMessage = null)
+            val parsed = QrSyncManager.resolvePayloadInput(rawInput)
+            if (parsed.isFailure) {
+                _qrPairingState.value = _qrPairingState.value.copy(
+                    isBusy = false,
+                    errorMessage = if (isAr) "رمز أو رابط QR غير صالح أو تعذر الاتصال بالشبكة المحلية" else "Invalid QR code or unable to reach local network endpoint",
+                )
+                return@launch
+            }
+            val bundle = parsed.getOrThrow()
+            repository.importPairingBundle(bundle, isAr).onSuccess {
+                _qrPairingState.value = _qrPairingState.value.copy(
+                    isBusy = false,
+                    statusMessage = if (isAr) {
+                        "تم ربط الحساب واستيراد ${bundle.profiles.size} ملفات وقوائم المفضلة بنجاح!"
+                    } else {
+                        "Linked account & imported ${bundle.profiles.size} profiles and lists!"
+                    },
+                    errorMessage = null,
+                )
+                onSuccess()
+            }.onFailure { err ->
+                _qrPairingState.value = _qrPairingState.value.copy(
+                    isBusy = false,
+                    errorMessage = err.localizedMessage ?: "Import failed",
+                )
+            }
+        }
+    }
+
+    fun pushCurrentListsToLan(rawInput: String) {
+        val sid = activeServerId.value ?: return
+        viewModelScope.launch {
+            val isAr = strings.value.isArabic
+            val trimmed = rawInput.trim()
+            val lanTarget = when {
+                trimmed.startsWith("http://") || trimmed.startsWith("https://") -> trimmed
+                trimmed.startsWith("plexo://sync") -> Uri.parse(trimmed).getQueryParameter("lan").orEmpty()
+                else -> ""
+            }
+            if (lanTarget.isBlank()) {
+                _qrPairingState.value = _qrPairingState.value.copy(
+                    errorMessage = if (isAr) "لا يوجد عنوان Wi-Fi محلي داخل الرمز الممسوح" else "No Wi-Fi sync endpoint found in scanned QR",
+                )
+                return@launch
+            }
+            _qrPairingState.value = _qrPairingState.value.copy(isBusy = true, errorMessage = null)
+            val bundle = repository.buildPairingBundle(sid)
+            if (bundle == null) {
+                _qrPairingState.value = _qrPairingState.value.copy(isBusy = false)
+                return@launch
+            }
+            QrSyncManager.pushBundleToLanEndpoint(lanTarget, bundle).onSuccess {
+                _qrPairingState.value = _qrPairingState.value.copy(
+                    isBusy = false,
+                    statusMessage = if (isAr) "تم إرسال القوائم وملفات المستخدمين إلى الشاشة بنجاح!" else "Pushed profiles & lists to TV screen!",
+                    errorMessage = null,
+                )
+            }.onFailure { err ->
+                _qrPairingState.value = _qrPairingState.value.copy(
+                    isBusy = false,
+                    errorMessage = err.localizedMessage ?: "Push failed",
+                )
+            }
+        }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        QrSyncManager.stopLanPairingServer()
+        QrSyncManager.stopAppShareServer()
+    }
+}

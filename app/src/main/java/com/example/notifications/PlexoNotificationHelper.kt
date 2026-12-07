@@ -1,0 +1,100 @@
+package com.example.notifications
+
+import android.Manifest
+import android.app.AlarmManager
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import com.example.R
+
+class PlexoNotificationHelper(private val context: Context) {
+    fun ensureChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channelId = context.getString(R.string.notification_channel_id)
+            val name = context.getString(R.string.notification_channel_name)
+            val desc = context.getString(R.string.notification_channel_desc)
+            val channel = NotificationChannel(channelId, name, NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = desc
+            }
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.createNotificationChannel(channel)
+        }
+    }
+
+    fun hasPermission(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+                PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+    }
+
+    fun postNewReleaseNotification(title: String, body: String, notificationId: Int = 1001) {
+        ensureChannel()
+        if (!hasPermission()) return
+        val channelId = context.getString(R.string.notification_channel_id)
+        val notification = NotificationCompat.Builder(context, channelId)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setAutoCancel(true)
+            .build()
+        runCatching {
+            NotificationManagerCompat.from(context).notify(notificationId, notification)
+        }
+    }
+
+    fun scheduleProgramReminder(
+        programId: String,
+        channelTitle: String,
+        programTitle: String,
+        startTimeMs: Long,
+        isArabic: Boolean,
+    ) {
+        ensureChannel()
+        val requestCode = programId.hashCode()
+        val intent = Intent(context, EpgReminderReceiver::class.java).apply {
+            putExtra(EpgReminderReceiver.EXTRA_CHANNEL_TITLE, channelTitle)
+            putExtra(EpgReminderReceiver.EXTRA_PROGRAM_TITLE, programTitle)
+            putExtra(EpgReminderReceiver.EXTRA_IS_ARABIC, isArabic)
+            putExtra(EpgReminderReceiver.EXTRA_NOTIFICATION_ID, requestCode)
+        }
+        val pending = PendingIntent.getBroadcast(
+            context,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val triggerAt = (startTimeMs - 120_000L).coerceAtLeast(System.currentTimeMillis() + 5_000L)
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
+        runCatching {
+            alarmManager?.set(AlarmManager.RTC_WAKEUP, triggerAt, pending)
+        }
+    }
+
+    fun cancelProgramReminder(programId: String) {
+        val requestCode = programId.hashCode()
+        val intent = Intent(context, EpgReminderReceiver::class.java)
+        val pending = PendingIntent.getBroadcast(
+            context,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
+        )
+        if (pending != null) {
+            val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
+            runCatching { alarmManager?.cancel(pending) }
+            pending.cancel()
+        }
+    }
+}

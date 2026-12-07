@@ -1,0 +1,656 @@
+package com.example.data.network
+
+import android.util.Base64
+import com.example.data.local.EpisodeEntity
+import com.example.data.local.MediaItemEntity
+import com.example.model.EpgProgram
+import com.example.model.MediaType
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.URLEncoder
+import java.text.SimpleDateFormat
+import java.util.Collections
+import java.util.Locale
+import java.util.concurrent.TimeUnit
+
+data class XtreamCatalogResult(
+    val serverTitle: String,
+    val mediaItems: List<MediaItemEntity>,
+    val episodes: List<EpisodeEntity>,
+)
+
+data class XtreamVodRichDetails(
+    val overview: String,
+    val cast: List<String>,
+    val director: String,
+    val genres: List<String>,
+    val year: Int,
+    val rating: Double,
+    val durationMinutes: Int,
+    val backdropUrl: String,
+)
+
+class XtreamClient {
+    companion object {
+        private const val IPTV_USER_AGENT = "IPTVSmartersPlayer"
+
+        private val HIDDEN_SERVERS = listOf(
+            "http://amlive.cc:80",
+            "http://tprohd.com:8080",
+            "http://tprohd.net:8080",
+            "http://tgdns4k.com:8080",
+            "http://dksipi.com:80",
+            "http://dlta4k.com:80",
+            "http://dtamadeus.com:80",
+            "http://4ksmart.me",
+            "http://jokivip.com:80",
+            "http://h9h.link:2082",
+            "http://r9r.link:2082",
+        )
+    }
+
+    val httpClient: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(25, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .followSslRedirects(true)
+        .build()
+
+    private val probeClient: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(5, TimeUnit.SECONDS)
+        .readTimeout(8, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .followSslRedirects(true)
+        .build()
+
+    private fun normalizeBaseUrl(rawUrl: String): String {
+        val trimmed = rawUrl.trim().trimEnd('/')
+        return if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+            trimmed
+        } else {
+            "http://$trimmed"
+        }
+    }
+
+    private fun encodeParam(value: String): String = URLEncoder.encode(value.trim(), "UTF-8")
+
+    private fun encodePathSegment(value: String): String =
+        URLEncoder.encode(value.trim(), "UTF-8").replace("+", "%20")
+
+    private fun parseAddedTimestamp(rawValue: String?, fallbackId: String): Long {
+        val clean = rawValue?.trim().orEmpty()
+        if (clean.isNotEmpty() && clean != "null") {
+            clean.toDoubleOrNull()?.toLong()?.let { num ->
+                if (num > 1_000_000_000_000L) return num
+                if (num > 0L) return num * 1000L
+            }
+            val patterns = arrayOf("yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd")
+            for (pattern in patterns) {
+                try {
+                    val parsed = SimpleDateFormat(pattern, Locale.US).parse(clean)
+                    if (parsed != null) return parsed.time
+                } catch (_: Exception) {
+                }
+            }
+        }
+        return fallbackId.toLongOrNull() ?: 0L
+    }
+
+    suspend fun resolveHiddenServerUrl(
+        username: String,
+        password: String,
+        isArabic: Boolean,
+    ): Result<String> = withContext(Dispatchers.IO) {
+        val cleanUser = username.trim()
+        val cleanPass = password.trim()
+        val firstSuccess = CompletableDeferred<Unit>()
+        val candidates = Collections.synchronizedList(mutableListOf<Pair<String, Long>>())
+        val supervisor = SupervisorJob(coroutineContext[Job])
+        val probeScope = CoroutineScope(Dispatchers.IO + supervisor)
+
+        val jobs = HIDDEN_SERVERS.map { rawUrl ->
+            probeScope.launch {
+                val normalized = normalizeBaseUrl(rawUrl)
+                val latency = probeXtreamAccountLatency(normalized, cleanUser, cleanPass)
+                if (latency != null) {
+                    candidates.add(normalized to latency)
+                    firstSuccess.complete(Unit)
+                }
+            }
+        }
+
+        val watcher = probeScope.launch {
+            jobs.forEach { it.join() }
+            if (!firstSuccess.isCompleted) {
+                firstSuccess.cancel()
+            }
+        }
+
+        try {
+            firstSuccess.await()
+            // Brief grace period to let even faster mirror nodes register before picking lowest latency
+            delay(500L)
+            val best = synchronized(candidates) {
+                candidates.minByOrNull { it.second }?.first
+            }
+            supervisor.cancel()
+            if (best != null) {
+                Result.success(best)
+            } else {
+                Result.failure(
+                    IllegalStateException(
+                        if (isArabic) "تعذر تسجيل الدخول. تحقق من اسم المستخدم وكلمة المرور أو اتصال الإنترنت."
+                        else "Sign in failed. Please check your username, password, or internet connection."
+                    )
+                )
+            }
+        } catch (_: Exception) {
+            supervisor.cancel()
+            watcher.cancel()
+            val fallbackBest = synchronized(candidates) {
+                candidates.minByOrNull { it.second }?.first
+            }
+            if (fallbackBest != null) {
+                Result.success(fallbackBest)
+            } else {
+                Result.failure(
+                    IllegalStateException(
+                        if (isArabic) "تعذر تسجيل الدخول. تحقق من اسم المستخدم وكلمة المرور أو اتصال الإنترنت."
+                        else "Sign in failed. Please check your username, password, or internet connection."
+                    )
+                )
+            }
+        }
+    }
+
+    suspend fun measureServerPingMs(
+        rawServerUrl: String,
+        username: String,
+        password: String,
+    ): Long? = withContext(Dispatchers.IO) {
+        if (rawServerUrl.isBlank()) return@withContext null
+        probeXtreamAccountLatency(normalizeBaseUrl(rawServerUrl), username.trim(), password.trim())
+    }
+
+    private fun probeXtreamAccountLatency(
+        baseUrl: String,
+        username: String,
+        password: String,
+    ): Long? {
+        return try {
+            val started = System.currentTimeMillis()
+            val url = "$baseUrl/player_api.php?username=${encodeParam(username)}&password=${encodeParam(password)}"
+            val req = Request.Builder()
+                .url(url)
+                .header("User-Agent", IPTV_USER_AGENT)
+                .build()
+            probeClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return null
+                val body = resp.body?.string().orEmpty()
+                if (body.isBlank()) return null
+                val json = JSONObject(body)
+                val userInfo = json.optJSONObject("user_info") ?: return null
+                val authInt = userInfo.optInt("auth", 0)
+                val authStr = userInfo.optString("auth")
+                val isAuthed = authInt == 1 || authStr == "1"
+                val status = userInfo.optString("status")
+                val statusOk = status.equals("Active", ignoreCase = true) || (isAuthed && status.isBlank())
+                if (isAuthed && statusOk) (System.currentTimeMillis() - started).coerceAtLeast(1L) else null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    suspend fun fetchM3uText(url: String): Result<String> = withContext(Dispatchers.IO) {
+        try {
+            val normalized = normalizeBaseUrl(url)
+            val req = Request.Builder()
+                .url(normalized)
+                .header("User-Agent", IPTV_USER_AGENT)
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    return@withContext Result.failure(IllegalStateException("HTTP ${resp.code}: ${resp.message}"))
+                }
+                val body = resp.body?.string().orEmpty()
+                if (body.isBlank()) {
+                    return@withContext Result.failure(IllegalStateException("Empty M3U response"))
+                }
+                Result.success(body)
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun fetchXtreamCatalog(
+        serverId: Long,
+        rawServerUrl: String,
+        username: String,
+        password: String,
+    ): Result<XtreamCatalogResult> = withContext(Dispatchers.IO) {
+        try {
+            val baseUrl = normalizeBaseUrl(rawServerUrl)
+            val encUser = encodeParam(username)
+            val encPass = encodeParam(password)
+            val authJson = getJsonObject("$baseUrl/player_api.php?username=$encUser&password=$encPass")
+                ?: return@withContext Result.failure(IllegalStateException("Invalid server response"))
+
+            val userInfo = authJson.optJSONObject("user_info")
+            val authVal = userInfo?.optInt("auth", 1) ?: 0
+            val status = userInfo?.optString("status").orEmpty()
+            if (authVal == 0 || (status.isNotBlank() && !status.equals("Active", ignoreCase = true))) {
+                return@withContext Result.failure(IllegalStateException("Invalid credentials or inactive account"))
+            }
+
+            val pathUser = encodePathSegment(username)
+            val pathPass = encodePathSegment(password)
+            val allowedFormatsArr = userInfo?.optJSONArray("allowed_output_formats")
+            val allowedFormats = buildSet {
+                if (allowedFormatsArr != null) {
+                    for (idx in 0 until allowedFormatsArr.length()) {
+                        add(allowedFormatsArr.optString(idx).trim().lowercase(Locale.ROOT))
+                    }
+                }
+            }
+            val preferredLiveExt = when {
+                allowedFormats.isEmpty() -> "m3u8"
+                "m3u8" in allowedFormats -> "m3u8"
+                "ts" in allowedFormats -> "ts"
+                else -> "ts"
+            }
+
+            val serverInfo = authJson.optJSONObject("server_info")
+            val serverTitle = serverInfo?.optString("url")?.takeIf { it.isNotBlank() } ?: baseUrl
+
+            val liveCats = getCategoryMap("$baseUrl/player_api.php?username=$encUser&password=$encPass&action=get_live_categories")
+            val vodCats = getCategoryMap("$baseUrl/player_api.php?username=$encUser&password=$encPass&action=get_vod_categories")
+            val seriesCats = getCategoryMap("$baseUrl/player_api.php?username=$encUser&password=$encPass&action=get_series_categories")
+
+            val items = mutableListOf<MediaItemEntity>()
+
+            // Fetch all Live Channels as-is from server
+            val liveArray = getJsonArray("$baseUrl/player_api.php?username=$encUser&password=$encPass&action=get_live_streams")
+            if (liveArray != null) {
+                for (i in 0 until liveArray.length()) {
+                    val obj = liveArray.optJSONObject(i) ?: continue
+                    val streamId = obj.optString("stream_id").ifBlank { obj.optInt("stream_id").toString() }
+                    val name = obj.optString("name", "Channel $streamId")
+                    val catId = obj.optString("category_id")
+                    val catName = liveCats[catId] ?: "Live TV"
+                    val icon = obj.optString("stream_icon")
+                    val directSource = obj.optString("direct_source").trim()
+                    val resolvedLiveUrl = if (directSource.startsWith("http://") || directSource.startsWith("https://")) {
+                        directSource
+                    } else {
+                        "$baseUrl/live/$pathUser/$pathPass/$streamId.$preferredLiveExt"
+                    }
+                    val quality = MediaGroupingUtils.extractQuality(name, catName)
+                    items.add(
+                        MediaItemEntity(
+                            id = "xtream_live_${serverId}_$streamId",
+                            serverId = serverId,
+                            title = name,
+                            originalTitle = name,
+                            groupKey = MediaGroupingUtils.normalizeGroupKey(name),
+                            categoryName = catName,
+                            type = MediaType.LIVE.name,
+                            streamUrl = resolvedLiveUrl,
+                            posterUrl = icon,
+                            backdropUrl = icon,
+                            overview = "$catName • Live Broadcast ($quality)",
+                            overviewAr = "$catName • بث مباشر ($quality)",
+                            genresCsv = catName,
+                            year = 2026,
+                            rating = 8.0,
+                            durationMinutes = 0,
+                            qualityLabel = quality,
+                            audioLanguagesCsv = "ar,en",
+                            subtitleLanguagesCsv = "",
+                            castCsv = "",
+                            director = "",
+                            addedTimestamp = parseAddedTimestamp(obj.optString("added"), streamId),
+                            seriesId = "",
+                            containerExtension = preferredLiveExt,
+                            serverOrder = i,
+                        )
+                    )
+                }
+            }
+
+            // Fetch all VOD Movies as-is from server
+            val vodArray = getJsonArray("$baseUrl/player_api.php?username=$encUser&password=$encPass&action=get_vod_streams")
+            if (vodArray != null) {
+                for (i in 0 until vodArray.length()) {
+                    val obj = vodArray.optJSONObject(i) ?: continue
+                    val streamId = obj.optString("stream_id").ifBlank { obj.optInt("stream_id").toString() }
+                    val name = obj.optString("name", "Movie $streamId")
+                    val catId = obj.optString("category_id")
+                    val catName = vodCats[catId] ?: "Movies"
+                    val poster = obj.optString("stream_icon")
+                    val ext = obj.optString("container_extension", "mp4").ifBlank { "mp4" }
+                    val rating = obj.optString("rating").toDoubleOrNull()
+                        ?: (obj.optDouble("rating_5based", 3.8) * 2.0)
+                    val quality = MediaGroupingUtils.extractQuality(name, catName)
+                    val year = MediaGroupingUtils.extractYear(name)
+                    val directSource = obj.optString("direct_source").trim()
+                    val resolvedVodUrl = if (directSource.startsWith("http://") || directSource.startsWith("https://")) {
+                        directSource
+                    } else {
+                        "$baseUrl/movie/$pathUser/$pathPass/$streamId.$ext"
+                    }
+                    items.add(
+                        MediaItemEntity(
+                            id = "xtream_vod_${serverId}_$streamId",
+                            serverId = serverId,
+                            title = name,
+                            originalTitle = name,
+                            groupKey = MediaGroupingUtils.normalizeGroupKey(name),
+                            categoryName = catName,
+                            type = MediaType.MOVIE.name,
+                            streamUrl = resolvedVodUrl,
+                            posterUrl = poster,
+                            backdropUrl = poster,
+                            overview = "$catName • $quality",
+                            overviewAr = "$catName • الجودة: $quality",
+                            genresCsv = catName,
+                            year = year,
+                            rating = rating.coerceIn(1.0, 10.0),
+                            durationMinutes = 115,
+                            qualityLabel = quality,
+                            audioLanguagesCsv = if (catName.contains("multi", true) || catName.contains("متعددة")) "ar,en" else "en",
+                            subtitleLanguagesCsv = "ar,en",
+                            castCsv = "",
+                            director = "",
+                            addedTimestamp = parseAddedTimestamp(obj.optString("added"), streamId),
+                            seriesId = "",
+                            containerExtension = ext,
+                            serverOrder = i,
+                        )
+                    )
+                }
+            }
+
+            // Fetch all Series as-is from server
+            val seriesArray = getJsonArray("$baseUrl/player_api.php?username=$encUser&password=$encPass&action=get_series")
+            if (seriesArray != null) {
+                for (i in 0 until seriesArray.length()) {
+                    val obj = seriesArray.optJSONObject(i) ?: continue
+                    val seriesId = obj.optString("series_id").ifBlank { obj.optInt("series_id").toString() }
+                    val name = obj.optString("name", "Series $seriesId")
+                    val catId = obj.optString("category_id")
+                    val catName = seriesCats[catId] ?: "Series"
+                    val cover = obj.optString("cover")
+                    val plot = obj.optString("plot")
+                    val cast = obj.optString("cast")
+                    val director = obj.optString("director")
+                    val genre = obj.optString("genre").ifBlank { catName }
+                    val releaseDate = obj.optString("releaseDate")
+                    val year = MediaGroupingUtils.extractYear("$name $releaseDate")
+                    val rating = obj.optString("rating").toDoubleOrNull()
+                        ?: (obj.optDouble("rating_5based", 4.0) * 2.0)
+                    val quality = MediaGroupingUtils.extractQuality(name, catName)
+                    items.add(
+                        MediaItemEntity(
+                            id = "xtream_series_${serverId}_$seriesId",
+                            serverId = serverId,
+                            title = name,
+                            originalTitle = name,
+                            groupKey = MediaGroupingUtils.normalizeGroupKey(name),
+                            categoryName = catName,
+                            type = MediaType.SERIES.name,
+                            streamUrl = "",
+                            posterUrl = cover,
+                            backdropUrl = cover,
+                            overview = plot.ifBlank { "$catName • $quality" },
+                            overviewAr = if (plot.any { ch -> ch in '\u0600'..'\u06FF' }) plot else "",
+                            genresCsv = genre,
+                            year = year,
+                            rating = rating.coerceIn(1.0, 10.0),
+                            durationMinutes = 45,
+                            qualityLabel = quality,
+                            audioLanguagesCsv = "ar,en",
+                            subtitleLanguagesCsv = "ar,en",
+                            castCsv = cast,
+                            director = director,
+                            addedTimestamp = parseAddedTimestamp(obj.optString("last_modified").ifBlank { obj.optString("added") }, seriesId),
+                            seriesId = seriesId,
+                            containerExtension = "mp4",
+                            serverOrder = i,
+                        )
+                    )
+                }
+            }
+
+            Result.success(XtreamCatalogResult(serverTitle, items, emptyList()))
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun fetchVodDetails(
+        rawServerUrl: String,
+        username: String,
+        password: String,
+        vodId: String,
+    ): XtreamVodRichDetails? = withContext(Dispatchers.IO) {
+        try {
+            val baseUrl = normalizeBaseUrl(rawServerUrl)
+            val encUser = encodeParam(username)
+            val encPass = encodeParam(password)
+            val root = getJsonObject("$baseUrl/player_api.php?username=$encUser&password=$encPass&action=get_vod_info&vod_id=$vodId")
+                ?: return@withContext null
+            val info = root.optJSONObject("info") ?: return@withContext null
+            val backdropArr = info.optJSONArray("backdrop_path")
+            val backdrop = if (backdropArr != null && backdropArr.length() > 0) backdropArr.optString(0) else info.optString("movie_image")
+            val cast = info.optString("cast").split(",").map { it.trim() }.filter { it.isNotEmpty() }
+            val genres = info.optString("genre").split(",", "/").map { it.trim() }.filter { it.isNotEmpty() }
+            val durationSecs = info.optInt("duration_secs", 0)
+            XtreamVodRichDetails(
+                overview = info.optString("plot"),
+                cast = cast,
+                director = info.optString("director"),
+                genres = genres,
+                year = MediaGroupingUtils.extractYear(info.optString("releasedate")),
+                rating = info.optString("rating").toDoubleOrNull() ?: 7.5,
+                durationMinutes = if (durationSecs > 0) durationSecs / 60 else 110,
+                backdropUrl = backdrop,
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    suspend fun fetchSeriesEpisodes(
+        serverId: Long,
+        rawServerUrl: String,
+        username: String,
+        password: String,
+        seriesId: String,
+    ): List<EpisodeEntity> = withContext(Dispatchers.IO) {
+        try {
+            val baseUrl = normalizeBaseUrl(rawServerUrl)
+            val encUser = encodeParam(username)
+            val encPass = encodeParam(password)
+            val pathUser = encodePathSegment(username)
+            val pathPass = encodePathSegment(password)
+            val root = getJsonObject("$baseUrl/player_api.php?username=$encUser&password=$encPass&action=get_series_info&series_id=$seriesId")
+                ?: return@withContext emptyList()
+            val episodesObj = root.optJSONObject("episodes") ?: return@withContext emptyList()
+            val out = mutableListOf<EpisodeEntity>()
+            val keys = episodesObj.keys()
+            while (keys.hasNext()) {
+                val seasonKey = keys.next()
+                val seasonNum = seasonKey.toIntOrNull() ?: 1
+                val arr = episodesObj.optJSONArray(seasonKey) ?: continue
+                for (i in 0 until arr.length()) {
+                    val ep = arr.optJSONObject(i) ?: continue
+                    val epId = ep.optString("id")
+                    val epNum = ep.optInt("episode_num", i + 1)
+                    val title = ep.optString("title", "Episode $epNum")
+                    val ext = ep.optString("container_extension", "mp4").ifBlank { "mp4" }
+                    val epInfo = ep.optJSONObject("info")
+                    val directSource = ep.optString("direct_source").trim()
+                    val resolvedEpUrl = if (directSource.startsWith("http://") || directSource.startsWith("https://")) {
+                        directSource
+                    } else {
+                        "$baseUrl/series/$pathUser/$pathPass/$epId.$ext"
+                    }
+                    out.add(
+                        EpisodeEntity(
+                            id = "xtream_ep_${serverId}_$epId",
+                            serverId = serverId,
+                            seriesId = seriesId,
+                            seasonNumber = seasonNum,
+                            episodeNumber = epNum,
+                            title = title,
+                            overview = epInfo?.optString("plot").orEmpty(),
+                            durationMinutes = (epInfo?.optInt("duration_secs", 2700) ?: 2700) / 60,
+                            streamUrl = resolvedEpUrl,
+                            stillUrl = epInfo?.optString("movie_image").orEmpty(),
+                            qualityLabel = "FHD 1080p",
+                        )
+                    )
+                }
+            }
+            out
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    suspend fun fetchShortEpg(
+        rawServerUrl: String,
+        username: String,
+        password: String,
+        channelId: String,
+        streamId: String,
+        limit: Int = 4,
+    ): List<EpgProgram> = withContext(Dispatchers.IO) {
+        try {
+            val baseUrl = normalizeBaseUrl(rawServerUrl)
+            val encUser = encodeParam(username)
+            val encPass = encodeParam(password)
+            val url = "$baseUrl/player_api.php?username=$encUser&password=$encPass&action=get_short_epg&stream_id=$streamId&limit=$limit"
+            val root = getJsonObject(url) ?: return@withContext emptyList()
+            val listings = root.optJSONArray("epg_listings") ?: return@withContext emptyList()
+            val out = mutableListOf<EpgProgram>()
+            for (i in 0 until listings.length()) {
+                val obj = listings.optJSONObject(i) ?: continue
+                val rawTitle = decodeMaybeBase64(obj.optString("title"))
+                if (rawTitle.isBlank()) continue
+                val rawDesc = decodeMaybeBase64(obj.optString("description"))
+                val startMs = parseEpgTimestampMs(
+                    timestampStr = obj.optString("start_timestamp"),
+                    dateStr = obj.optString("start"),
+                )
+                val endMs = parseEpgTimestampMs(
+                    timestampStr = obj.optString("stop_timestamp"),
+                    dateStr = obj.optString("end"),
+                )
+                if (startMs > 0L && endMs > startMs) {
+                    val progId = obj.optString("id").ifBlank { "${channelId}_$startMs" }
+                    out.add(
+                        EpgProgram(
+                            id = "${channelId}_$progId",
+                            channelId = channelId,
+                            title = rawTitle,
+                            description = rawDesc,
+                            startTimeMs = startMs,
+                            endTimeMs = endMs,
+                        )
+                    )
+                }
+            }
+            out.sortedBy { it.startTimeMs }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun decodeMaybeBase64(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty() || trimmed == "null") return ""
+        if (trimmed.any { it == ' ' || it in '\u0600'..'\u06FF' }) return trimmed
+        return try {
+            if (trimmed.length >= 8 && trimmed.length % 4 == 0 && trimmed.matches(Regex("^[A-Za-z0-9+/=]+$"))) {
+                val decoded = String(Base64.decode(trimmed, Base64.DEFAULT), Charsets.UTF_8).trim()
+                if (decoded.isNotEmpty() && decoded.none { it.isISOControl() && it != '\n' }) decoded else trimmed
+            } else {
+                trimmed
+            }
+        } catch (_: Exception) {
+            trimmed
+        }
+    }
+
+    private fun parseEpgTimestampMs(timestampStr: String, dateStr: String): Long {
+        val tsNum = timestampStr.trim().toLongOrNull()
+        if (tsNum != null && tsNum > 0L) {
+            return if (tsNum > 1_000_000_000_000L) tsNum else tsNum * 1000L
+        }
+        val cleanDate = dateStr.trim()
+        if (cleanDate.isNotEmpty() && cleanDate != "null") {
+            val patterns = arrayOf("yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd HH:mm")
+            for (pattern in patterns) {
+                try {
+                    val parsed = SimpleDateFormat(pattern, Locale.US).parse(cleanDate)
+                    if (parsed != null) return parsed.time
+                } catch (_: Exception) {
+                }
+            }
+        }
+        return 0L
+    }
+
+    private fun getCategoryMap(url: String): Map<String, String> {
+        val arr = getJsonArray(url) ?: return emptyMap()
+        val map = mutableMapOf<String, String>()
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            val id = obj.optString("category_id")
+            val name = obj.optString("category_name")
+            if (id.isNotBlank() && name.isNotBlank()) map[id] = name
+        }
+        return map
+    }
+
+    private fun getJsonObject(url: String): JSONObject? {
+        val body = fetchRaw(url) ?: return null
+        return try {
+            JSONObject(body)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun getJsonArray(url: String): JSONArray? {
+        val body = fetchRaw(url) ?: return null
+        return try {
+            JSONArray(body)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun fetchRaw(url: String): String? {
+        val req = Request.Builder()
+            .url(url)
+            .header("User-Agent", IPTV_USER_AGENT)
+            .build()
+        return httpClient.newCall(req).execute().use { resp ->
+            if (resp.isSuccessful) resp.body?.string() else null
+        }
+    }
+}

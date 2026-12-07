@@ -1,0 +1,156 @@
+package com.example.model
+
+enum class AuthMethod {
+    USERNAME_PASSWORD,
+    ACTIVATION_CODE_12,
+    M3U_PLAYLIST,
+    XTREAM_SERVER,
+}
+
+enum class MediaType {
+    LIVE,
+    MOVIE,
+    SERIES,
+}
+
+enum class PicturePreset(
+    val brightness: Float,
+    val contrast: Float,
+    val saturation: Float,
+    val sharpnessBoost: Float,
+) {
+    STANDARD(0f, 1.0f, 1.0f, 0f),
+    VIVID_CINEMA(0.04f, 1.15f, 1.22f, 0.35f),
+    ULTRA_SHARP_LIVE(0.06f, 1.24f, 1.16f, 0.75f),
+    SPORT_MOTION(0.08f, 1.18f, 1.28f, 0.60f),
+}
+
+enum class AppLanguage {
+    SYSTEM,
+    ARABIC,
+    ENGLISH,
+}
+
+enum class DownloadStatus {
+    QUEUED,
+    DOWNLOADING,
+    COMPLETED,
+    FAILED,
+    PAUSED,
+}
+
+data class MediaItem(
+    val id: String,
+    val serverId: Long,
+    val title: String,
+    val originalTitle: String,
+    val groupKey: String,
+    val categoryName: String,
+    val type: MediaType,
+    val streamUrl: String,
+    val posterUrl: String,
+    val backdropUrl: String,
+    val overview: String,
+    val overviewAr: String = "",
+    val genres: List<String>,
+    val year: Int,
+    val rating: Double,
+    val durationMinutes: Int,
+    val qualityLabel: String,
+    val audioLanguages: List<String>,
+    val subtitleLanguages: List<String>,
+    val cast: List<String>,
+    val director: String,
+    val addedTimestamp: Long,
+    val seriesId: String = "",
+    val containerExtension: String = "mp4",
+    val serverOrder: Int = 0,
+)
+
+data class ServerVersion(
+    val mediaId: String,
+    val title: String,
+    val categoryName: String,
+    val qualityBadge: String,
+    val audioLabel: String,
+    val containerFormat: String,
+    val streamUrl: String,
+    val resolutionRank: Int,
+)
+
+data class EpisodeItem(
+    val id: String,
+    val seriesId: String,
+    val seasonNumber: Int,
+    val episodeNumber: Int,
+    val title: String,
+    val overview: String,
+    val durationMinutes: Int,
+    val streamUrl: String,
+    val stillUrl: String,
+    val qualityLabel: String = "FHD 1080p",
+)
+
+data class PersonCredits(
+    val personName: String,
+    val isDirector: Boolean,
+    val works: List<MediaItem>,
+)
+
+data class PlaybackConfig(
+    val mediaId: String,
+    val title: String,
+    val subtitle: String,
+    val streamUrl: String,
+    val isLive: Boolean,
+    val posterUrl: String,
+    val resumePositionMs: Long = 0L,
+    val mediaType: MediaType = MediaType.MOVIE,
+    val isOffline: Boolean = false,
+    val seriesId: String = "",
+    val nextEpisodeTitle: String? = null,
+    val nextEpisodeUrl: String? = null,
+    val nextEpisodeId: String? = null,
+)
+
+data class EpgProgram(
+    val id: String,
+    val channelId: String,
+    val title: String,
+    val description: String,
+    val startTimeMs: Long,
+    val endTimeMs: Long,
+) {
+    fun isCurrentAt(nowMs: Long = System.currentTimeMillis()): Boolean =
+        nowMs in startTimeMs until endTimeMs
+
+    fun progressAt(nowMs: Long = System.currentTimeMillis()): Float {
+        val span = (endTimeMs - startTimeMs).coerceAtLeast(1L)
+        return ((nowMs - startTimeMs).toFloat() / span.toFloat()).coerceIn(0f, 1f)
+    }
+}
+
+data class ChannelEpgSummary(
+    val current: EpgProgram? = null,
+    val next: EpgProgram? = null,
+    val upcoming: List<EpgProgram> = emptyList(),
+)
+
+data class ServerSpeedReport(
+    val latencyMs: Long? = null,
+    val isTesting: Boolean = false,
+    val isReachable: Boolean = true,
+    val checkedAtMs: Long = 0L,
+)
+
+enum class SubtitleColorOption(val argb: Int) {
+    WHITE(0xFFFFFFFF.toInt()),
+    GOLD(0xFFF5B841.toInt()),
+    YELLOW(0xFFFFEB3B.toInt()),
+    CYAN(0xFF38BDF8.toInt()),
+}
+
+data class SubtitleStyleConfig(
+    val fontSizeSp: Float = 18f,
+    val colorOption: SubtitleColorOption = SubtitleColorOption.WHITE,
+)

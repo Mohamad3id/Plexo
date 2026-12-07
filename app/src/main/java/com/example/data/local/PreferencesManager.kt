@@ -1,0 +1,166 @@
+package com.example.data.local
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.example.model.AppLanguage
+import com.example.model.SubtitleColorOption
+import com.example.model.SubtitleStyleConfig
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "plexo_prefs")
+
+class PreferencesManager(private val context: Context) {
+    private object Keys {
+        val ACTIVE_SERVER_ID = longPreferencesKey("active_server_id")
+        val ACTIVE_PROFILE_ID = longPreferencesKey("active_profile_id")
+        val APP_LANGUAGE = stringPreferencesKey("app_language")
+        val NOTIFICATIONS_ENABLED = booleanPreferencesKey("notifications_enabled")
+        val SEARCH_INTERESTS_CSV = stringPreferencesKey("search_interests_csv")
+        val PARENTAL_PIN = stringPreferencesKey("parental_pin")
+        val LOCKED_CATEGORIES_CSV = stringPreferencesKey("locked_categories_csv")
+        val SUBTITLE_SIZE_SP = floatPreferencesKey("subtitle_size_sp")
+        val SUBTITLE_COLOR = stringPreferencesKey("subtitle_color")
+        val EPG_REMINDERS_CSV = stringPreferencesKey("epg_reminders_csv")
+    }
+
+    val activeServerId: Flow<Long?> = context.dataStore.data.map { prefs ->
+        prefs[Keys.ACTIVE_SERVER_ID]?.takeIf { it > 0L }
+    }
+
+    val activeProfileId: Flow<Long?> = context.dataStore.data.map { prefs ->
+        prefs[Keys.ACTIVE_PROFILE_ID]?.takeIf { it > 0L }
+    }
+
+    val appLanguage: Flow<AppLanguage> = context.dataStore.data.map { prefs ->
+        val raw = prefs[Keys.APP_LANGUAGE] ?: AppLanguage.SYSTEM.name
+        AppLanguage.entries.firstOrNull { it.name == raw } ?: AppLanguage.SYSTEM
+    }
+
+    val notificationsEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[Keys.NOTIFICATIONS_ENABLED] ?: true
+    }
+
+    val searchInterests: Flow<List<String>> = context.dataStore.data.map { prefs ->
+        prefs[Keys.SEARCH_INTERESTS_CSV]
+            .orEmpty()
+            .split("|")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+    }
+
+    val parentalPin: Flow<String> = context.dataStore.data.map { prefs ->
+        prefs[Keys.PARENTAL_PIN].orEmpty()
+    }
+
+    val lockedCategories: Flow<Set<String>> = context.dataStore.data.map { prefs ->
+        prefs[Keys.LOCKED_CATEGORIES_CSV]
+            .orEmpty()
+            .split("|")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .toSet()
+    }
+
+    val subtitleStyle: Flow<SubtitleStyleConfig> = context.dataStore.data.map { prefs ->
+        val size = (prefs[Keys.SUBTITLE_SIZE_SP] ?: 18f).coerceIn(12f, 34f)
+        val colorName = prefs[Keys.SUBTITLE_COLOR] ?: SubtitleColorOption.WHITE.name
+        val color = SubtitleColorOption.entries.firstOrNull { it.name == colorName } ?: SubtitleColorOption.WHITE
+        SubtitleStyleConfig(fontSizeSp = size, colorOption = color)
+    }
+
+    val epgReminderIds: Flow<Set<String>> = context.dataStore.data.map { prefs ->
+        prefs[Keys.EPG_REMINDERS_CSV]
+            .orEmpty()
+            .split("|")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .toSet()
+    }
+
+    suspend fun setActiveServer(serverId: Long?) {
+        context.dataStore.edit { prefs ->
+            if (serverId == null) prefs.remove(Keys.ACTIVE_SERVER_ID)
+            else prefs[Keys.ACTIVE_SERVER_ID] = serverId
+        }
+    }
+
+    suspend fun setActiveProfile(profileId: Long?) {
+        context.dataStore.edit { prefs ->
+            if (profileId == null) prefs.remove(Keys.ACTIVE_PROFILE_ID)
+            else prefs[Keys.ACTIVE_PROFILE_ID] = profileId
+        }
+    }
+
+    suspend fun setAppLanguage(language: AppLanguage) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.APP_LANGUAGE] = language.name
+        }
+    }
+
+    suspend fun setNotificationsEnabled(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.NOTIFICATIONS_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setParentalPin(pin: String) {
+        context.dataStore.edit { prefs ->
+            val clean = pin.filter { it.isDigit() }.take(4)
+            if (clean.length == 4) prefs[Keys.PARENTAL_PIN] = clean
+            else prefs.remove(Keys.PARENTAL_PIN)
+        }
+    }
+
+    suspend fun setLockedCategories(categories: Set<String>) {
+        context.dataStore.edit { prefs ->
+            val clean = categories.map { it.trim().replace("|", " ") }.filter { it.isNotEmpty() }
+            if (clean.isEmpty()) prefs.remove(Keys.LOCKED_CATEGORIES_CSV)
+            else prefs[Keys.LOCKED_CATEGORIES_CSV] = clean.joinToString("|")
+        }
+    }
+
+    suspend fun updateSubtitleStyle(fontSizeSp: Float? = null, colorOption: SubtitleColorOption? = null) {
+        context.dataStore.edit { prefs ->
+            if (fontSizeSp != null) prefs[Keys.SUBTITLE_SIZE_SP] = fontSizeSp.coerceIn(12f, 34f)
+            if (colorOption != null) prefs[Keys.SUBTITLE_COLOR] = colorOption.name
+        }
+    }
+
+    suspend fun setEpgReminderActive(programId: String, active: Boolean) {
+        val clean = programId.trim().replace("|", "_")
+        if (clean.isEmpty()) return
+        context.dataStore.edit { prefs ->
+            val current = prefs[Keys.EPG_REMINDERS_CSV]
+                .orEmpty()
+                .split("|")
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .toMutableSet()
+            if (active) current.add(clean) else current.remove(clean)
+            if (current.isEmpty()) prefs.remove(Keys.EPG_REMINDERS_CSV)
+            else prefs[Keys.EPG_REMINDERS_CSV] = current.take(50).joinToString("|")
+        }
+    }
+
+    suspend fun recordSearchInterest(term: String) {
+        val clean = term.trim().replace("|", " ")
+        if (clean.length < 2) return
+        context.dataStore.edit { prefs ->
+            val current = prefs[Keys.SEARCH_INTERESTS_CSV]
+                .orEmpty()
+                .split("|")
+                .map { it.trim() }
+                .filter { it.isNotEmpty() && !it.equals(clean, ignoreCase = true) }
+            val updated = (listOf(clean) + current).take(15)
+            prefs[Keys.SEARCH_INTERESTS_CSV] = updated.joinToString("|")
+        }
+    }
+}

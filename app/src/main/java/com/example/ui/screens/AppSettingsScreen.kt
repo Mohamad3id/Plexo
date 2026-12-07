@@ -1,0 +1,1180 @@
+package com.example.ui.screens
+
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.LiveTv
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PowerSettingsNew
+import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.data.local.ProfileCategoryConfigEntity
+import com.example.data.local.UserProfileEntity
+import com.example.localization.PlexoStrings
+import com.example.model.AppLanguage
+import com.example.model.CategoryOrderHelper
+import com.example.model.MediaItem
+import com.example.model.MediaType
+import com.example.model.PicturePreset
+import com.example.model.ServerSpeedReport
+import com.example.ui.components.ParentalPinDialog
+import com.example.ui.components.tvFocusHighlight
+import com.example.ui.theme.BorderSubtle
+import com.example.ui.theme.ElectricSky
+import com.example.ui.theme.ElevatedSlate
+import com.example.ui.theme.ErrorRose
+import com.example.ui.theme.LiveEmerald
+import com.example.ui.theme.MidnightSurface
+import com.example.ui.theme.ObsidianBlack
+import com.example.ui.theme.PlexoCrimson
+import com.example.ui.theme.RoyalGold
+import com.example.ui.theme.TextPrimary
+import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.VibrantViolet
+
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@Composable
+fun AppSettingsScreen(
+    strings: PlexoStrings,
+    appLanguage: AppLanguage,
+    activeProfile: UserProfileEntity?,
+    profiles: List<UserProfileEntity>,
+    fullCatalog: List<MediaItem>,
+    categoryConfigs: List<ProfileCategoryConfigEntity>,
+    notificationsEnabled: Boolean,
+    isRefreshingCatalog: Boolean,
+    refreshMessage: String?,
+    serverSpeedReport: ServerSpeedReport = ServerSpeedReport(),
+    parentalPin: String = "",
+    lockedCategories: Set<String> = emptySet(),
+    onBack: () -> Unit,
+    onOpenProfileSwitcher: () -> Unit,
+    onOpenProfileDetails: () -> Unit,
+    onOpenDownloads: () -> Unit,
+    onOpenQrPairing: () -> Unit,
+    onOpenShareAppQr: () -> Unit = {},
+    onSaveCategoryConfigs: (MediaType, List<Pair<String, Boolean>>) -> Unit,
+    onResetCategoryConfigs: (MediaType) -> Unit,
+    onSetLanguage: (AppLanguage) -> Unit,
+    onToggleNotifications: (Boolean) -> Unit,
+    onCheckNewReleases: () -> Unit,
+    onRefreshServerCatalog: () -> Unit,
+    onTestServerSpeed: () -> Unit = {},
+    onSetParentalPin: (String) -> Unit = {},
+    onClearParentalPin: () -> Unit = {},
+    onToggleCategoryLock: (String) -> Unit = {},
+    onUpdatePlayerDefaults: (quality: String?, preset: PicturePreset?, speed: Float?, subtitleLang: String?, audioLang: String?) -> Unit,
+    onClearHistory: () -> Unit,
+    onLogout: () -> Unit,
+    onExitApp: () -> Unit,
+) {
+    BackHandler { onBack() }
+
+    val notifPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) onCheckNewReleases()
+    }
+
+    var showChannelEditorSheet by remember { mutableStateOf(false) }
+    var selectedCategoryMediaType by remember { mutableStateOf(MediaType.LIVE) }
+    var showParentalSheet by remember { mutableStateOf(false) }
+    var showPinVerifyForParental by remember { mutableStateOf(false) }
+    var showSetPinDialog by remember { mutableStateOf(false) }
+    var pinVerifyError by remember { mutableStateOf<String?>(null) }
+    var parentalMediaType by remember { mutableStateOf(MediaType.LIVE) }
+
+    val managedCategories = remember(fullCatalog, categoryConfigs, selectedCategoryMediaType) {
+        CategoryOrderHelper.mergeCategoryConfigs(fullCatalog, categoryConfigs, selectedCategoryMediaType)
+    }
+    val allTypeCategories = remember(fullCatalog, parentalMediaType) {
+        fullCatalog
+            .filter { it.type == parentalMediaType }
+            .map { it.categoryName.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ObsidianBlack),
+    ) {
+        // Top Header
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(
+                            PlexoCrimson.copy(alpha = 0.2f),
+                            VibrantViolet.copy(alpha = 0.14f),
+                            MidnightSurface,
+                        )
+                    )
+                )
+                .padding(horizontal = 12.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(
+                onClick = onBack,
+                modifier = Modifier
+                    .tvFocusHighlight(CircleShape)
+                    .testTag("settings_back_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Back",
+                    tint = TextPrimary,
+                )
+            }
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = strings.appSettingsTitle,
+                style = MaterialTheme.typography.titleLarge,
+                color = TextPrimary,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(
+                onClick = { showChannelEditorSheet = true },
+                modifier = Modifier
+                    .size(48.dp)
+                    .tvFocusHighlight(CircleShape)
+                    .testTag("settings_edit_channels_header_icon"),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.LiveTv,
+                    contentDescription = strings.editChannelsTitle,
+                    tint = RoyalGold,
+                )
+            }
+        }
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            // 1. Account & Profiles + Phone QR Pairing
+            item(key = "settings_profiles") {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MidnightSurface),
+                    border = BorderStroke(1.dp, BorderSubtle),
+                    shape = RoundedCornerShape(18.dp),
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(activeProfile?.avatarColorHex ?: 0xFFFF2E55)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(activeProfile?.avatarEmoji ?: "🎬", style = MaterialTheme.typography.titleLarge)
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(activeProfile?.name ?: "Plexo Viewer", style = MaterialTheme.typography.titleMedium, color = TextPrimary, fontWeight = FontWeight.Bold)
+                                Text(
+                                    text = "${strings.profilesSectionTitle}: ${profiles.size}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextSecondary,
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = onOpenProfileSwitcher,
+                                modifier = Modifier.tvFocusHighlight(RoundedCornerShape(24.dp)),
+                            ) {
+                                Text(if (strings.isArabic) "تبديل / إضافة" else "Switch / Add")
+                            }
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            OutlinedButton(
+                                onClick = onOpenProfileDetails,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .tvFocusHighlight(RoundedCornerShape(24.dp)),
+                            ) {
+                                Icon(Icons.Default.Person, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(if (strings.isArabic) "القوائم والسجل" else "Lists & History")
+                            }
+                            OutlinedButton(
+                                onClick = onOpenDownloads,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .tvFocusHighlight(RoundedCornerShape(24.dp)),
+                            ) {
+                                Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(strings.navDownloads)
+                            }
+                        }
+
+                        Button(
+                            onClick = onOpenQrPairing,
+                            colors = ButtonDefaults.buttonColors(containerColor = ElevatedSlate),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .tvFocusHighlight(RoundedCornerShape(24.dp))
+                                .testTag("settings_qr_pairing_button"),
+                        ) {
+                            Icon(Icons.Default.QrCode2, contentDescription = null, tint = RoyalGold)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(strings.qrPairingTitle, color = RoyalGold, fontWeight = FontWeight.Bold)
+                        }
+
+                        Button(
+                            onClick = onOpenShareAppQr,
+                            colors = ButtonDefaults.buttonColors(containerColor = LiveEmerald.copy(alpha = 0.16f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .tvFocusHighlight(RoundedCornerShape(24.dp))
+                                .testTag("settings_share_app_qr_button"),
+                        ) {
+                            Icon(Icons.Default.Share, contentDescription = null, tint = LiveEmerald)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(strings.qrShareAppTitle, color = LiveEmerald, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+
+            // 1B. Edit Channels & Lists Icon Card (opens ModalBottomSheet on tap)
+            item(key = "settings_category_manager") {
+                Surface(
+                    onClick = { showChannelEditorSheet = true },
+                    color = MidnightSurface,
+                    border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.45f)),
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .tvFocusHighlight(RoundedCornerShape(18.dp))
+                        .testTag("settings_edit_channels_icon_card"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(50.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(RoyalGold.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.LiveTv,
+                                contentDescription = strings.editChannelsTitle,
+                                tint = RoyalGold,
+                                modifier = Modifier.size(28.dp),
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = strings.editChannelsTitle,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = TextPrimary,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = strings.categoryManagerSubtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Surface(
+                            color = PlexoCrimson.copy(alpha = 0.2f),
+                            shape = CircleShape,
+                            modifier = Modifier.size(42.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.Tune,
+                                    contentDescription = strings.editChannelsTitle,
+                                    tint = RoyalGold,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 1C. Parental Control & Bouquet Lock (PIN) Card
+            item(key = "settings_parental_control") {
+                val hasPin = parentalPin.length == 4
+                Surface(
+                    onClick = {
+                        if (hasPin) {
+                            pinVerifyError = null
+                            showPinVerifyForParental = true
+                        } else {
+                            showParentalSheet = true
+                        }
+                    },
+                    color = MidnightSurface,
+                    border = BorderStroke(
+                        1.dp,
+                        if (hasPin) LiveEmerald.copy(alpha = 0.45f) else BorderSubtle,
+                    ),
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .tvFocusHighlight(RoundedCornerShape(18.dp))
+                        .testTag("settings_parental_control_card"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(50.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(
+                                    if (hasPin) LiveEmerald.copy(alpha = 0.18f) else PlexoCrimson.copy(alpha = 0.16f)
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = if (hasPin) Icons.Default.Lock else Icons.Default.LockOpen,
+                                contentDescription = strings.parentalControlTitle,
+                                tint = if (hasPin) LiveEmerald else RoyalGold,
+                                modifier = Modifier.size(26.dp),
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = strings.parentalControlTitle,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = TextPrimary,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = if (hasPin) {
+                                    if (strings.isArabic) "مفعّل • ${lockedCategories.size} باقة مقفلة" else "Active • ${lockedCategories.size} locked packages"
+                                } else {
+                                    strings.parentalControlSubtitle
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (hasPin) LiveEmerald else TextSecondary,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 2. Language Settings
+            item(key = "settings_language") {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MidnightSurface),
+                    border = BorderStroke(1.dp, BorderSubtle),
+                    shape = RoundedCornerShape(18.dp),
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Language, contentDescription = null, tint = RoyalGold)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(strings.languageTitle, style = MaterialTheme.typography.titleSmall, color = TextPrimary, fontWeight = FontWeight.Bold)
+                        }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(
+                                AppLanguage.SYSTEM to (if (strings.isArabic) "تلقائي" else "System"),
+                                AppLanguage.ARABIC to "العربية",
+                                AppLanguage.ENGLISH to "English",
+                            ).forEach { (lang, label) ->
+                                FilterChip(
+                                    selected = appLanguage == lang,
+                                    onClick = { onSetLanguage(lang) },
+                                    label = { Text(label) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = PlexoCrimson,
+                                        selectedLabelColor = Color.White,
+                                        containerColor = ElevatedSlate,
+                                        labelColor = TextSecondary,
+                                    ),
+                                    modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 3. Playback, Quality, Picture Enhancement, Speed, Audio & Subtitles Defaults
+            item(key = "settings_player_defaults") {
+                val currentQuality = activeProfile?.defaultQuality ?: "Auto"
+                val currentPreset = PicturePreset.entries.firstOrNull { it.name == activeProfile?.picturePreset } ?: PicturePreset.ULTRA_SHARP_LIVE
+                val currentSpeed = activeProfile?.defaultPlaybackSpeed ?: 1.0f
+                val currentSub = activeProfile?.defaultSubtitleLang ?: "ar"
+                val currentAudio = activeProfile?.defaultAudioLang ?: "ar"
+
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MidnightSurface),
+                    border = BorderStroke(1.dp, BorderSubtle),
+                    shape = RoundedCornerShape(18.dp),
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Tune, contentDescription = null, tint = ElectricSky)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(strings.defaultQualityLabel, style = MaterialTheme.typography.titleSmall, color = TextPrimary, fontWeight = FontWeight.Bold)
+                        }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("Auto", "4K UHD", "FHD 1080p", "HD 720p").forEach { q ->
+                                FilterChip(
+                                    selected = currentQuality == q,
+                                    onClick = { onUpdatePlayerDefaults(q, null, null, null, null) },
+                                    label = { Text(q) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = ElectricSky,
+                                        selectedLabelColor = ObsidianBlack,
+                                        containerColor = ElevatedSlate,
+                                        labelColor = TextSecondary,
+                                    ),
+                                )
+                            }
+                        }
+
+                        HorizontalDivider(color = BorderSubtle)
+
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = RoyalGold)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(strings.pictureEnhanceLabel, style = MaterialTheme.typography.titleSmall, color = TextPrimary, fontWeight = FontWeight.Bold)
+                        }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            PicturePreset.entries.forEach { preset ->
+                                val label = when (preset) {
+                                    PicturePreset.ULTRA_SHARP_LIVE -> if (strings.isArabic) "فائق الوضوح" else "Ultra Crisp"
+                                    PicturePreset.VIVID_CINEMA -> if (strings.isArabic) "سينمائي HDR" else "Vivid Cinema"
+                                    PicturePreset.SPORT_MOTION -> if (strings.isArabic) "رياضي حيوي" else "Sport Motion"
+                                    PicturePreset.STANDARD -> if (strings.isArabic) "قياسي" else "Standard"
+                                }
+                                FilterChip(
+                                    selected = currentPreset == preset,
+                                    onClick = { onUpdatePlayerDefaults(null, preset, null, null, null) },
+                                    label = { Text(label) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = RoyalGold,
+                                        selectedLabelColor = ObsidianBlack,
+                                        containerColor = ElevatedSlate,
+                                        labelColor = TextSecondary,
+                                    ),
+                                )
+                            }
+                        }
+
+                        HorizontalDivider(color = BorderSubtle)
+
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Speed, contentDescription = null, tint = VibrantViolet)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(strings.playbackSpeedLabel, style = MaterialTheme.typography.titleSmall, color = TextPrimary, fontWeight = FontWeight.Bold)
+                        }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f).forEach { sp ->
+                                FilterChip(
+                                    selected = currentSpeed == sp,
+                                    onClick = { onUpdatePlayerDefaults(null, null, sp, null, null) },
+                                    label = { Text("${sp}x") },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = VibrantViolet,
+                                        selectedLabelColor = Color.White,
+                                        containerColor = ElevatedSlate,
+                                        labelColor = TextSecondary,
+                                    ),
+                                )
+                            }
+                        }
+
+                        HorizontalDivider(color = BorderSubtle)
+
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Subtitles, contentDescription = null, tint = LiveEmerald)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(strings.defaultSubtitlesLabel, style = MaterialTheme.typography.titleSmall, color = TextPrimary, fontWeight = FontWeight.Bold)
+                        }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(
+                                "ar" to (if (strings.isArabic) "العربية" else "Arabic"),
+                                "en" to "English",
+                                "off" to (if (strings.isArabic) "إيقاف" else "Off"),
+                            ).forEach { (code, label) ->
+                                FilterChip(
+                                    selected = currentSub == code,
+                                    onClick = { onUpdatePlayerDefaults(null, null, null, code, null) },
+                                    label = { Text(label) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = LiveEmerald,
+                                        selectedLabelColor = ObsidianBlack,
+                                        containerColor = ElevatedSlate,
+                                        labelColor = TextSecondary,
+                                    ),
+                                )
+                            }
+                        }
+
+                        Text(strings.defaultAudioLabel, style = MaterialTheme.typography.titleSmall, color = TextPrimary, fontWeight = FontWeight.Bold)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(
+                                "ar" to (if (strings.isArabic) "العربية" else "Arabic"),
+                                "en" to "English",
+                                "orig" to (if (strings.isArabic) "الأصلية" else "Original"),
+                            ).forEach { (code, label) ->
+                                FilterChip(
+                                    selected = currentAudio == code,
+                                    onClick = { onUpdatePlayerDefaults(null, null, null, null, code) },
+                                    label = { Text(label) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = PlexoCrimson,
+                                        selectedLabelColor = Color.White,
+                                        containerColor = ElevatedSlate,
+                                        labelColor = TextSecondary,
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 4. Server Sync, Notifications & History Cleanup
+            item(key = "settings_sync_notifs") {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MidnightSurface),
+                    border = BorderStroke(1.dp, BorderSubtle),
+                    shape = RoundedCornerShape(18.dp),
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(strings.notificationsToggleLabel, style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                            Switch(
+                                checked = notificationsEnabled,
+                                onCheckedChange = onToggleNotifications,
+                                colors = SwitchDefaults.colors(checkedTrackColor = PlexoCrimson),
+                            )
+                        }
+
+                        HorizontalDivider(color = BorderSubtle)
+
+                        // Server Speed Check Row
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(strings.serverSpeedTitle, style = MaterialTheme.typography.titleSmall, color = TextPrimary, fontWeight = FontWeight.Bold)
+                                val latencyText = when {
+                                    serverSpeedReport.isTesting -> if (strings.isArabic) "جاري فحص سرعة السيرفر..." else "Measuring server latency..."
+                                    serverSpeedReport.latencyMs != null -> if (strings.isArabic) {
+                                        "الاستجابة: ${serverSpeedReport.latencyMs} مللي ثانية (${if (serverSpeedReport.latencyMs < 250) "ممتاز" else "جيد"})"
+                                    } else {
+                                        "Latency: ${serverSpeedReport.latencyMs} ms (${if (serverSpeedReport.latencyMs < 250) "Fast" else "Good"})"
+                                    }
+                                    !serverSpeedReport.isReachable -> if (strings.isArabic) "السيرفر غير مستجيب حالياً" else "Server currently unreachable"
+                                    else -> if (strings.isArabic) "جاهز للفحص" else "Ready to check"
+                                }
+                                Text(
+                                    text = latencyText,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = when {
+                                        serverSpeedReport.isTesting -> RoyalGold
+                                        serverSpeedReport.latencyMs != null -> LiveEmerald
+                                        !serverSpeedReport.isReachable -> ErrorRose
+                                        else -> TextSecondary
+                                    },
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = onTestServerSpeed,
+                                enabled = !serverSpeedReport.isTesting,
+                                border = BorderStroke(1.dp, ElectricSky.copy(alpha = 0.6f)),
+                                modifier = Modifier
+                                    .tvFocusHighlight(RoundedCornerShape(20.dp))
+                                    .testTag("test_server_speed_button"),
+                            ) {
+                                if (serverSpeedReport.isTesting) {
+                                    CircularProgressIndicator(color = RoyalGold, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                } else {
+                                    Icon(Icons.Default.Speed, contentDescription = null, tint = ElectricSky, modifier = Modifier.size(16.dp))
+                                }
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(strings.testSpeedAction, color = ElectricSky, style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+
+                        Button(
+                            onClick = onRefreshServerCatalog,
+                            enabled = !isRefreshingCatalog,
+                            colors = ButtonDefaults.buttonColors(containerColor = ElevatedSlate),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("refresh_server_button"),
+                        ) {
+                            if (isRefreshingCatalog) {
+                                CircularProgressIndicator(color = RoyalGold, modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                            } else {
+                                Icon(Icons.Default.Refresh, contentDescription = null, tint = ElectricSky)
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(strings.refreshServerLabel, color = TextPrimary)
+                        }
+
+                        Text(
+                            text = strings.refreshPreserveNote,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextSecondary,
+                        )
+
+                        if (!refreshMessage.isNullOrBlank()) {
+                            Text(
+                                text = refreshMessage,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = LiveEmerald,
+                            )
+                        }
+
+                        Button(
+                            onClick = {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                    notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                } else {
+                                    onCheckNewReleases()
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = ElevatedSlate),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("check_notifications_button"),
+                        ) {
+                            Icon(Icons.Default.NotificationsActive, contentDescription = null, tint = LiveEmerald)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(strings.checkNewReleases, color = TextPrimary)
+                        }
+
+                        OutlinedButton(
+                            onClick = onClearHistory,
+                            border = BorderStroke(1.dp, BorderSubtle),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp),
+                        ) {
+                            Icon(Icons.Default.History, contentDescription = null, tint = TextSecondary)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(strings.clearHistory, color = TextSecondary)
+                        }
+                    }
+                }
+            }
+
+            // 5. Technical Digital Signature Card
+            item(key = "settings_signature") {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = ElevatedSlate),
+                    border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.45f)),
+                    shape = RoundedCornerShape(18.dp),
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.VerifiedUser, contentDescription = null, tint = RoyalGold)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(strings.technicalSignatureTitle, style = MaterialTheme.typography.titleSmall, color = RoyalGold, fontWeight = FontWeight.Bold)
+                        }
+                        Text(
+                            text = "Plexo Media Platform • Lead Engineering & Architecture",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = TextPrimary,
+                        )
+                        Text(
+                            text = "Repository: https://github.com/Mohamad3id/Plexo.git\nMaintainer: Mohamad Eid (mohamd3id@gmail.com)\nEngine: Android Media3 ExoPlayer • Jetpack Compose • API 24–36",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary,
+                        )
+                    }
+                }
+            }
+
+            // 6. Logout & Exit App Actions
+            item(key = "settings_session_actions") {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MidnightSurface),
+                    border = BorderStroke(1.dp, ErrorRose.copy(alpha = 0.45f)),
+                    shape = RoundedCornerShape(18.dp),
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedButton(
+                            onClick = onLogout,
+                            border = BorderStroke(1.dp, RoyalGold),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(50.dp)
+                                .testTag("logout_button"),
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, tint = RoyalGold)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(strings.logoutButton, color = RoyalGold, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                        }
+
+                        Button(
+                            onClick = onExitApp,
+                            colors = ButtonDefaults.buttonColors(containerColor = ErrorRose),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(50.dp)
+                                .testTag("exit_app_button"),
+                        ) {
+                            Icon(Icons.Default.PowerSettingsNew, contentDescription = null, tint = Color.White)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(strings.exitAppButton, color = Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showChannelEditorSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showChannelEditorSheet = false },
+            containerColor = MidnightSurface,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 18.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Default.LiveTv, contentDescription = null, tint = RoyalGold)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column {
+                            Text(strings.editChannelsTitle, style = MaterialTheme.typography.titleMedium, color = TextPrimary, fontWeight = FontWeight.Bold)
+                            Text(strings.categoryManagerSubtitle, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                        }
+                    }
+                    IconButton(onClick = { showChannelEditorSheet = false }) {
+                        Icon(Icons.Default.Close, contentDescription = "Close", tint = TextSecondary)
+                    }
+                }
+
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(
+                        MediaType.LIVE to strings.navLive,
+                        MediaType.MOVIE to strings.navMovies,
+                        MediaType.SERIES to strings.navSeries,
+                    ).forEach { (mType, label) ->
+                        FilterChip(
+                            selected = selectedCategoryMediaType == mType,
+                            onClick = { selectedCategoryMediaType = mType },
+                            label = { Text(label) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = PlexoCrimson,
+                                selectedLabelColor = Color.White,
+                                containerColor = ElevatedSlate,
+                                labelColor = TextSecondary,
+                            ),
+                            modifier = Modifier
+                                .tvFocusHighlight(RoundedCornerShape(10.dp))
+                                .testTag("cat_mgr_tab_${mType.name}"),
+                        )
+                    }
+                }
+
+                if (managedCategories.isEmpty()) {
+                    Text(
+                        text = if (strings.isArabic) "لا توجد قوائم متوفرة في هذا القسم بعد." else "No categories loaded for this section yet.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary,
+                    )
+                } else {
+                    managedCategories.forEachIndexed { idx, cat ->
+                        Surface(
+                            color = ElevatedSlate,
+                            border = BorderStroke(
+                                1.dp,
+                                if (cat.isHidden) ErrorRose.copy(alpha = 0.45f) else BorderSubtle,
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = cat.categoryName,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = if (cat.isHidden) TextSecondary else TextPrimary,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = if (cat.isHidden) "${cat.itemCount} • ${strings.hiddenBadge}" else "${cat.itemCount}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (cat.isHidden) ErrorRose else RoyalGold,
+                                    )
+                                }
+
+                                IconButton(
+                                    enabled = idx > 0,
+                                    onClick = {
+                                        val mutable = managedCategories.map { it.categoryName to it.isHidden }.toMutableList()
+                                        val swapped = mutable[idx - 1]
+                                        mutable[idx - 1] = mutable[idx]
+                                        mutable[idx] = swapped
+                                        onSaveCategoryConfigs(selectedCategoryMediaType, mutable)
+                                    },
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .tvFocusHighlight(CircleShape)
+                                        .testTag("cat_up_${selectedCategoryMediaType.name}_$idx"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.KeyboardArrowUp,
+                                        contentDescription = "Move Up",
+                                        tint = if (idx > 0) RoyalGold else TextSecondary.copy(alpha = 0.3f),
+                                    )
+                                }
+
+                                IconButton(
+                                    enabled = idx < managedCategories.lastIndex,
+                                    onClick = {
+                                        val mutable = managedCategories.map { it.categoryName to it.isHidden }.toMutableList()
+                                        val swapped = mutable[idx + 1]
+                                        mutable[idx + 1] = mutable[idx]
+                                        mutable[idx] = swapped
+                                        onSaveCategoryConfigs(selectedCategoryMediaType, mutable)
+                                    },
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .tvFocusHighlight(CircleShape)
+                                        .testTag("cat_down_${selectedCategoryMediaType.name}_$idx"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.KeyboardArrowDown,
+                                        contentDescription = "Move Down",
+                                        tint = if (idx < managedCategories.lastIndex) RoyalGold else TextSecondary.copy(alpha = 0.3f),
+                                    )
+                                }
+
+                                Switch(
+                                    checked = !cat.isHidden,
+                                    onCheckedChange = { visible ->
+                                        val mutable = managedCategories.mapIndexed { i, entry ->
+                                            entry.categoryName to (if (i == idx) !visible else entry.isHidden)
+                                        }
+                                        onSaveCategoryConfigs(selectedCategoryMediaType, mutable)
+                                    },
+                                    colors = SwitchDefaults.colors(
+                                        checkedTrackColor = LiveEmerald,
+                                        uncheckedTrackColor = ErrorRose.copy(alpha = 0.45f),
+                                    ),
+                                    modifier = Modifier
+                                        .tvFocusHighlight(RoundedCornerShape(16.dp))
+                                        .testTag("cat_vis_${selectedCategoryMediaType.name}_$idx"),
+                                )
+                            }
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = { onResetCategoryConfigs(selectedCategoryMediaType) },
+                        border = BorderStroke(1.dp, BorderSubtle),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .tvFocusHighlight(RoundedCornerShape(24.dp))
+                            .testTag("cat_reset_button"),
+                    ) {
+                        Icon(Icons.Default.RestartAlt, contentDescription = null, tint = ElectricSky)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(strings.resetServerOrder, color = ElectricSky)
+                    }
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(bottom = 18.dp),
+                ) {
+                    Icon(Icons.Default.Tv, contentDescription = null, tint = LiveEmerald, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(strings.tvRemoteReadyBadge, style = MaterialTheme.typography.labelSmall, color = LiveEmerald)
+                }
+            }
+        }
+    }
+
+    if (showPinVerifyForParental) {
+        ParentalPinDialog(
+            strings = strings,
+            title = strings.enterPinTitle,
+            subtitle = strings.parentalControlSubtitle,
+            errorMessage = pinVerifyError,
+            onSubmitPin = { entered ->
+                if (entered == parentalPin) {
+                    showPinVerifyForParental = false
+                    pinVerifyError = null
+                    showParentalSheet = true
+                } else {
+                    pinVerifyError = strings.pinMismatchError
+                }
+            },
+            onDismiss = { showPinVerifyForParental = false },
+        )
+    }
+
+    if (showSetPinDialog) {
+        ParentalPinDialog(
+            strings = strings,
+            title = strings.setPinTitle,
+            subtitle = strings.parentalControlSubtitle,
+            onSubmitPin = { newPin ->
+                onSetParentalPin(newPin)
+                showSetPinDialog = false
+            },
+            onDismiss = { showSetPinDialog = false },
+        )
+    }
+
+    if (showParentalSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showParentalSheet = false },
+            containerColor = MidnightSurface,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 18.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Default.Lock, contentDescription = null, tint = RoyalGold)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(strings.parentalControlTitle, style = MaterialTheme.typography.titleMedium, color = TextPrimary, fontWeight = FontWeight.Bold)
+                    }
+                    IconButton(onClick = { showParentalSheet = false }) {
+                        Icon(Icons.Default.Close, contentDescription = "Close", tint = TextSecondary)
+                    }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    Button(
+                        onClick = { showSetPinDialog = true },
+                        colors = ButtonDefaults.buttonColors(containerColor = PlexoCrimson),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .tvFocusHighlight(RoundedCornerShape(24.dp))
+                            .testTag("set_parental_pin_button"),
+                    ) {
+                        Text(
+                            text = if (parentalPin.length == 4) {
+                                if (strings.isArabic) "تغيير الرمز" else "Change PIN"
+                            } else {
+                                strings.setPinTitle
+                            },
+                            color = Color.White,
+                        )
+                    }
+                    if (parentalPin.length == 4) {
+                        OutlinedButton(
+                            onClick = {
+                                onClearParentalPin()
+                                showParentalSheet = false
+                            },
+                            border = BorderStroke(1.dp, ErrorRose),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .tvFocusHighlight(RoundedCornerShape(24.dp))
+                                .testTag("clear_parental_pin_button"),
+                        ) {
+                            Text(if (strings.isArabic) "إلغاء القفل" else "Disable PIN", color = ErrorRose)
+                        }
+                    }
+                }
+
+                if (parentalPin.length == 4) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(
+                            MediaType.LIVE to strings.navLive,
+                            MediaType.MOVIE to strings.navMovies,
+                            MediaType.SERIES to strings.navSeries,
+                        ).forEach { (mType, label) ->
+                            FilterChip(
+                                selected = parentalMediaType == mType,
+                                onClick = { parentalMediaType = mType },
+                                label = { Text(label) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = PlexoCrimson,
+                                    selectedLabelColor = Color.White,
+                                    containerColor = ElevatedSlate,
+                                    labelColor = TextSecondary,
+                                ),
+                            )
+                        }
+                    }
+
+                    allTypeCategories.forEach { catName ->
+                        val isLocked = catName in lockedCategories
+                        Surface(
+                            color = ElevatedSlate,
+                            border = BorderStroke(1.dp, if (isLocked) ErrorRose.copy(alpha = 0.55f) else BorderSubtle),
+                            shape = RoundedCornerShape(12.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    imageVector = if (isLocked) Icons.Default.Lock else Icons.Default.LockOpen,
+                                    contentDescription = null,
+                                    tint = if (isLocked) ErrorRose else LiveEmerald,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = catName,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = TextPrimary,
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Switch(
+                                    checked = isLocked,
+                                    onCheckedChange = { onToggleCategoryLock(catName) },
+                                    colors = SwitchDefaults.colors(
+                                        checkedTrackColor = ErrorRose,
+                                        uncheckedTrackColor = ElevatedSlate,
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    Text(
+                        text = if (strings.isArabic) "قم بتعيين رمز سري أولاً لقفل باقات القنوات والأفلام والمسلسلات." else "Set a 4-digit PIN first to lock specific bouquets across Live, Movies, or Series.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary,
+                        modifier = Modifier.padding(bottom = 18.dp),
+                    )
+                }
+                Spacer(modifier = Modifier.height(14.dp))
+            }
+        }
+    }
+}

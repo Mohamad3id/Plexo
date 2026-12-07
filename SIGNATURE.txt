@@ -1,0 +1,23 @@
+================================================================================
+PLEXO — OFFICIAL TECHNICAL CORRESPONDENCE DIGITAL SIGNATURE
+التوقيع الرقمي التقني الرسمي لجميع المراسلات التقنية لمشروع Plexo
+================================================================================
+
+Project Name     : Plexo — Private Cinema & Live Streaming Platform
+GitHub Repo      : https://github.com/Mohamad3id/Plexo.git
+Technical Lead   : Mohamad Eid
+Contact Email    : mohamd3id@gmail.com
+Target Runtime   : Android 7.0 (API 24) — Android 16 (API 36)
+Core Stack       : Kotlin, Jetpack Compose, Material 3, Media3 ExoPlayer, Room
+Package ID       : com.aistudio.plexo.m3d9kx
+Update Cadence   : Periodic OS Compatibility & Security Maintenance Enabled
+
+---
+English Notice:
+This technical signature authenticates official engineering correspondence,
+release packages, and documentation issued for the Plexo Android project.
+
+الإشعار العربي:
+يعتمد هذا التوقيع الرقمي التقني لجميع المراسلات الهندسية وإصدارات النشر والتوثيق
+الرسمي الخاصة بمشروع تطبيق Plexo على منصة Android.
+================================================================================

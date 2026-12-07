@@ -1,0 +1,335 @@
+package com.example.player
+
+import android.content.Context
+import android.net.Uri
+import androidx.annotation.OptIn
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.HttpDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import okhttp3.Cookie
+import okhttp3.CookieJar
+import okhttp3.Credentials
+import okhttp3.HttpUrl
+import okhttp3.OkHttpClient
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+
+data class TrackOption(
+    val groupIndex: Int,
+    val trackIndex: Int,
+    val label: String,
+    val language: String,
+    val isSelected: Boolean,
+)
+
+data class PlayerTelemetry(
+    val resolutionLabel: String = "",
+    val bitrateMbps: String = "",
+    val codecLabel: String = "",
+)
+
+enum class QualityCap(val label: String, val maxWidth: Int, val maxHeight: Int) {
+    AUTO("Auto", Int.MAX_VALUE, Int.MAX_VALUE),
+    UHD_4K("4K UHD", 3840, 2160),
+    FHD_1080("1080p FHD", 1920, 1080),
+    HD_720("720p HD", 1280, 720),
+    SD_480("480p SD", 854, 480),
+}
+
+data class StreamPlaybackAttempt(
+    val streamUrl: String,
+    val userAgent: String,
+)
+
+class PlexoPlayerController(
+    val player: ExoPlayer,
+    private val userAgentRef: AtomicReference<String>,
+) {
+    fun setUserAgent(userAgent: String) {
+        userAgentRef.set(userAgent)
+    }
+}
+
+private class InMemoryCookieJar : CookieJar {
+    private val store = ConcurrentHashMap<String, List<Cookie>>()
+
+    override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
+        if (cookies.isEmpty()) return
+        val existing = store[url.host].orEmpty().filter { old ->
+            cookies.none { it.name == old.name }
+        }
+        store[url.host] = existing + cookies
+    }
+
+    override fun loadForRequest(url: HttpUrl): List<Cookie> {
+        val now = System.currentTimeMillis()
+        val valid = store[url.host].orEmpty().filter { it.expiresAt >= now }
+        store[url.host] = valid
+        return valid
+    }
+}
+
+@OptIn(UnstableApi::class)
+object PlexoPlayerFactory {
+    const val UA_IPTV_SMARTERS = "IPTVSmartersPlayer"
+    const val UA_VLC = "VLC/3.0.20 LibVLC/3.0.20"
+    const val UA_LAVF = "Lavf/60.3.100"
+    const val UA_ANDROID_DALVIK = "Dalvik/2.1.0 (Linux; U; Android 14)"
+
+    fun create(context: Context): ExoPlayer = createController(context).player
+
+    fun createController(context: Context): PlexoPlayerController {
+        val activeUserAgent = AtomicReference(UA_IPTV_SMARTERS)
+
+        val okHttpClient = OkHttpClient.Builder()
+            .cookieJar(InMemoryCookieJar())
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .retryOnConnectionFailure(true)
+            .addInterceptor { chain ->
+                val original = chain.request()
+                val builder = original.newBuilder()
+                    .header("User-Agent", activeUserAgent.get())
+                    .header("Accept", "*/*")
+                    .header("Connection", "keep-alive")
+                if (original.header("Authorization") == null && original.url.username.isNotEmpty()) {
+                    builder.header(
+                        "Authorization",
+                        Credentials.basic(original.url.username, original.url.password),
+                    )
+                }
+                chain.proceed(builder.build())
+            }
+            .build()
+
+        val httpFactory = OkHttpDataSource.Factory(okHttpClient)
+            .setUserAgent(UA_IPTV_SMARTERS)
+
+        val dataSourceFactory = DefaultDataSource.Factory(context, httpFactory)
+
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(15_000, 50_000, 1_500, 3_000)
+            .build()
+
+        val exoPlayer = ExoPlayer.Builder(context)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
+            .setLoadControl(loadControl)
+            .build()
+
+        return PlexoPlayerController(exoPlayer, activeUserAgent)
+    }
+
+    fun buildMediaItem(streamUrl: String, isOffline: Boolean): MediaItem {
+        val uri = if (isOffline) {
+            Uri.fromFile(File(streamUrl))
+        } else {
+            Uri.parse(streamUrl.trim())
+        }
+        return MediaItem.fromUri(uri)
+    }
+
+    fun buildPlaybackAttempts(
+        streamUrl: String,
+        isLive: Boolean,
+        isOffline: Boolean,
+    ): List<StreamPlaybackAttempt> {
+        val cleanUrl = streamUrl.trim()
+        if (cleanUrl.isEmpty() || isOffline) {
+            return listOf(StreamPlaybackAttempt(cleanUrl, UA_IPTV_SMARTERS))
+        }
+
+        val candidates = linkedSetOf<StreamPlaybackAttempt>()
+        candidates.add(StreamPlaybackAttempt(cleanUrl, UA_IPTV_SMARTERS))
+        candidates.add(StreamPlaybackAttempt(cleanUrl, UA_VLC))
+
+        val xtreamLiveRegex = Regex("""^(https?://[^/]+)/live/([^/]+)/([^/]+)/([^/?#]+?)(\.(m3u8|ts))?(\?.*)?$""", RegexOption.IGNORE_CASE)
+        val xtreamVodRegex = Regex("""^(https?://[^/]+)/(movie|series)/([^/]+)/([^/]+)/([^/?#]+?)(\.([a-z0-9]{2,5}))?(\?.*)?$""", RegexOption.IGNORE_CASE)
+
+        val liveMatch = xtreamLiveRegex.matchEntire(cleanUrl)
+        if (liveMatch != null) {
+            val base = liveMatch.groupValues[1]
+            val user = liveMatch.groupValues[2]
+            val pass = liveMatch.groupValues[3]
+            val streamId = liveMatch.groupValues[4]
+            val ext = liveMatch.groupValues[6].lowercase()
+            val query = liveMatch.groupValues[7]
+
+            if (ext == "m3u8") {
+                val tsUrl = "$base/live/$user/$pass/$streamId.ts$query"
+                val rawUrl = "$base/$user/$pass/$streamId$query"
+                candidates.add(StreamPlaybackAttempt(tsUrl, UA_IPTV_SMARTERS))
+                candidates.add(StreamPlaybackAttempt(tsUrl, UA_VLC))
+                candidates.add(StreamPlaybackAttempt(rawUrl, UA_IPTV_SMARTERS))
+                candidates.add(StreamPlaybackAttempt(rawUrl, UA_LAVF))
+            } else {
+                val m3u8Url = "$base/live/$user/$pass/$streamId.m3u8$query"
+                val rawUrl = "$base/$user/$pass/$streamId$query"
+                candidates.add(StreamPlaybackAttempt(m3u8Url, UA_IPTV_SMARTERS))
+                candidates.add(StreamPlaybackAttempt(rawUrl, UA_VLC))
+            }
+        } else {
+            val vodMatch = xtreamVodRegex.matchEntire(cleanUrl)
+            if (vodMatch != null) {
+                val base = vodMatch.groupValues[1]
+                val kind = vodMatch.groupValues[2]
+                val user = vodMatch.groupValues[3]
+                val pass = vodMatch.groupValues[4]
+                val vodId = vodMatch.groupValues[5]
+                val ext = vodMatch.groupValues[7].lowercase()
+                val query = vodMatch.groupValues[8]
+
+                candidates.add(StreamPlaybackAttempt(cleanUrl, UA_LAVF))
+                candidates.add(StreamPlaybackAttempt(cleanUrl, UA_ANDROID_DALVIK))
+                if (ext != "mp4") {
+                    candidates.add(StreamPlaybackAttempt("$base/$kind/$user/$pass/$vodId.mp4$query", UA_IPTV_SMARTERS))
+                }
+                if (ext != "mkv") {
+                    candidates.add(StreamPlaybackAttempt("$base/$kind/$user/$pass/$vodId.mkv$query", UA_VLC))
+                }
+            } else {
+                candidates.add(StreamPlaybackAttempt(cleanUrl, UA_LAVF))
+                candidates.add(StreamPlaybackAttempt(cleanUrl, UA_ANDROID_DALVIK))
+                if (isLive && cleanUrl.endsWith(".m3u8", ignoreCase = true)) {
+                    candidates.add(StreamPlaybackAttempt(cleanUrl.dropLast(5) + ".ts", UA_IPTV_SMARTERS))
+                }
+            }
+        }
+
+        return candidates.toList()
+    }
+
+    fun extractHttpResponseCode(error: PlaybackException): Int? {
+        var current: Throwable? = error
+        var depth = 0
+        while (current != null && depth < 12) {
+            if (current is HttpDataSource.InvalidResponseCodeException) {
+                return current.responseCode
+            }
+            current = current.cause
+            depth++
+        }
+        return null
+    }
+
+    fun formatPlaybackError(error: PlaybackException, httpCode: Int?, isArabic: Boolean): String {
+        return when (httpCode) {
+            401 -> if (isArabic) {
+                "تعذر التشغيل: رفض السيرفر التصريح بالبث (HTTP 401). تحقق من صلاحية الحساب أو حدّث قائمة السيرفر."
+            } else {
+                "Playback unauthorized (HTTP 401). Please verify your subscription or refresh the server catalog."
+            }
+            403 -> if (isArabic) {
+                "تم حظر الوصول للبث من السيرفر (HTTP 403). حاول تحديث السيرفر أو اختيار نسخة أخرى."
+            } else {
+                "Access forbidden by stream server (HTTP 403). Try refreshing or selecting another version."
+            }
+            404 -> if (isArabic) {
+                "ملف البث غير متوفر حالياً على السيرفر (HTTP 404)."
+            } else {
+                "Stream source not found on server (HTTP 404)."
+            }
+            else -> if (isArabic) {
+                "تعذر تشغيل البث (${error.errorCodeName}). تأكد من الاتصال وحاول مجدداً."
+            } else {
+                error.localizedMessage ?: "Playback failed (${error.errorCodeName})"
+            }
+        }
+    }
+
+    fun extractAudioTracks(tracks: Tracks): List<TrackOption> {
+        val options = mutableListOf<TrackOption>()
+        tracks.groups.forEachIndexed { gIdx, group ->
+            if (group.type == C.TRACK_TYPE_AUDIO) {
+                for (tIdx in 0 until group.length) {
+                    val format = group.getTrackFormat(tIdx)
+                    val lang = format.language?.uppercase() ?: "UND"
+                    val label = format.label?.takeIf { it.isNotBlank() } ?: "Audio ($lang)"
+                    options.add(
+                        TrackOption(
+                            groupIndex = gIdx,
+                            trackIndex = tIdx,
+                            label = label,
+                            language = lang,
+                            isSelected = group.isTrackSelected(tIdx),
+                        )
+                    )
+                }
+            }
+        }
+        return options
+    }
+
+    fun extractSubtitleTracks(tracks: Tracks): List<TrackOption> {
+        val options = mutableListOf<TrackOption>()
+        tracks.groups.forEachIndexed { gIdx, group ->
+            if (group.type == C.TRACK_TYPE_TEXT) {
+                for (tIdx in 0 until group.length) {
+                    val format = group.getTrackFormat(tIdx)
+                    val lang = format.language?.uppercase() ?: "SUB"
+                    val label = format.label?.takeIf { it.isNotBlank() } ?: "Subtitle ($lang)"
+                    options.add(
+                        TrackOption(
+                            groupIndex = gIdx,
+                            trackIndex = tIdx,
+                            label = label,
+                            language = lang,
+                            isSelected = group.isTrackSelected(tIdx),
+                        )
+                    )
+                }
+            }
+        }
+        return options
+    }
+
+    fun selectTrack(player: ExoPlayer, trackType: Int, option: TrackOption?) {
+        val builder = player.trackSelectionParameters.buildUpon()
+        if (option == null) {
+            builder.setTrackTypeDisabled(trackType, true)
+        } else {
+            builder.setTrackTypeDisabled(trackType, false)
+            val group = player.currentTracks.groups.getOrNull(option.groupIndex)?.mediaTrackGroup
+            if (group != null) {
+                builder.setOverrideForType(TrackSelectionOverride(group, option.trackIndex))
+            }
+        }
+        player.trackSelectionParameters = builder.build()
+    }
+
+    fun applyQualityCap(player: ExoPlayer, cap: QualityCap) {
+        val builder = player.trackSelectionParameters.buildUpon()
+        if (cap == QualityCap.AUTO) {
+            builder.clearVideoSizeConstraints()
+        } else {
+            builder.setMaxVideoSize(cap.maxWidth, cap.maxHeight)
+        }
+        player.trackSelectionParameters = builder.build()
+    }
+
+    fun applyPlaybackSpeed(player: ExoPlayer, speed: Float) {
+        player.playbackParameters = PlaybackParameters(speed)
+    }
+
+    fun readTelemetry(player: Player): PlayerTelemetry {
+        val format = (player as? ExoPlayer)?.videoFormat ?: return PlayerTelemetry()
+        val res = if (format.width > 0 && format.height > 0) "${format.width}x${format.height}" else ""
+        val bitrate = if (format.bitrate > 0) String.format("%.1f Mbps", format.bitrate / 1_000_000f) else ""
+        val codec = format.sampleMimeType?.substringAfter('/')?.uppercase().orEmpty()
+        return PlayerTelemetry(res, bitrate, codec)
+    }
+}

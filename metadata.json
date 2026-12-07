@@ -1,0 +1,6 @@
+{
+  "name": "Plexo",
+  "description": "Streaming platform for private IPTV/VOD servers with Live TV, Movies, Series, ExoPlayer, multi-profile support, offline downloads, and AI metadata translation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

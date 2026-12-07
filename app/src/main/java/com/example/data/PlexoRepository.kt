@@ -1,0 +1,805 @@
+package com.example.data
+
+import android.content.Context
+import android.net.Uri
+import com.example.data.download.OfflineDownloadManager
+import com.example.data.local.EpisodeEntity
+import com.example.data.local.FavoriteEntity
+import com.example.data.local.MediaItemEntity
+import com.example.data.local.OfflineDownloadEntity
+import com.example.data.local.PlexoDatabase
+import com.example.data.local.PreferencesManager
+import com.example.data.local.ProfileCategoryConfigEntity
+import com.example.data.local.ReleaseNotificationEntity
+import com.example.data.local.ServerConnectionEntity
+import com.example.data.local.UserProfileEntity
+import com.example.data.local.WatchHistoryEntity
+import com.example.data.local.WatchlistEntity
+import com.example.data.local.WatchlistItemEntity
+import com.example.data.sync.PlexoPairingBundle
+import com.example.data.sync.QrSyncManager
+import com.example.data.sync.SyncedCategoryConfigDto
+import com.example.data.sync.SyncedProfileDto
+import com.example.data.sync.SyncedWatchlistDto
+import com.example.data.network.M3uParser
+import com.example.data.network.MediaGroupingUtils
+import com.example.data.network.OpenDemoCatalog
+import com.example.data.network.XtreamClient
+import com.example.data.translation.LocalMetadataTranslator
+import com.example.data.translation.MetadataTranslationRepository
+import com.example.model.AppLanguage
+import com.example.model.AuthMethod
+import com.example.model.EpisodeItem
+import com.example.model.MediaItem
+import com.example.model.MediaType
+import com.example.model.PersonCredits
+import com.example.model.PicturePreset
+import com.example.model.ServerVersion
+import com.example.notifications.PlexoNotificationHelper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
+
+class PlexoRepository(private val context: Context) {
+    private val db = PlexoDatabase.getInstance(context)
+    private val dao = db.plexoDao()
+    val prefs = PreferencesManager(context)
+    val xtreamClient = XtreamClient()
+    val downloadManager = OfflineDownloadManager(context, dao)
+    val translator: MetadataTranslationRepository = LocalMetadataTranslator()
+    val notificationHelper = PlexoNotificationHelper(context)
+
+    fun observeServers(): Flow<List<ServerConnectionEntity>> = dao.observeServers()
+
+    fun observeProfiles(serverId: Long): Flow<List<UserProfileEntity>> = dao.observeProfiles(serverId)
+
+    fun observeCatalog(serverId: Long): Flow<List<MediaItem>> =
+        dao.observeMediaForServer(serverId).map { list -> list.map { it.toDomain() } }
+
+    fun observeEpisodes(serverId: Long, seriesId: String): Flow<List<EpisodeItem>> =
+        dao.observeEpisodesForSeries(serverId, seriesId).map { list -> list.map { it.toDomain() } }
+
+    fun observeFavoriteIds(profileId: Long): Flow<Set<String>> =
+        dao.observeFavoriteIds(profileId).map { it.toSet() }
+
+    fun observeWatchlists(profileId: Long): Flow<List<WatchlistEntity>> = dao.observeWatchlists(profileId)
+
+    fun observeWatchlistItems(profileId: Long): Flow<List<WatchlistItemEntity>> =
+        dao.observeWatchlistItemsForProfile(profileId)
+
+    fun observeWatchHistory(profileId: Long): Flow<List<WatchHistoryEntity>> =
+        dao.observeWatchHistory(profileId)
+
+    fun observeDownloads(profileId: Long): Flow<List<OfflineDownloadEntity>> =
+        dao.observeDownloads(profileId)
+
+    fun observeNotifications(serverId: Long): Flow<List<ReleaseNotificationEntity>> =
+        dao.observeNotifications(serverId)
+
+    fun observeCategoryConfigs(profileId: Long): Flow<List<ProfileCategoryConfigEntity>> =
+        dao.observeCategoryConfigs(profileId)
+
+    suspend fun saveCategoryConfigs(
+        profileId: Long,
+        mediaType: MediaType,
+        orderedCategories: List<Pair<String, Boolean>>,
+    ) {
+        val entities = orderedCategories.mapIndexed { index, (categoryName, isHidden) ->
+            ProfileCategoryConfigEntity(
+                profileId = profileId,
+                mediaType = mediaType.name,
+                categoryName = categoryName,
+                sortOrder = index,
+                isHidden = isHidden,
+            )
+        }
+        dao.clearCategoryConfigs(profileId, mediaType.name)
+        if (entities.isNotEmpty()) {
+            dao.upsertCategoryConfigs(entities)
+        }
+    }
+
+    suspend fun resetCategoryConfigs(profileId: Long, mediaType: MediaType) {
+        dao.clearCategoryConfigs(profileId, mediaType.name)
+    }
+
+    suspend fun buildPairingBundle(serverId: Long): PlexoPairingBundle? = withContext(Dispatchers.IO) {
+        val server = dao.getServerById(serverId) ?: return@withContext null
+        val profiles = dao.getProfilesOnce(serverId)
+        val syncedProfiles = profiles.map { p ->
+            val favs = dao.getFavoriteIdsOnce(p.id)
+            val watchlists = dao.getWatchlistsOnce(p.id).map { wl ->
+                SyncedWatchlistDto(
+                    name = wl.name,
+                    mediaKeys = dao.getWatchlistMediaIdsOnce(wl.id),
+                )
+            }
+            val catConfigs = dao.getCategoryConfigsOnce(p.id).map { cfg ->
+                SyncedCategoryConfigDto(
+                    mediaType = cfg.mediaType,
+                    categoryName = cfg.categoryName,
+                    sortOrder = cfg.sortOrder,
+                    isHidden = cfg.isHidden,
+                )
+            }
+            SyncedProfileDto(
+                name = p.name,
+                emoji = p.avatarEmoji,
+                colorHex = p.avatarColorHex,
+                isKidsMode = p.isKidsMode,
+                defaultQuality = p.defaultQuality,
+                defaultSubtitleLang = p.defaultSubtitleLang,
+                defaultAudioLang = p.defaultAudioLang,
+                picturePreset = p.picturePreset,
+                defaultPlaybackSpeed = p.defaultPlaybackSpeed,
+                favoriteMediaIds = favs,
+                watchlists = watchlists,
+                categoryConfigs = catConfigs,
+            )
+        }
+        val code = ((100_000..999_999).random()).toString()
+        PlexoPairingBundle(
+            pairingCode = code,
+            authMethod = server.authMethod,
+            serverName = server.name,
+            serverToken = QrSyncManager.encodeServerToken(server.serverUrl),
+            username = server.username,
+            password = server.password,
+            activationCode = server.activationCode,
+            m3uUrl = server.m3uUrl,
+            isDemo = server.isDemo,
+            profiles = syncedProfiles,
+        )
+    }
+
+    suspend fun importPairingBundle(bundle: PlexoPairingBundle, isArabic: Boolean): Result<Long> =
+        withContext(Dispatchers.IO) {
+            try {
+                val decodedServerUrl = QrSyncManager.decodeServerToken(bundle.serverToken)
+                val entity = ServerConnectionEntity(
+                    name = bundle.serverName.ifBlank { "Plexo Linked" },
+                    authMethod = bundle.authMethod,
+                    serverUrl = decodedServerUrl,
+                    username = bundle.username,
+                    password = bundle.password,
+                    activationCode = bundle.activationCode,
+                    m3uUrl = bundle.m3uUrl,
+                    isDemo = bundle.isDemo,
+                    lastSyncedAt = System.currentTimeMillis(),
+                )
+                val serverId = dao.insertServer(entity)
+
+                // Sync catalog from server or showcase
+                val syncResult = syncServerCatalog(serverId, entity, null, isArabic)
+                if (syncResult.isFailure) {
+                    dao.deleteServer(serverId)
+                    return@withContext Result.failure(syncResult.exceptionOrNull()!!)
+                }
+
+                // Import user profiles, favorites, watchlists, and category configs
+                var firstProfileId: Long? = null
+                bundle.profiles.forEach { sp ->
+                    val pid = dao.insertProfile(
+                        UserProfileEntity(
+                            serverId = serverId,
+                            name = sp.name,
+                            avatarColorHex = sp.colorHex,
+                            avatarEmoji = sp.emoji,
+                            isKidsMode = sp.isKidsMode,
+                            defaultQuality = sp.defaultQuality,
+                            defaultSubtitleLang = sp.defaultSubtitleLang,
+                            defaultAudioLang = sp.defaultAudioLang,
+                            picturePreset = sp.picturePreset,
+                            defaultPlaybackSpeed = sp.defaultPlaybackSpeed,
+                        )
+                    )
+                    if (firstProfileId == null) firstProfileId = pid
+
+                    sp.favoriteMediaIds.forEach { mediaId ->
+                        dao.insertFavorite(FavoriteEntity(pid, mediaId))
+                    }
+                    sp.watchlists.forEach { wl ->
+                        val wid = dao.insertWatchlist(WatchlistEntity(profileId = pid, name = wl.name))
+                        wl.mediaKeys.forEach { mId ->
+                            dao.insertWatchlistItem(WatchlistItemEntity(wid, mId))
+                        }
+                    }
+                    val cfgs = sp.categoryConfigs.map { cfg ->
+                        ProfileCategoryConfigEntity(
+                            profileId = pid,
+                            mediaType = cfg.mediaType,
+                            categoryName = cfg.categoryName,
+                            sortOrder = cfg.sortOrder,
+                            isHidden = cfg.isHidden,
+                        )
+                    }
+                    if (cfgs.isNotEmpty()) {
+                        dao.upsertCategoryConfigs(cfgs)
+                    }
+                }
+
+                if (firstProfileId == null) {
+                    ensureDefaultProfiles(serverId, bundle.username, isArabic)
+                    firstProfileId = dao.getProfilesOnce(serverId).firstOrNull()?.id
+                }
+
+                prefs.setActiveServer(serverId)
+                firstProfileId?.let { prefs.setActiveProfile(it) }
+                Result.success(serverId)
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+
+    suspend fun connectWithCredentials(
+        method: AuthMethod,
+        serverName: String,
+        serverUrl: String,
+        username: String,
+        password: String,
+        activationCode: String,
+        m3uUrl: String,
+        localM3uUri: Uri?,
+        isArabic: Boolean,
+    ): Result<Long> = withContext(Dispatchers.IO) {
+        try {
+            val isDemo = (method == AuthMethod.ACTIVATION_CODE_12 &&
+                activationCode.filter { it.isDigit() } == OpenDemoCatalog.DEMO_ACTIVATION_CODE)
+
+            if (method == AuthMethod.USERNAME_PASSWORD && (username.isBlank() || password.isBlank())) {
+                return@withContext Result.failure(
+                    IllegalArgumentException(
+                        if (isArabic) "يرجى إدخال اسم المستخدم وكلمة المرور"
+                        else "Please enter your username and password"
+                    )
+                )
+            }
+
+            if (method == AuthMethod.ACTIVATION_CODE_12) {
+                val digits = activationCode.filter { it.isDigit() }
+                if (digits.length != 12) {
+                    return@withContext Result.failure(
+                        IllegalArgumentException(
+                            if (isArabic) "يجب أن يتكون الكود من 12 رقماً بالضبط"
+                            else "Activation code must be exactly 12 digits"
+                        )
+                    )
+                }
+                if (!isDemo && serverUrl.isBlank()) {
+                    return@withContext Result.failure(
+                        IllegalArgumentException(
+                            if (isArabic) "للكود التجريبي أدخل 123456789012، أو أضف رابط السيرفر المربوط بالكود في إعدادات السيرفر."
+                            else "Use demo code 123456789012 or enter your bound server URL in Server Setup."
+                        )
+                    )
+                }
+            }
+
+            val resolvedHiddenUrl = if (method == AuthMethod.USERNAME_PASSWORD) {
+                xtreamClient.resolveHiddenServerUrl(username, password, isArabic).getOrElse { err ->
+                    return@withContext Result.failure(err)
+                }
+            } else {
+                serverUrl.trim()
+            }
+
+            val resolvedName = serverName.trim().ifBlank {
+                when (method) {
+                    AuthMethod.ACTIVATION_CODE_12 -> "Plexo Code #${activationCode.takeLast(4)}"
+                    AuthMethod.M3U_PLAYLIST -> "M3U Playlist"
+                    AuthMethod.USERNAME_PASSWORD -> {
+                        val cleanUser = username.trim()
+                        if (isArabic) "حساب $cleanUser" else "Account ($cleanUser)"
+                    }
+                    AuthMethod.XTREAM_SERVER -> resolvedHiddenUrl.removePrefix("http://").removePrefix("https://").substringBefore("/")
+                }
+            }
+
+            val entity = ServerConnectionEntity(
+                name = if (isDemo) "Plexo Open Showcase" else resolvedName,
+                authMethod = method.name,
+                serverUrl = resolvedHiddenUrl,
+                username = username.trim(),
+                password = password.trim(),
+                activationCode = activationCode.filter { it.isDigit() },
+                m3uUrl = m3uUrl.trim(),
+                isDemo = isDemo,
+                lastSyncedAt = System.currentTimeMillis(),
+            )
+
+            val serverId = dao.insertServer(entity)
+            ensureDefaultProfiles(serverId, username, isArabic)
+
+            val syncResult = syncServerCatalog(serverId, entity, localM3uUri, isArabic)
+            if (syncResult.isFailure) {
+                dao.deleteServer(serverId)
+                return@withContext Result.failure(syncResult.exceptionOrNull()!!)
+            }
+
+            prefs.setActiveServer(serverId)
+            val profiles = dao.getProfilesOnce(serverId)
+            if (profiles.isNotEmpty()) {
+                prefs.setActiveProfile(profiles.first().id)
+            }
+            Result.success(serverId)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun connectOpenDemo(isArabic: Boolean): Result<Long> {
+        return connectWithCredentials(
+            method = AuthMethod.ACTIVATION_CODE_12,
+            serverName = "Plexo Open Cinema",
+            serverUrl = "",
+            username = "Member",
+            password = "",
+            activationCode = OpenDemoCatalog.DEMO_ACTIVATION_CODE,
+            m3uUrl = "",
+            localM3uUri = null,
+            isArabic = isArabic,
+        )
+    }
+
+    suspend fun activateSavedServer(serverId: Long) {
+        prefs.setActiveServer(serverId)
+        val profiles = dao.getProfilesOnce(serverId)
+        if (profiles.isNotEmpty()) {
+            prefs.setActiveProfile(profiles.first().id)
+        }
+    }
+
+    suspend fun syncServerCatalog(
+        serverId: Long,
+        server: ServerConnectionEntity,
+        localM3uUri: Uri? = null,
+        isArabic: Boolean = true,
+    ): Result<Int> = withContext(Dispatchers.IO) {
+        try {
+            if (server.isDemo) {
+                val items = OpenDemoCatalog.buildMediaItems(serverId)
+                val eps = OpenDemoCatalog.buildEpisodes(serverId)
+                dao.clearEpisodesForServer(serverId)
+                dao.replaceServerMedia(serverId, items)
+                dao.insertEpisodes(eps)
+                dao.insertNotifications(
+                    listOf(
+                        ReleaseNotificationEntity(
+                            serverId = serverId,
+                            title = if (isArabic) "حلقة جديدة متوفرة الآن" else "New Episode Available",
+                            body = if (isArabic) "تمت إضافة الموسم الثاني من عالم الكون المفتوح بدقة 4K" else "Cosmos Chronicles Season 2 added in 4K UHD",
+                            mediaId = "demo_series_cosmos_$serverId",
+                        ),
+                        ReleaseNotificationEntity(
+                            serverId = serverId,
+                            title = if (isArabic) "نسخة 4K متعددة اللغات" else "New 4K Multi-Audio Release",
+                            body = if (isArabic) "فيلم X-Men متاح الآن بثلاث نسخ مختلفة الجودات" else "X-Men: Days of Future Past now available in 3 server qualities",
+                            mediaId = "demo_xmen_4k_$serverId",
+                        ),
+                    )
+                )
+                return@withContext Result.success(items.size)
+            }
+
+            val method = AuthMethod.entries.firstOrNull { it.name == server.authMethod } ?: AuthMethod.XTREAM_SERVER
+            if (method == AuthMethod.M3U_PLAYLIST) {
+                val rawText = if (localM3uUri != null) {
+                    context.contentResolver.openInputStream(localM3uUri)?.bufferedReader()?.use { it.readText() }
+                        ?: throw IllegalStateException("Cannot read selected M3U file")
+                } else {
+                    if (server.m3uUrl.isBlank()) throw IllegalArgumentException("M3U URL is required")
+                    xtreamClient.fetchM3uText(server.m3uUrl).getOrThrow()
+                }
+                val parsed = M3uParser.parse(rawText, serverId)
+                if (parsed.isEmpty()) throw IllegalStateException("No streams found in M3U playlist")
+                dao.replaceServerMedia(serverId, parsed)
+                return@withContext Result.success(parsed.size)
+            }
+
+            if (method == AuthMethod.USERNAME_PASSWORD) {
+                if (server.username.isBlank() || server.password.isBlank()) {
+                    throw IllegalArgumentException(
+                        if (isArabic) "يرجى إدخال اسم المستخدم وكلمة المرور"
+                        else "Username and password are required"
+                    )
+                }
+                var activeUrl = server.serverUrl.trim()
+                if (activeUrl.isBlank()) {
+                    activeUrl = xtreamClient.resolveHiddenServerUrl(server.username, server.password, isArabic).getOrThrow()
+                    dao.insertServer(server.copy(serverUrl = activeUrl, lastSyncedAt = System.currentTimeMillis()))
+                }
+                var catalogResult = xtreamClient.fetchXtreamCatalog(
+                    serverId = serverId,
+                    rawServerUrl = activeUrl,
+                    username = server.username,
+                    password = server.password,
+                )
+                if (catalogResult.isFailure) {
+                    val reResolved = xtreamClient.resolveHiddenServerUrl(server.username, server.password, isArabic)
+                    if (reResolved.isSuccess) {
+                        val updatedUrl = reResolved.getOrThrow()
+                        dao.insertServer(server.copy(serverUrl = updatedUrl, lastSyncedAt = System.currentTimeMillis()))
+                        catalogResult = xtreamClient.fetchXtreamCatalog(
+                            serverId = serverId,
+                            rawServerUrl = updatedUrl,
+                            username = server.username,
+                            password = server.password,
+                        )
+                    }
+                }
+                val catalog = catalogResult.getOrElse {
+                    throw IllegalStateException(
+                        if (isArabic) "تعذر مزامنة المكتبة. تحقق من بيانات الحساب أو الاتصال."
+                        else "Unable to sync catalog. Please verify your credentials or connection."
+                    )
+                }
+                dao.replaceServerMedia(serverId, catalog.mediaItems)
+                return@withContext Result.success(catalog.mediaItems.size)
+            }
+
+            if (server.serverUrl.isBlank() || server.username.isBlank() || server.password.isBlank()) {
+                throw IllegalArgumentException(
+                    if (isArabic) "يرجى إدخال رابط السيرفر واسم المستخدم وكلمة المرور"
+                    else "Server URL, username, and password are required"
+                )
+            }
+
+            val catalog = xtreamClient.fetchXtreamCatalog(
+                serverId = serverId,
+                rawServerUrl = server.serverUrl,
+                username = server.username,
+                password = server.password,
+            ).getOrThrow()
+
+            dao.replaceServerMedia(serverId, catalog.mediaItems)
+            Result.success(catalog.mediaItems.size)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun refreshActiveServer(serverId: Long, isArabic: Boolean): Result<Int> {
+        val server = dao.getServerById(serverId)
+            ?: return Result.failure(IllegalStateException("No active server"))
+        return syncServerCatalog(serverId, server, null, isArabic)
+    }
+
+    private suspend fun ensureDefaultProfiles(serverId: Long, username: String, isArabic: Boolean) {
+        val existing = dao.getProfilesOnce(serverId)
+        if (existing.isEmpty()) {
+            val mainName = username.takeIf { it.isNotBlank() }
+                ?: if (isArabic) "المستخدم الرئيسي" else "Main Viewer"
+            dao.insertProfile(
+                UserProfileEntity(
+                    serverId = serverId,
+                    name = mainName,
+                    avatarColorHex = 0xFFE50914,
+                    avatarEmoji = "🎬",
+                    isKidsMode = false,
+                )
+            )
+            dao.insertProfile(
+                UserProfileEntity(
+                    serverId = serverId,
+                    name = if (isArabic) "العائلة والأطفال" else "Family & Kids",
+                    avatarColorHex = 0xFFF5B841,
+                    avatarEmoji = "🍿",
+                    isKidsMode = true,
+                )
+            )
+        }
+    }
+
+    suspend fun createProfile(
+        serverId: Long,
+        name: String,
+        emoji: String,
+        colorHex: Long,
+        isKids: Boolean,
+    ): Long {
+        val id = dao.insertProfile(
+            UserProfileEntity(
+                serverId = serverId,
+                name = name.trim(),
+                avatarColorHex = colorHex,
+                avatarEmoji = emoji,
+                isKidsMode = isKids,
+            )
+        )
+        prefs.setActiveProfile(id)
+        return id
+    }
+
+    suspend fun updateProfilePreferences(
+        profileId: Long,
+        defaultQuality: String? = null,
+        defaultSubtitleLang: String? = null,
+        defaultAudioLang: String? = null,
+        picturePreset: PicturePreset? = null,
+        playbackSpeed: Float? = null,
+    ) {
+        val current = dao.getProfileById(profileId) ?: return
+        dao.updateProfile(
+            current.copy(
+                defaultQuality = defaultQuality ?: current.defaultQuality,
+                defaultSubtitleLang = defaultSubtitleLang ?: current.defaultSubtitleLang,
+                defaultAudioLang = defaultAudioLang ?: current.defaultAudioLang,
+                picturePreset = picturePreset?.name ?: current.picturePreset,
+                defaultPlaybackSpeed = playbackSpeed ?: current.defaultPlaybackSpeed,
+            )
+        )
+    }
+
+    suspend fun deleteProfile(profileId: Long) = dao.deleteProfile(profileId)
+
+    suspend fun selectProfile(profileId: Long) = prefs.setActiveProfile(profileId)
+
+    suspend fun enrichMediaDetailsIfNeeded(item: MediaItem): MediaItem = withContext(Dispatchers.IO) {
+        val server = dao.getServerById(item.serverId) ?: return@withContext item
+        if (server.isDemo) return@withContext item
+
+        if (item.type == MediaType.MOVIE && item.id.startsWith("xtream_vod_")) {
+            val vodId = item.id.substringAfterLast('_')
+            val rich = xtreamClient.fetchVodDetails(server.serverUrl, server.username, server.password, vodId)
+            if (rich != null) {
+                val updated = item.copy(
+                    overview = rich.overview.ifBlank { item.overview },
+                    cast = rich.cast.ifEmpty { item.cast },
+                    director = rich.director.ifBlank { item.director },
+                    genres = rich.genres.ifEmpty { item.genres },
+                    year = if (rich.year > 1900) rich.year else item.year,
+                    rating = if (rich.rating > 0) rich.rating else item.rating,
+                    durationMinutes = rich.durationMinutes,
+                    backdropUrl = rich.backdropUrl.ifBlank { item.backdropUrl },
+                )
+                dao.insertMediaItems(listOf(updated.toEntity()))
+                return@withContext updated
+            }
+        } else if (item.type == MediaType.SERIES && item.seriesId.isNotBlank()) {
+            val eps = xtreamClient.fetchSeriesEpisodes(
+                serverId = item.serverId,
+                rawServerUrl = server.serverUrl,
+                username = server.username,
+                password = server.password,
+                seriesId = item.seriesId,
+            )
+            if (eps.isNotEmpty()) {
+                dao.insertEpisodes(eps)
+            }
+        }
+        item
+    }
+
+    suspend fun getServerVersionsFor(item: MediaItem, isArabic: Boolean): List<ServerVersion> {
+        val entities = dao.getVersionsByGroupKey(item.serverId, item.groupKey)
+        return entities
+            .map { e ->
+                ServerVersion(
+                    mediaId = e.id,
+                    title = e.title,
+                    categoryName = e.categoryName,
+                    qualityBadge = e.qualityLabel,
+                    audioLabel = MediaGroupingUtils.extractAudioLabel(e.title, e.categoryName, isArabic),
+                    containerFormat = e.containerExtension.uppercase(),
+                    streamUrl = e.streamUrl,
+                    resolutionRank = MediaGroupingUtils.qualityRank(e.qualityLabel),
+                )
+            }
+            .sortedByDescending { it.resolutionRank }
+    }
+
+    fun findSimilarItems(target: MediaItem, allItems: List<MediaItem>): List<MediaItem> {
+        val targetGenres = target.genres.map { it.lowercase() }.toSet()
+        return allItems
+            .filter { it.id != target.id && it.groupKey != target.groupKey && it.type != MediaType.LIVE }
+            .map { candidate ->
+                val genreOverlap = candidate.genres.count { it.lowercase() in targetGenres }
+                val directorMatch = if (target.director.isNotBlank() && candidate.director.equals(target.director, true)) 2 else 0
+                val typeBonus = if (candidate.type == target.type) 1 else 0
+                candidate to (genreOverlap * 3 + directorMatch + typeBonus)
+            }
+            .filter { it.second > 0 }
+            .sortedByDescending { it.second }
+            .map { it.first }
+            .take(12)
+    }
+
+    fun getPersonCredits(personName: String, isDirector: Boolean, allItems: List<MediaItem>): PersonCredits {
+        val normalized = personName.trim()
+        val works = allItems.filter { item ->
+            item.director.equals(normalized, ignoreCase = true) ||
+                item.cast.any { it.equals(normalized, ignoreCase = true) }
+        }.distinctBy { it.groupKey }
+        return PersonCredits(personName = normalized, isDirector = isDirector, works = works)
+    }
+
+    suspend fun toggleFavorite(profileId: Long, mediaId: String, currentlyFavorite: Boolean) {
+        if (currentlyFavorite) dao.removeFavorite(profileId, mediaId)
+        else dao.insertFavorite(FavoriteEntity(profileId, mediaId))
+    }
+
+    suspend fun createWatchlist(profileId: Long, name: String): Long =
+        dao.insertWatchlist(WatchlistEntity(profileId = profileId, name = name.trim()))
+
+    suspend fun addToWatchlist(watchlistId: Long, mediaId: String) =
+        dao.insertWatchlistItem(WatchlistItemEntity(watchlistId, mediaId))
+
+    suspend fun removeFromWatchlist(watchlistId: Long, mediaId: String) =
+        dao.removeWatchlistItem(watchlistId, mediaId)
+
+    suspend fun saveWatchProgress(
+        profileId: Long,
+        mediaId: String,
+        title: String,
+        posterUrl: String,
+        streamUrl: String,
+        mediaType: MediaType,
+        positionMs: Long,
+        durationMs: Long,
+        subtitle: String = "",
+    ) {
+        dao.upsertWatchHistory(
+            WatchHistoryEntity(
+                profileId = profileId,
+                mediaId = mediaId,
+                title = title,
+                posterUrl = posterUrl,
+                streamUrl = streamUrl,
+                mediaType = mediaType.name,
+                positionMs = positionMs,
+                durationMs = durationMs,
+                lastWatchedAt = System.currentTimeMillis(),
+                subtitle = subtitle,
+            )
+        )
+    }
+
+    suspend fun clearWatchHistory(profileId: Long) = dao.clearHistory(profileId)
+
+    suspend fun deleteHistoryItem(profileId: Long, mediaId: String) =
+        dao.deleteHistoryItem(profileId, mediaId)
+
+    suspend fun checkAndNotifyNewReleases(serverId: Long, isArabic: Boolean) {
+        val notifTitle = if (isArabic) "تحديث مكتبة Plexo" else "Plexo Library Update"
+        val notifBody = if (isArabic) {
+            "تتوفر أفلام وحلقات جديدة بدقة 4K الآن على السيرفر."
+        } else {
+            "New 4K movies and episodes are ready on your server."
+        }
+        dao.insertNotifications(
+            listOf(
+                ReleaseNotificationEntity(
+                    serverId = serverId,
+                    title = notifTitle,
+                    body = notifBody,
+                    mediaId = "",
+                )
+            )
+        )
+        notificationHelper.postNewReleaseNotification(notifTitle, notifBody, (System.currentTimeMillis() % 10000).toInt())
+    }
+
+    suspend fun markNotificationsRead(serverId: Long) = dao.markAllNotificationsRead(serverId)
+
+    suspend fun setAppLanguage(language: AppLanguage) = prefs.setAppLanguage(language)
+
+    suspend fun setNotificationsEnabled(enabled: Boolean) = prefs.setNotificationsEnabled(enabled)
+
+    suspend fun getEpisodesOnce(serverId: Long, seriesId: String): List<EpisodeItem> =
+        dao.getEpisodesOnce(serverId, seriesId).map { it.toDomain() }
+
+    suspend fun fetchChannelEpg(channel: MediaItem): List<com.example.model.EpgProgram> =
+        withContext(Dispatchers.IO) {
+            val server = dao.getServerById(channel.serverId) ?: return@withContext emptyList()
+            if (server.isDemo) {
+                return@withContext OpenDemoCatalog.buildDemoEpgForChannel(channel.id, channel.title)
+            }
+            if (!channel.id.startsWith("xtream_live_")) return@withContext emptyList()
+            val streamId = channel.id.substringAfterLast('_')
+            if (streamId.isBlank()) return@withContext emptyList()
+            xtreamClient.fetchShortEpg(
+                rawServerUrl = server.serverUrl,
+                username = server.username,
+                password = server.password,
+                channelId = channel.id,
+                streamId = streamId,
+                limit = 4,
+            )
+        }
+
+    suspend fun measureActiveServerLatency(serverId: Long, isArabic: Boolean): Long? =
+        withContext(Dispatchers.IO) {
+            val server = dao.getServerById(serverId) ?: return@withContext null
+            if (server.isDemo) return@withContext 18L
+            val ping = xtreamClient.measureServerPingMs(server.serverUrl, server.username, server.password)
+            if (ping != null && ping <= 1500L) return@withContext ping
+
+            val method = AuthMethod.entries.firstOrNull { it.name == server.authMethod }
+            if (method == AuthMethod.USERNAME_PASSWORD && server.username.isNotBlank()) {
+                val fasterUrl = xtreamClient.resolveHiddenServerUrl(server.username, server.password, isArabic).getOrNull()
+                if (!fasterUrl.isNullOrBlank() && fasterUrl != server.serverUrl) {
+                    val fasterPing = xtreamClient.measureServerPingMs(fasterUrl, server.username, server.password)
+                    if (fasterPing != null && (ping == null || fasterPing < ping)) {
+                        dao.insertServer(server.copy(serverUrl = fasterUrl, lastSyncedAt = System.currentTimeMillis()))
+                        return@withContext fasterPing
+                    }
+                }
+            }
+            ping
+        }
+
+    suspend fun logoutServer() {
+        prefs.setActiveServer(null)
+        prefs.setActiveProfile(null)
+    }
+}
+
+private fun MediaItemEntity.toDomain(): MediaItem = MediaItem(
+    id = id,
+    serverId = serverId,
+    title = title,
+    originalTitle = originalTitle,
+    groupKey = groupKey,
+    categoryName = categoryName,
+    type = MediaType.entries.firstOrNull { it.name == type } ?: MediaType.MOVIE,
+    streamUrl = streamUrl,
+    posterUrl = posterUrl,
+    backdropUrl = backdropUrl,
+    overview = overview,
+    overviewAr = overviewAr,
+    genres = genresCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() },
+    year = year,
+    rating = rating,
+    durationMinutes = durationMinutes,
+    qualityLabel = qualityLabel,
+    audioLanguages = audioLanguagesCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() },
+    subtitleLanguages = subtitleLanguagesCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() },
+    cast = castCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() },
+    director = director,
+    addedTimestamp = addedTimestamp,
+    seriesId = seriesId,
+    containerExtension = containerExtension,
+    serverOrder = serverOrder,
+)
+
+private fun MediaItem.toEntity(): MediaItemEntity = MediaItemEntity(
+    id = id,
+    serverId = serverId,
+    title = title,
+    originalTitle = originalTitle,
+    groupKey = groupKey,
+    categoryName = categoryName,
+    type = type.name,
+    streamUrl = streamUrl,
+    posterUrl = posterUrl,
+    backdropUrl = backdropUrl,
+    overview = overview,
+    overviewAr = overviewAr,
+    genresCsv = genres.joinToString(","),
+    year = year,
+    rating = rating,
+    durationMinutes = durationMinutes,
+    qualityLabel = qualityLabel,
+    audioLanguagesCsv = audioLanguages.joinToString(","),
+    subtitleLanguagesCsv = subtitleLanguages.joinToString(","),
+    castCsv = cast.joinToString(","),
+    director = director,
+    addedTimestamp = addedTimestamp,
+    seriesId = seriesId,
+    containerExtension = containerExtension,
+    serverOrder = serverOrder,
+)
+
+private fun EpisodeEntity.toDomain(): EpisodeItem = EpisodeItem(
+    id = id,
+    seriesId = seriesId,
+    seasonNumber = seasonNumber,
+    episodeNumber = episodeNumber,
+    title = title,
+    overview = overview,
+    durationMinutes = durationMinutes,
+    streamUrl = streamUrl,
+    stillUrl = stillUrl,
+    qualityLabel = qualityLabel,
+)
