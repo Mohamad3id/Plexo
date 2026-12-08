@@ -14,6 +14,7 @@ import com.example.data.local.UserProfileEntity
 import com.example.data.local.WatchHistoryEntity
 import com.example.data.local.WatchlistEntity
 import com.example.data.local.WatchlistItemEntity
+import com.example.data.network.WeatherLocationService
 import com.example.data.sync.QrMatrixData
 import com.example.data.sync.QrSyncManager
 import com.example.data.translation.LocalizedMediaMetadata
@@ -30,10 +31,12 @@ import com.example.model.MediaType
 import com.example.model.PersonCredits
 import com.example.model.PicturePreset
 import com.example.model.PlaybackConfig
+import com.example.model.PlayerEngineMode
 import com.example.model.ServerSpeedReport
 import com.example.model.ServerVersion
 import com.example.model.SubtitleColorOption
 import com.example.model.SubtitleStyleConfig
+import com.example.model.WeatherInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -94,6 +97,13 @@ class PlexoViewModel @JvmOverloads constructor(
 
     val savedServers: StateFlow<List<ServerConnectionEntity>> = repository.observeServers()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val activeServer: StateFlow<ServerConnectionEntity?> = combine(savedServers, activeServerId) { servers, sid ->
+        sid?.let { id -> servers.firstOrNull { it.id == id } }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val playerEngine: StateFlow<PlayerEngineMode> = repository.prefs.playerEngine
+        .stateIn(viewModelScope, SharingStarted.Eagerly, PlayerEngineMode.EXOPLAYER)
 
     val profiles: StateFlow<List<UserProfileEntity>> = activeServerId
         .flatMapLatest { sid -> if (sid == null) flowOf(emptyList()) else repository.observeProfiles(sid) }
@@ -226,7 +236,11 @@ class PlexoViewModel @JvmOverloads constructor(
     private val _serverSpeedReport = MutableStateFlow(ServerSpeedReport())
     val serverSpeedReport: StateFlow<ServerSpeedReport> = _serverSpeedReport.asStateFlow()
 
+    private val _weatherInfo = MutableStateFlow<WeatherInfo?>(null)
+    val weatherInfo: StateFlow<WeatherInfo?> = _weatherInfo.asStateFlow()
+
     init {
+        refreshWeatherInfo()
         viewModelScope.launch {
             activeServerId.collectLatest { sid ->
                 if (sid != null) {
@@ -234,6 +248,21 @@ class PlexoViewModel @JvmOverloads constructor(
                 } else {
                     _serverSpeedReport.value = ServerSpeedReport()
                 }
+            }
+        }
+    }
+
+    fun setPlayerEngine(engine: PlayerEngineMode) {
+        viewModelScope.launch {
+            repository.prefs.setPlayerEngine(engine)
+        }
+    }
+
+    fun refreshWeatherInfo() {
+        viewModelScope.launch {
+            val latest = WeatherLocationService.fetchLiveWeatherAndLocation(getApplication())
+            if (latest != null) {
+                _weatherInfo.value = latest
             }
         }
     }
@@ -810,7 +839,8 @@ class PlexoViewModel @JvmOverloads constructor(
         if (!current.isLive) return
         val locked = lockedCategories.value
         val unlocked = _unlockedCategoriesSession.value
-        val liveChannels = visibleCatalog.value.filter { ch ->
+        val baseCatalog = visibleCatalog.value.ifEmpty { catalog.value }
+        val liveChannels = baseCatalog.filter { ch ->
             ch.type == MediaType.LIVE && (ch.categoryName.trim() !in locked || ch.categoryName.trim() in unlocked)
         }
         if (liveChannels.isEmpty()) return

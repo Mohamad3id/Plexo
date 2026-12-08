@@ -96,8 +96,9 @@ object PlexoPlayerFactory {
 
         val okHttpClient = OkHttpClient.Builder()
             .cookieJar(InMemoryCookieJar())
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
+            .connectTimeout(18, TimeUnit.SECONDS)
+            .readTimeout(45, TimeUnit.SECONDS)
+            .pingInterval(20, TimeUnit.SECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
             .retryOnConnectionFailure(true)
@@ -123,12 +124,14 @@ object PlexoPlayerFactory {
         val dataSourceFactory = DefaultDataSource.Factory(context, httpFactory)
 
         val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(15_000, 50_000, 1_500, 3_000)
+            .setBufferDurationsMs(15_000, 60_000, 1_200, 2_500)
             .build()
 
         val exoPlayer = ExoPlayer.Builder(context)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
             .setLoadControl(loadControl)
+            .setWakeMode(C.WAKE_MODE_NETWORK)
+            .setHandleAudioBecomingNoisy(true)
             .build()
 
         return PlexoPlayerController(exoPlayer, activeUserAgent)

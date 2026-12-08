@@ -4,6 +4,7 @@ import com.example.data.local.ServerConnectionEntity
 import com.example.data.local.ServerExpiryState
 import com.example.data.local.WatchHistoryEntity
 import com.example.data.network.OpenDemoCatalog
+import com.example.data.network.WeatherLocationService
 import com.example.data.network.XtreamClient
 import com.example.data.sync.PlexoPairingBundle
 import com.example.data.sync.QrSyncManager
@@ -15,8 +16,10 @@ import com.example.model.EpgProgram
 import com.example.model.MediaItem
 import com.example.model.MediaType
 import com.example.model.OriginRegion
+import com.example.model.PlayerEngineMode
 import com.example.model.SubtitleColorOption
 import com.example.model.SubtitleStyleConfig
+import com.example.model.WeatherCondition
 import com.example.player.PlexoPlayerFactory
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -294,5 +297,17 @@ class ExampleUnitTest {
         assertEquals(matrix!!.size * matrix.size, matrix.modules.size)
         assertTrue(matrix.modules.any { it })
         assertTrue(matrix.modules.any { !it })
+    }
+
+    @Test
+    fun weatherWmoMapping_andPlayerEngineDefaults_areAccurate() {
+        assertEquals(WeatherCondition.CLEAR, WeatherLocationService.mapWmoCode(0))
+        assertEquals(WeatherCondition.CLOUDY, WeatherLocationService.mapWmoCode(3))
+        assertEquals(WeatherCondition.FOG, WeatherLocationService.mapWmoCode(45))
+        assertEquals(WeatherCondition.RAIN, WeatherLocationService.mapWmoCode(61))
+        assertEquals(WeatherCondition.SNOW, WeatherLocationService.mapWmoCode(73))
+        assertEquals(WeatherCondition.STORM, WeatherLocationService.mapWmoCode(95))
+        assertEquals(PlayerEngineMode.EXOPLAYER, PlayerEngineMode.entries.first())
+        assertTrue(PlayerEngineMode.VLC in PlayerEngineMode.entries)
     }
 }

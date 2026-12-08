@@ -1,0 +1,118 @@
+package com.example.data.network
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.location.Geocoder
+import android.location.LocationManager
+import androidx.core.content.ContextCompat
+import com.example.model.WeatherCondition
+import com.example.model.WeatherInfo
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.util.Locale
+import java.util.concurrent.TimeUnit
+
+object WeatherLocationService {
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(6, TimeUnit.SECONDS)
+        .readTimeout(8, TimeUnit.SECONDS)
+        .build()
+
+    private val json = Json { ignoreUnknownKeys = true }
+
+    suspend fun fetchLiveWeatherAndLocation(context: Context): WeatherInfo? = withContext(Dispatchers.IO) {
+        var lat: Double? = null
+        var lon: Double? = null
+        var city = ""
+        var country = ""
+
+        // 1) Use coarse device location only if already granted (never blocks TVs without GPS)
+        val hasCoarse = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACCESS_COARSE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        if (hasCoarse) {
+            runCatching {
+                val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+                val providers = lm?.getProviders(true).orEmpty()
+                val bestLoc = providers.mapNotNull { p ->
+                    runCatching { lm?.getLastKnownLocation(p) }.getOrNull()
+                }.maxByOrNull { it.time }
+                if (bestLoc != null) {
+                    lat = bestLoc.latitude
+                    lon = bestLoc.longitude
+                    @Suppress("DEPRECATION")
+                    val addr = runCatching {
+                        Geocoder(context, Locale.getDefault()).getFromLocation(lat!!, lon!!, 1)?.firstOrNull()
+                    }.getOrNull()
+                    if (addr != null) {
+                        city = addr.locality ?: addr.subAdminArea ?: addr.adminArea ?: ""
+                        country = addr.countryName ?: ""
+                    }
+                }
+            }
+        }
+
+        // 2) IP geolocation lookup (reliable on Android TV, Fire TV, Ethernet & phones without GPS)
+        if (lat == null || lon == null || city.isBlank()) {
+            runCatching {
+                val req = Request.Builder().url("https://ipwho.is/").get().build()
+                client.newCall(req).execute().use { resp ->
+                    if (resp.isSuccessful) {
+                        val obj = json.parseToJsonElement(resp.body?.string().orEmpty()).jsonObject
+                        val ok = obj["success"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() ?: true
+                        if (ok) {
+                            if (lat == null) lat = obj["latitude"]?.jsonPrimitive?.doubleOrNull
+                            if (lon == null) lon = obj["longitude"]?.jsonPrimitive?.doubleOrNull
+                            if (city.isBlank()) city = obj["city"]?.jsonPrimitive?.content.orEmpty()
+                            if (country.isBlank()) country = obj["country"]?.jsonPrimitive?.content.orEmpty()
+                        }
+                    }
+                }
+            }
+        }
+
+        val finalLat = lat ?: return@withContext null
+        val finalLon = lon ?: return@withContext null
+
+        // 3) Live Open-Meteo weather query (zero API key required)
+        runCatching {
+            val url = "https://api.open-meteo.com/v1/forecast?latitude=$finalLat&longitude=$finalLon&current=temperature_2m,weather_code&timezone=auto"
+            val req = Request.Builder().url(url).get().build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@withContext null
+                val root = json.parseToJsonElement(resp.body?.string().orEmpty()).jsonObject
+                val current = root["current"]?.jsonObject ?: return@withContext null
+                val temp = current["temperature_2m"]?.jsonPrimitive?.doubleOrNull?.toInt() ?: return@withContext null
+                val code = current["weather_code"]?.jsonPrimitive?.intOrNull ?: 0
+                WeatherInfo(
+                    city = city.ifBlank { country }.ifBlank { "Local" },
+                    country = country,
+                    temperatureC = temp,
+                    condition = mapWmoCode(code),
+                    fetchedAtMs = System.currentTimeMillis(),
+                )
+            }
+        }.getOrNull()
+    }
+
+    fun mapWmoCode(code: Int): WeatherCondition {
+        return when (code) {
+            0, 1 -> WeatherCondition.CLEAR
+            2, 3 -> WeatherCondition.CLOUDY
+            45, 48 -> WeatherCondition.FOG
+            in 51..67, in 80..82 -> WeatherCondition.RAIN
+            in 71..77, 85, 86 -> WeatherCondition.SNOW
+            in 95..99 -> WeatherCondition.STORM
+            else -> WeatherCondition.CLOUDY
+        }
+    }
+}

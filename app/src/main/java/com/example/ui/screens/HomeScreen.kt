@@ -27,19 +27,26 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.AcUnit
 import androidx.compose.material.icons.filled.ChildCare
+import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Grain
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LiveTv
-import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.Thunderstorm
+import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -52,8 +59,12 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -66,17 +77,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.example.data.local.ServerConnectionEntity
 import com.example.data.local.WatchHistoryEntity
 import com.example.data.translation.LocalMetadataTranslator
 import com.example.localization.PlexoStrings
 import com.example.model.MediaItem
 import com.example.model.MediaType
+import com.example.model.WeatherCondition
+import com.example.model.WeatherInfo
 import com.example.ui.components.MediaPosterCard
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.tvFocusHighlight
 import com.example.ui.theme.BorderSubtle
 import com.example.ui.theme.ElectricSky
 import com.example.ui.theme.ElevatedSlate
+import com.example.ui.theme.ErrorRose
 import com.example.ui.theme.LiveEmerald
 import com.example.ui.theme.MidnightSurface
 import com.example.ui.theme.ObsidianBlack
@@ -85,7 +100,11 @@ import com.example.ui.theme.RoyalGold
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.VibrantViolet
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -96,6 +115,9 @@ fun HomeScreen(
     watchHistory: List<WatchHistoryEntity>,
     favoriteIds: Set<String>,
     isKidsMode: Boolean = false,
+    activeServer: ServerConnectionEntity? = null,
+    weatherInfo: WeatherInfo? = null,
+    onRefreshWeather: () -> Unit = {},
     onSelectMedia: (String) -> Unit,
     onPlayNow: (MediaItem) -> Unit,
     onResumeHistory: (WatchHistoryEntity) -> Unit,
@@ -107,6 +129,8 @@ fun HomeScreen(
     onOpenQrPairing: () -> Unit,
     onOpenShareAppQr: () -> Unit = {},
     onOpenSettings: () -> Unit,
+    onSwitchServer: () -> Unit = {},
+    onExitApp: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val serverVod = remember(catalog) {
@@ -174,50 +198,126 @@ fun HomeScreen(
             }
         }
 
-        // Direct Quick-Access Buttons (Mobile, Google TV, Android TV, Firestick friendly)
+        // Live Clock, Location, Weather & Subscription Days Remaining Strip
+        item(key = "home_status_bar") {
+            var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+            LaunchedEffect(Unit) {
+                while (true) {
+                    nowMs = System.currentTimeMillis()
+                    delay(15_000L)
+                }
+            }
+            val locale = remember(strings.isArabic) {
+                if (strings.isArabic) Locale("ar") else Locale.ENGLISH
+            }
+            val timeStr = remember(nowMs, locale) {
+                SimpleDateFormat("hh:mm a", locale).format(Date(nowMs))
+            }
+            val dateStr = remember(nowMs, locale) {
+                SimpleDateFormat("EEE, dd MMM", locale).format(Date(nowMs))
+            }
+
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                modifier = Modifier.testTag("home_status_bar"),
+            ) {
+                // Live Clock & Date
+                item(key = "status_clock") {
+                    HomeInfoChip(
+                        icon = Icons.Default.Schedule,
+                        title = timeStr,
+                        subtitle = dateStr,
+                        accent = RoyalGold,
+                        testTag = "home_clock_chip",
+                    )
+                }
+
+                // Location & Live Weather
+                item(key = "status_weather") {
+                    val weatherIcon = when (weatherInfo?.condition) {
+                        WeatherCondition.CLEAR -> Icons.Default.WbSunny
+                        WeatherCondition.CLOUDY -> Icons.Default.Cloud
+                        WeatherCondition.FOG -> Icons.Default.Cloud
+                        WeatherCondition.RAIN -> Icons.Default.Grain
+                        WeatherCondition.STORM -> Icons.Default.Thunderstorm
+                        WeatherCondition.SNOW -> Icons.Default.AcUnit
+                        null -> Icons.Default.LocationOn
+                    }
+                    val weatherLabel = when (weatherInfo?.condition) {
+                        WeatherCondition.CLEAR -> strings.weatherClearLabel
+                        WeatherCondition.CLOUDY -> strings.weatherCloudyLabel
+                        WeatherCondition.FOG -> strings.weatherFogLabel
+                        WeatherCondition.RAIN -> strings.weatherRainLabel
+                        WeatherCondition.STORM -> strings.weatherStormLabel
+                        WeatherCondition.SNOW -> strings.weatherSnowLabel
+                        null -> if (strings.isArabic) "تحديث الموقع والطقس" else "Tap to load weather"
+                    }
+                    val weatherTitle = if (weatherInfo != null) {
+                        "${weatherInfo.city} • ${weatherInfo.temperatureC}°C"
+                    } else {
+                        if (strings.isArabic) "الموقع والطقس" else "Location & Weather"
+                    }
+                    HomeInfoChip(
+                        icon = weatherIcon,
+                        title = weatherTitle,
+                        subtitle = weatherLabel,
+                        accent = ElectricSky,
+                        onClick = onRefreshWeather,
+                        testTag = "home_weather_chip",
+                    )
+                }
+
+                // Active Server Subscription Days Remaining
+                if (activeServer != null) {
+                    item(key = "status_subscription") {
+                        val expMs = activeServer.expDateMs
+                        val (subTitle, subColor) = if (expMs == null) {
+                            strings.unlimitedSubscriptionLabel to LiveEmerald
+                        } else {
+                            val diffDays = ((expMs - nowMs) / 86_400_000L).toInt()
+                            when {
+                                diffDays <= 0 -> strings.serverExpiredBadge to ErrorRose
+                                diffDays <= 7 -> "${strings.remainingDaysLabel}: $diffDays ${if (strings.isArabic) "يوم" else "days"}" to RoyalGold
+                                else -> "${strings.remainingDaysLabel}: $diffDays ${if (strings.isArabic) "يوم" else "days"}" to LiveEmerald
+                            }
+                        }
+                        HomeInfoChip(
+                            icon = Icons.Default.Verified,
+                            title = activeServer.name,
+                            subtitle = subTitle,
+                            accent = subColor,
+                            testTag = "home_subscription_chip",
+                        )
+                    }
+                }
+            }
+        }
+
+        // Single Action Strip (Switch Server, Exit, Share QR, QR Pairing, Settings — without duplicating Top/Bottom Tabs)
         item(key = "quick_access_bar") {
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
             ) {
-                item(key = "qa_live") {
+                item(key = "qa_switch_server") {
                     QuickCategoryButton(
-                        title = strings.navLive,
-                        countText = "${liveChannels.size}",
-                        icon = Icons.Default.LiveTv,
-                        accent = LiveEmerald,
-                        onClick = onSeeAllLive,
-                        testTag = "quick_live_button",
+                        title = strings.switchServerQuickLabel,
+                        countText = null,
+                        icon = Icons.Default.SwapHoriz,
+                        accent = RoyalGold,
+                        onClick = onSwitchServer,
+                        testTag = "quick_switch_server_button",
                     )
                 }
-                item(key = "qa_movies") {
+                item(key = "qa_exit_app") {
                     QuickCategoryButton(
-                        title = strings.navMovies,
-                        countText = "${movies.size}",
-                        icon = Icons.Default.Movie,
-                        accent = PlexoCrimson,
-                        onClick = onSeeAllMovies,
-                        testTag = "quick_movies_button",
-                    )
-                }
-                item(key = "qa_series") {
-                    QuickCategoryButton(
-                        title = strings.navSeries,
-                        countText = "${series.size}",
-                        icon = Icons.Default.Tv,
-                        accent = VibrantViolet,
-                        onClick = onSeeAllSeries,
-                        testTag = "quick_series_button",
-                    )
-                }
-                item(key = "qa_favorites") {
-                    QuickCategoryButton(
-                        title = strings.navFavorites,
-                        countText = "${favoriteItems.size}",
-                        icon = Icons.Default.Favorite,
-                        accent = PlexoCrimson,
-                        onClick = onOpenFavorites,
-                        testTag = "quick_favorites_button",
+                        title = strings.exitAppButton,
+                        countText = null,
+                        icon = Icons.Default.PowerSettingsNew,
+                        accent = ErrorRose,
+                        onClick = onExitApp,
+                        testTag = "quick_exit_app_button",
                     )
                 }
                 item(key = "qa_share_app") {
@@ -846,6 +946,62 @@ fun HomeScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun HomeInfoChip(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    accent: Color,
+    onClick: (() -> Unit)? = null,
+    testTag: String,
+) {
+    val content: @Composable () -> Unit = {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(imageVector = icon, contentDescription = title, tint = accent, modifier = Modifier.size(20.dp))
+            Column {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = TextPrimary,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = accent,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+
+    if (onClick != null) {
+        Surface(
+            onClick = onClick,
+            color = MidnightSurface,
+            border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier
+                .tvFocusHighlight(RoundedCornerShape(14.dp))
+                .testTag(testTag),
+            content = content,
+        )
+    } else {
+        Surface(
+            color = MidnightSurface,
+            border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.testTag(testTag),
+            content = content,
+        )
     }
 }
 

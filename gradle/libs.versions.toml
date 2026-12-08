@@ -43,6 +43,7 @@ googleid = "1.1.1"
 media3 = "1.11.1"
 kotlinxSerializationJson = "1.8.1"
 zxingCore = "3.5.3"
+libvlc = "3.6.5"
 
 
 [libraries]
@@ -105,6 +106,7 @@ androidx-media3-datasource-okhttp = { group = "androidx.media3", name = "media3-
 androidx-media3-common = { group = "androidx.media3", name = "media3-common", version.ref = "media3" }
 kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version.ref = "kotlinxSerializationJson" }
 zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxingCore" }
+libvlc-all = { group = "org.videolan.android", name = "libvlc-all", version.ref = "libvlc" }
 
 
 [plugins]

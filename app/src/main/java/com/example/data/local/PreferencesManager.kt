@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.AppLanguage
+import com.example.model.PlayerEngineMode
 import com.example.model.SubtitleColorOption
 import com.example.model.SubtitleStyleConfig
 import kotlinx.coroutines.flow.Flow
@@ -29,6 +30,7 @@ class PreferencesManager(private val context: Context) {
         val SUBTITLE_SIZE_SP = floatPreferencesKey("subtitle_size_sp")
         val SUBTITLE_COLOR = stringPreferencesKey("subtitle_color")
         val EPG_REMINDERS_CSV = stringPreferencesKey("epg_reminders_csv")
+        val PLAYER_ENGINE = stringPreferencesKey("player_engine")
     }
 
     val activeServerId: Flow<Long?> = context.dataStore.data.map { prefs ->
@@ -83,6 +85,11 @@ class PreferencesManager(private val context: Context) {
             .map { it.trim() }
             .filter { it.isNotEmpty() }
             .toSet()
+    }
+
+    val playerEngine: Flow<PlayerEngineMode> = context.dataStore.data.map { prefs ->
+        val raw = prefs[Keys.PLAYER_ENGINE] ?: PlayerEngineMode.EXOPLAYER.name
+        PlayerEngineMode.entries.firstOrNull { it.name == raw } ?: PlayerEngineMode.EXOPLAYER
     }
 
     suspend fun setActiveServer(serverId: Long?) {
@@ -161,6 +168,12 @@ class PreferencesManager(private val context: Context) {
                 .filter { it.isNotEmpty() && !it.equals(clean, ignoreCase = true) }
             val updated = (listOf(clean) + current).take(15)
             prefs[Keys.SEARCH_INTERESTS_CSV] = updated.joinToString("|")
+        }
+    }
+
+    suspend fun setPlayerEngine(engine: PlayerEngineMode) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.PLAYER_ENGINE] = engine.name
         }
     }
 }

@@ -48,6 +48,28 @@ enum class OriginRegion {
     TURKISH,
 }
 
+enum class PlayerEngineMode {
+    EXOPLAYER,
+    VLC,
+}
+
+enum class WeatherCondition {
+    CLEAR,
+    CLOUDY,
+    FOG,
+    RAIN,
+    STORM,
+    SNOW,
+}
+
+data class WeatherInfo(
+    val city: String,
+    val country: String,
+    val temperatureC: Int,
+    val condition: WeatherCondition,
+    val fetchedAtMs: Long = System.currentTimeMillis(),
+)
+
 data class MediaItem(
     val id: String,
     val serverId: Long,

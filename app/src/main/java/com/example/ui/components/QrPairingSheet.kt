@@ -25,6 +25,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -126,6 +128,7 @@ enum class QrSheetTab {
  * Dedicated full-screen split-pane QR Pairing / Login / App Share screen:
  * Keeps razor-sharp QR Matrix framed on the side pane while scan, image-pick, copy, paste & controls sit beside it.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun QrPairingSheet(
     strings: PlexoStrings,
@@ -229,122 +232,149 @@ fun QrPairingSheet(
                 .fillMaxSize()
                 .testTag("qr_split_screen"),
         ) {
-            Column(
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 20.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
             ) {
-                // Header Row
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                val rootWidth = maxWidth
+                val rootHeight = maxHeight
+                val isWideHeader = rootWidth >= 780.dp
+                val useSplitSideBySide = rootWidth >= 580.dp
+                val qrSizeDp = minOf(
+                    (rootHeight * 0.42f),
+                    if (useSplitSideBySide) rootWidth * 0.28f else rootWidth * 0.56f
+                ).coerceIn(136.dp, 210.dp)
+
+                Column(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                        IconButton(
-                            onClick = onDismiss,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .tvFocusHighlight(CircleShape)
-                                .testTag("qr_back_button"),
+                    val headerTitleRow: @Composable (Modifier) -> Unit = { titleMod ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = titleMod,
                         ) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = TextPrimary)
-                        }
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Icon(
-                            imageVector = if (activeTab == QrSheetTab.SHARE_APP) Icons.Default.Share else Icons.Default.QrCode2,
-                            contentDescription = null,
-                            tint = RoyalGold,
-                            modifier = Modifier.size(28.dp),
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column {
-                            Text(
-                                text = if (activeTab == QrSheetTab.SHARE_APP) strings.qrShareAppTitle else strings.qrPairingTitle,
-                                style = MaterialTheme.typography.titleLarge,
-                                color = TextPrimary,
-                                fontWeight = FontWeight.Bold,
+                            IconButton(
+                                onClick = onDismiss,
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .tvFocusHighlight(CircleShape)
+                                    .testTag("qr_back_button"),
+                            ) {
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = TextPrimary)
+                            }
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Icon(
+                                imageVector = if (activeTab == QrSheetTab.SHARE_APP) Icons.Default.Share else Icons.Default.QrCode2,
+                                contentDescription = null,
+                                tint = RoyalGold,
+                                modifier = Modifier.size(24.dp),
                             )
-                            Text(
-                                text = if (activeTab == QrSheetTab.SHARE_APP) strings.qrShareAppSubtitle else strings.qrPairingSubtitle,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextSecondary,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column {
+                                Text(
+                                    text = if (activeTab == QrSheetTab.SHARE_APP) strings.qrShareAppTitle else strings.qrPairingTitle,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = TextPrimary,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = if (activeTab == QrSheetTab.SHARE_APP) strings.qrShareAppSubtitle else strings.qrPairingSubtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
 
-                    // Tabs on header bar for fast switching
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        item {
-                            FilterChip(
-                                selected = activeTab == QrSheetTab.SHARE_APP,
-                                onClick = {
-                                    activeTab = QrSheetTab.SHARE_APP
-                                    isCameraScannerActive = false
-                                    onRefreshShareQr()
-                                },
-                                label = { Text(strings.qrShareAppTab) },
-                                leadingIcon = { Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = LiveEmerald,
-                                    selectedLabelColor = ObsidianBlack,
-                                    containerColor = ElevatedSlate,
-                                    labelColor = TextSecondary,
-                                ),
-                                modifier = Modifier
-                                    .tvFocusHighlight(RoundedCornerShape(10.dp))
-                                    .testTag("qr_tab_share_app"),
-                            )
-                        }
-                        if (isSignedIn) {
+                    val headerTabsRow: @Composable () -> Unit = {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             item {
                                 FilterChip(
-                                    selected = activeTab == QrSheetTab.PAIR_SHOW,
+                                    selected = activeTab == QrSheetTab.SHARE_APP,
                                     onClick = {
-                                        activeTab = QrSheetTab.PAIR_SHOW
+                                        activeTab = QrSheetTab.SHARE_APP
                                         isCameraScannerActive = false
-                                        onRefreshQr()
+                                        onRefreshShareQr()
                                     },
-                                    label = { Text(strings.qrShowTab) },
-                                    leadingIcon = { Icon(Icons.Default.QrCode2, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                    label = { Text(strings.qrShareAppTab, maxLines = 1) },
+                                    leadingIcon = { Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp)) },
                                     colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = PlexoCrimson,
-                                        selectedLabelColor = Color.White,
+                                        selectedContainerColor = LiveEmerald,
+                                        selectedLabelColor = ObsidianBlack,
                                         containerColor = ElevatedSlate,
                                         labelColor = TextSecondary,
                                     ),
                                     modifier = Modifier
                                         .tvFocusHighlight(RoundedCornerShape(10.dp))
-                                        .testTag("qr_tab_show"),
+                                        .testTag("qr_tab_share_app"),
+                                )
+                            }
+                            if (isSignedIn) {
+                                item {
+                                    FilterChip(
+                                        selected = activeTab == QrSheetTab.PAIR_SHOW,
+                                        onClick = {
+                                            activeTab = QrSheetTab.PAIR_SHOW
+                                            isCameraScannerActive = false
+                                            onRefreshQr()
+                                        },
+                                        label = { Text(strings.qrShowTab, maxLines = 1) },
+                                        leadingIcon = { Icon(Icons.Default.QrCode2, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = PlexoCrimson,
+                                            selectedLabelColor = Color.White,
+                                            containerColor = ElevatedSlate,
+                                            labelColor = TextSecondary,
+                                        ),
+                                        modifier = Modifier
+                                            .tvFocusHighlight(RoundedCornerShape(10.dp))
+                                            .testTag("qr_tab_show"),
+                                    )
+                                }
+                            }
+                            item {
+                                FilterChip(
+                                    selected = activeTab == QrSheetTab.PAIR_SCAN,
+                                    onClick = { activeTab = QrSheetTab.PAIR_SCAN },
+                                    label = { Text(strings.qrScanTab, maxLines = 1) },
+                                    leadingIcon = { Icon(Icons.Default.PhoneAndroid, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = RoyalGold,
+                                        selectedLabelColor = ObsidianBlack,
+                                        containerColor = ElevatedSlate,
+                                        labelColor = TextSecondary,
+                                    ),
+                                    modifier = Modifier
+                                        .tvFocusHighlight(RoundedCornerShape(10.dp))
+                                        .testTag("qr_tab_scan"),
                                 )
                             }
                         }
-                        item {
-                            FilterChip(
-                                selected = activeTab == QrSheetTab.PAIR_SCAN,
-                                onClick = { activeTab = QrSheetTab.PAIR_SCAN },
-                                label = { Text(strings.qrScanTab) },
-                                leadingIcon = { Icon(Icons.Default.PhoneAndroid, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = RoyalGold,
-                                    selectedLabelColor = ObsidianBlack,
-                                    containerColor = ElevatedSlate,
-                                    labelColor = TextSecondary,
-                                ),
-                                modifier = Modifier
-                                    .tvFocusHighlight(RoundedCornerShape(10.dp))
-                                    .testTag("qr_tab_scan"),
-                            )
-                        }
                     }
-                }
 
-                // Split-screen body
-                BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                    val useSplitSideBySide = maxWidth >= 600.dp
+                    if (isWideHeader) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            headerTitleRow(Modifier.weight(1f))
+                            Spacer(modifier = Modifier.width(12.dp))
+                            headerTabsRow()
+                        }
+                    } else {
+                        headerTitleRow(Modifier.fillMaxWidth())
+                        headerTabsRow()
+                    }
+
+                    // Split-screen body
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
 
                     val activeShareUrl = if (useWifiApkShare && !state.shareWifiUrl.isNullOrBlank()) {
                         state.shareWifiUrl
@@ -378,9 +408,9 @@ fun QrPairingSheet(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(20.dp),
+                                    .padding(14.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Text(
                                     text = when (activeTab) {
@@ -397,12 +427,12 @@ fun QrPairingSheet(
                                 if (matrixToShow != null) {
                                     QrMatrixPreview(
                                         matrix = matrixToShow,
-                                        sizeDp = if (useSplitSideBySide) 230.dp else 190.dp,
+                                        sizeDp = qrSizeDp,
                                         testTag = qrTestTag,
                                     )
                                 } else if (state.isBusy) {
                                     Box(
-                                        modifier = Modifier.size(if (useSplitSideBySide) 230.dp else 190.dp),
+                                        modifier = Modifier.size(qrSizeDp),
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         CircularProgressIndicator(color = RoyalGold)
@@ -411,7 +441,7 @@ fun QrPairingSheet(
                                     Surface(
                                         color = ElevatedSlate,
                                         shape = RoundedCornerShape(16.dp),
-                                        modifier = Modifier.size(if (useSplitSideBySide) 230.dp else 190.dp),
+                                        modifier = Modifier.size(qrSizeDp),
                                     ) {
                                         Column(
                                             modifier = Modifier
@@ -521,7 +551,10 @@ fun QrPairingSheet(
                         ) {
                             when (activeTab) {
                                 QrSheetTab.SHARE_APP -> {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
                                         if (!state.shareWifiUrl.isNullOrBlank()) {
                                             FilterChip(
                                                 selected = useWifiApkShare,
@@ -676,7 +709,10 @@ fun QrPairingSheet(
                                         }
                                     }
 
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
                                         Button(
                                             onClick = {
                                                 imageScanError = null
@@ -696,7 +732,6 @@ fun QrPairingSheet(
                                             },
                                             colors = ButtonDefaults.buttonColors(containerColor = PlexoCrimson),
                                             modifier = Modifier
-                                                .weight(1f)
                                                 .height(48.dp)
                                                 .tvFocusHighlight(RoundedCornerShape(12.dp))
                                                 .testTag("qr_open_camera_button"),
@@ -746,6 +781,12 @@ fun QrPairingSheet(
                                                 imageVector = if (showOpenKeyboard) Icons.Default.KeyboardHide else Icons.Default.Keyboard,
                                                 contentDescription = strings.openKeyboardLabel,
                                                 tint = RoyalGold,
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = strings.openKeyboardLabel,
+                                                color = RoyalGold,
+                                                maxLines = 1,
                                             )
                                         }
                                     }
@@ -884,11 +925,12 @@ fun QrPairingSheet(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             qrSidePane(Modifier.fillMaxWidth())
                             controlsSidePane(Modifier.fillMaxWidth())
                         }
+                    }
                     }
                 }
             }

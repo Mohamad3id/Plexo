@@ -167,6 +167,18 @@ data class PlexoStrings(
     val audioVolumeLabel: String,
     val subtitlePositionLabel: String,
     val clearFiltersLabel: String,
+    val playerEngineLabel: String,
+    val exoPlayerLabel: String,
+    val vlcPlayerLabel: String,
+    val switchServerQuickLabel: String,
+    val remainingDaysLabel: String,
+    val unlimitedSubscriptionLabel: String,
+    val weatherClearLabel: String,
+    val weatherCloudyLabel: String,
+    val weatherRainLabel: String,
+    val weatherStormLabel: String,
+    val weatherFogLabel: String,
+    val weatherSnowLabel: String,
 )
 
 fun resolveStrings(appLanguage: AppLanguage): PlexoStrings {
@@ -341,6 +353,18 @@ fun resolveStrings(appLanguage: AppLanguage): PlexoStrings {
             audioVolumeLabel = "مستوى الصوت",
             subtitlePositionLabel = "موضع الترجمة",
             clearFiltersLabel = "إعادة ضبط الفلتر",
+            playerEngineLabel = "مشغل الفيديو",
+            exoPlayerLabel = "ExoPlayer (رئيسي)",
+            vlcPlayerLabel = "مشغل VLC",
+            switchServerQuickLabel = "تبديل السيرفر",
+            remainingDaysLabel = "المتبقي",
+            unlimitedSubscriptionLabel = "اشتراك فعال",
+            weatherClearLabel = "صافي",
+            weatherCloudyLabel = "غائم",
+            weatherRainLabel = "ممطر",
+            weatherStormLabel = "عاصف",
+            weatherFogLabel = "ضباب",
+            weatherSnowLabel = "ثلجي",
         )
     } else {
         PlexoStrings(
@@ -507,6 +531,18 @@ fun resolveStrings(appLanguage: AppLanguage): PlexoStrings {
             audioVolumeLabel = "Volume Level",
             subtitlePositionLabel = "Subtitle Position",
             clearFiltersLabel = "Reset Filters",
+            playerEngineLabel = "Player Engine",
+            exoPlayerLabel = "ExoPlayer (Primary)",
+            vlcPlayerLabel = "VLC Player",
+            switchServerQuickLabel = "Switch Server",
+            remainingDaysLabel = "Remaining",
+            unlimitedSubscriptionLabel = "Active Plan",
+            weatherClearLabel = "Clear",
+            weatherCloudyLabel = "Cloudy",
+            weatherRainLabel = "Rain",
+            weatherStormLabel = "Storm",
+            weatherFogLabel = "Fog",
+            weatherSnowLabel = "Snow",
         )
     }
 }

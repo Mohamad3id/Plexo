@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Refresh
@@ -92,6 +93,7 @@ import com.example.model.CategoryOrderHelper
 import com.example.model.MediaItem
 import com.example.model.MediaType
 import com.example.model.PicturePreset
+import com.example.model.PlayerEngineMode
 import com.example.model.ServerSpeedReport
 import com.example.ui.components.ParentalPinDialog
 import com.example.ui.components.tvFocusHighlight
@@ -123,6 +125,7 @@ fun AppSettingsScreen(
     serverSpeedReport: ServerSpeedReport = ServerSpeedReport(),
     parentalPin: String = "",
     lockedCategories: Set<String> = emptySet(),
+    playerEngine: PlayerEngineMode = PlayerEngineMode.EXOPLAYER,
     onBack: () -> Unit,
     onOpenProfileSwitcher: () -> Unit,
     onOpenProfileDetails: () -> Unit,
@@ -132,6 +135,7 @@ fun AppSettingsScreen(
     onSaveCategoryConfigs: (MediaType, List<Pair<String, Boolean>>) -> Unit,
     onResetCategoryConfigs: (MediaType) -> Unit,
     onSetLanguage: (AppLanguage) -> Unit,
+    onSetPlayerEngine: (PlayerEngineMode) -> Unit = {},
     onToggleNotifications: (Boolean) -> Unit,
     onCheckNewReleases: () -> Unit,
     onRefreshServerCatalog: () -> Unit,
@@ -505,6 +509,35 @@ fun AppSettingsScreen(
                 ) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.PlayArrow, contentDescription = null, tint = LiveEmerald)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(strings.playerEngineLabel, style = MaterialTheme.typography.titleSmall, color = TextPrimary, fontWeight = FontWeight.Bold)
+                        }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(
+                                PlayerEngineMode.EXOPLAYER to strings.exoPlayerLabel,
+                                PlayerEngineMode.VLC to strings.vlcPlayerLabel,
+                            ).forEach { (engine, label) ->
+                                FilterChip(
+                                    selected = playerEngine == engine,
+                                    onClick = { onSetPlayerEngine(engine) },
+                                    label = { Text(label) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = LiveEmerald,
+                                        selectedLabelColor = ObsidianBlack,
+                                        containerColor = ElevatedSlate,
+                                        labelColor = TextSecondary,
+                                    ),
+                                    modifier = Modifier
+                                        .tvFocusHighlight(RoundedCornerShape(10.dp))
+                                        .testTag("settings_engine_${engine.name}"),
+                                )
+                            }
+                        }
+
+                        HorizontalDivider(color = BorderSubtle)
+
+                        Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Default.Tune, contentDescription = null, tint = ElectricSky)
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(strings.defaultQualityLabel, style = MaterialTheme.typography.titleSmall, color = TextPrimary, fontWeight = FontWeight.Bold)
@@ -783,7 +816,7 @@ fun AppSettingsScreen(
                             color = TextPrimary,
                         )
                         Text(
-                            text = "Repository: https://github.com/Mohamad3id/Plexo.git\nMaintainer: Mohamad Eid (mohamd3id@gmail.com)\nEngine: Android Media3 ExoPlayer • Jetpack Compose • API 24–36",
+                            text = "Repository: https://github.com/Mohamad3id/Plexo.git\nMaintainer: Mohamad Eid (mohamd3id@gmail.com)\nEngine: Android Media3 ExoPlayer & LibVLC • Jetpack Compose • API 24–36",
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary,
                         )

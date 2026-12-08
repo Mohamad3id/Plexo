@@ -4,6 +4,8 @@ import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.graphics.Typeface
 import android.util.TypedValue
+import android.view.ViewGroup
+import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
@@ -105,7 +107,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -133,12 +135,15 @@ import com.example.model.ChannelEpgSummary
 import com.example.model.MediaItem
 import com.example.model.PicturePreset
 import com.example.model.PlaybackConfig
+import com.example.model.PlayerEngineMode
 import com.example.model.SubtitleColorOption
 import com.example.model.SubtitleStyleConfig
 import com.example.player.PlayerTelemetry
 import com.example.player.PlexoPlayerFactory
 import com.example.player.QualityCap
 import com.example.player.TrackOption
+import com.example.player.VlcPlaybackHandle
+import com.example.player.VlcVideoSurface
 import com.example.ui.components.rememberIsTvDevice
 import com.example.ui.components.tvFocusHighlight
 import com.example.ui.theme.BorderSubtle
@@ -153,7 +158,7 @@ import com.example.ui.theme.TextSecondary
 import kotlinx.coroutines.delay
 
 private enum class PlayerSheetType {
-    QUALITY, AUDIO, SUBTITLES, SPEED, PICTURE, CHANNELS
+    QUALITY, AUDIO, SUBTITLES, SPEED, PICTURE, CHANNELS, ENGINE
 }
 
 @OptIn(UnstableApi::class)
@@ -164,12 +169,14 @@ fun PlayerScreen(
     config: PlaybackConfig,
     initialPreset: PicturePreset,
     initialSpeed: Float,
+    playerEngine: PlayerEngineMode = PlayerEngineMode.EXOPLAYER,
     liveChannels: List<MediaItem> = emptyList(),
     epgMap: Map<String, ChannelEpgSummary> = emptyMap(),
     subtitleStyle: SubtitleStyleConfig = SubtitleStyleConfig(),
     isInPipMode: Boolean = false,
     canEnterPip: Boolean = false,
     onEnterPip: () -> Unit = {},
+    onSwitchPlayerEngine: (PlayerEngineMode) -> Unit = {},
     onUpdateSubtitleStyle: (Float?, SubtitleColorOption?) -> Unit = { _, _ -> },
     onSelectLiveChannel: ((MediaItem) -> Unit)? = null,
     onPreviousChannel: (() -> Unit)? = null,
@@ -186,9 +193,11 @@ fun PlayerScreen(
     val isTvDevice = rememberIsTvDevice()
     val playerController = remember { PlexoPlayerFactory.createController(context) }
     val player = playerController.player
+    var vlcHandle by remember { mutableStateOf<VlcPlaybackHandle?>(null) }
 
     var showControls by remember { mutableStateOf(true) }
     var interactionSeq by remember { mutableIntStateOf(0) }
+    val rootFocusRequester = remember { FocusRequester() }
     val centerPlayFocusRequester = remember { FocusRequester() }
     var showChannelHud by remember { mutableStateOf(config.isLive) }
     var channelHudSeq by remember { mutableIntStateOf(0) }
@@ -207,9 +216,10 @@ fun PlayerScreen(
             isOffline = config.isOffline,
         )
     }
-    var attemptIndex by remember(config.streamUrl) { mutableIntStateOf(0) }
-    var retryNonce by remember(config.streamUrl) { mutableIntStateOf(0) }
-    var lastHttpCode by remember(config.streamUrl) { mutableStateOf<Int?>(null) }
+    var attemptIndex by remember(config.streamUrl, playerEngine) { mutableIntStateOf(0) }
+    var retryNonce by remember(config.streamUrl, playerEngine) { mutableIntStateOf(0) }
+    var liveReconnectCount by remember(config.streamUrl, playerEngine) { mutableIntStateOf(0) }
+    var lastHttpCode by remember(config.streamUrl, playerEngine) { mutableStateOf<Int?>(null) }
 
     var audioTracks by remember { mutableStateOf<List<TrackOption>>(emptyList()) }
     var subtitleTracks by remember { mutableStateOf<List<TrackOption>>(emptyList()) }
@@ -233,7 +243,18 @@ fun PlayerScreen(
     BackHandler(enabled = activeSheet == null, onBack = onClose)
     BackHandler(enabled = activeSheet != null) { activeSheet = null }
 
-    // Immersive edge-to-edge system bars management
+    // Keep screen permanently awake (prevent screensaver / dream mode) + immersive system bars
+    DisposableEffect(view) {
+        val activity = context as? Activity
+        activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        val prevKeepScreenOn = view.keepScreenOn
+        view.keepScreenOn = true
+        onDispose {
+            view.keepScreenOn = prevKeepScreenOn
+            activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
     DisposableEffect(isImmersiveFullscreen, isLandscapeForced) {
         val activity = context as? Activity
         val window = activity?.window
@@ -269,19 +290,66 @@ fun PlayerScreen(
     val latestOnSaveProgress by rememberUpdatedState(onSaveProgress)
     val latestOnPlayNextEpisode by rememberUpdatedState(onPlayNextEpisode)
     val latestNextDismissed by rememberUpdatedState(nextEpisodeDismissed)
+    val latestEngine by rememberUpdatedState(playerEngine)
+    val latestSpeed by rememberUpdatedState(playbackSpeed)
 
-    // Sync Focus onto Center Play button when TV controls appear
-    LaunchedEffect(showControls, activeSheet, isLocked) {
-        if (showControls && activeSheet == null && !isLocked) {
-            delay(50)
-            runCatching { centerPlayFocusRequester.requestFocus() }
+    val togglePlayPauseAction: () -> Unit = {
+        interactionSeq++
+        if (playerEngine == PlayerEngineMode.EXOPLAYER) {
+            if (player.isPlaying) player.pause() else player.play()
+        } else {
+            if (isPlaying) vlcHandle?.pause() else vlcHandle?.play()
         }
     }
 
-    // Auto-hide full controls after 4.5s of inactivity during active playback
+    val seekToAction: (Long) -> Unit = { targetMs ->
+        interactionSeq++
+        val safeTarget = targetMs.coerceAtLeast(0L)
+        if (playerEngine == PlayerEngineMode.EXOPLAYER) {
+            player.seekTo(safeTarget)
+        } else {
+            vlcHandle?.seekTo(safeTarget)
+        }
+        currentPosMs = safeTarget
+    }
+
+    val applySpeedAction: (Float) -> Unit = { speed ->
+        val safeSpeed = speed.coerceIn(0.25f, 2.5f)
+        playbackSpeed = safeSpeed
+        if (playerEngine == PlayerEngineMode.EXOPLAYER) {
+            PlexoPlayerFactory.applyPlaybackSpeed(player, safeSpeed)
+        } else {
+            vlcHandle?.setRate(safeSpeed)
+        }
+    }
+
+    val applyVolumeAction: (Float) -> Unit = { vol ->
+        val safeVol = vol.coerceIn(0f, 1f)
+        audioVolume = safeVol
+        if (playerEngine == PlayerEngineMode.EXOPLAYER) {
+            player.volume = safeVol
+        } else {
+            vlcHandle?.setVolumeFraction(safeVol)
+        }
+    }
+
+    // Preserve TV remote D-pad focus on center button when controls appear AND back onto root Box when controls hide
+    LaunchedEffect(showControls, activeSheet, isLocked) {
+        if (activeSheet == null) {
+            if (showControls && !isLocked) {
+                delay(50)
+                runCatching { centerPlayFocusRequester.requestFocus() }
+            } else if (!showControls) {
+                delay(50)
+                runCatching { rootFocusRequester.requestFocus() }
+            }
+        }
+    }
+
+    // Auto-hide full controls after 7.5s of inactivity during active playback
     LaunchedEffect(showControls, isPlaying, activeSheet, isLocked, interactionSeq) {
         if (showControls && isPlaying && activeSheet == null && !isLocked) {
-            delay(4_500L)
+            delay(7_500L)
             showControls = false
         }
     }
@@ -297,15 +365,23 @@ fun PlayerScreen(
         }
     }
 
-    LaunchedEffect(config.streamUrl, attemptIndex, retryNonce) {
+    // Prepare ExoPlayer only when EXOPLAYER is active; pause cleanly if switched to VLC
+    LaunchedEffect(playerEngine, config.streamUrl, attemptIndex, retryNonce) {
+        if (playerEngine != PlayerEngineMode.EXOPLAYER) {
+            player.pause()
+            return@LaunchedEffect
+        }
         val attempt = playbackAttempts.getOrNull(attemptIndex) ?: return@LaunchedEffect
         playerError = null
         isBuffering = true
         playerController.setUserAgent(attempt.userAgent)
         val mediaItem = PlexoPlayerFactory.buildMediaItem(attempt.streamUrl, config.isOffline)
         player.setMediaItem(mediaItem)
-        if (attemptIndex == 0 && config.resumePositionMs > 0L) {
-            player.seekTo(config.resumePositionMs)
+        val resumeMs = if (attemptIndex == 0 && !config.isLive) {
+            maxOf(config.resumePositionMs, currentPosMs)
+        } else 0L
+        if (resumeMs > 0L) {
+            player.seekTo(resumeMs)
         }
         PlexoPlayerFactory.applyPlaybackSpeed(player, playbackSpeed)
         player.volume = audioVolume
@@ -316,34 +392,49 @@ fun PlayerScreen(
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) {
-                isPlaying = playing
+                if (latestEngine == PlayerEngineMode.EXOPLAYER) {
+                    isPlaying = playing
+                    if (playing) {
+                        liveReconnectCount = 0
+                    }
+                }
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
+                if (latestEngine != PlayerEngineMode.EXOPLAYER) return
                 isBuffering = playbackState == Player.STATE_BUFFERING
                 if (playbackState == Player.STATE_READY) {
                     durationMs = player.duration.coerceAtLeast(0L)
+                    PlexoPlayerFactory.applyPlaybackSpeed(player, latestSpeed)
                     telemetry = PlexoPlayerFactory.readTelemetry(player)
                 } else if (playbackState == Player.STATE_ENDED) {
-                    if (!latestConfig.isLive && latestConfig.nextEpisodeUrl != null && !latestNextDismissed) {
+                    if (latestConfig.isLive && liveReconnectCount < 5) {
+                        liveReconnectCount++
+                        isBuffering = true
+                        retryNonce++
+                    } else if (!latestConfig.isLive && latestConfig.nextEpisodeUrl != null && !latestNextDismissed) {
                         latestOnPlayNextEpisode?.invoke(latestConfig)
                     }
                 }
             }
 
             override fun onTracksChanged(tracks: Tracks) {
-                audioTracks = PlexoPlayerFactory.extractAudioTracks(tracks)
-                subtitleTracks = PlexoPlayerFactory.extractSubtitleTracks(tracks)
-                telemetry = PlexoPlayerFactory.readTelemetry(player)
+                if (latestEngine == PlayerEngineMode.EXOPLAYER) {
+                    audioTracks = PlexoPlayerFactory.extractAudioTracks(tracks)
+                    subtitleTracks = PlexoPlayerFactory.extractSubtitleTracks(tracks)
+                    telemetry = PlexoPlayerFactory.readTelemetry(player)
+                }
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                if (latestEngine != PlayerEngineMode.EXOPLAYER) return
                 val httpCode = PlexoPlayerFactory.extractHttpResponseCode(error)
                 lastHttpCode = httpCode
                 val shouldFallback = (
                     httpCode in listOf(401, 403, 404, 406, 410, 415) ||
                         error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ||
                         error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+                        error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ||
                         error.errorCode == PlaybackException.ERROR_CODE_IO_UNSPECIFIED ||
                         error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED
                     ) && (latestAttemptIndex + 1 < latestAttempts.size)
@@ -352,6 +443,16 @@ fun PlayerScreen(
                     isBuffering = true
                     playerError = null
                     attemptIndex = latestAttemptIndex + 1
+                } else if (latestConfig.isLive && liveReconnectCount < 3 &&
+                    (error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+                        error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ||
+                        error.errorCode == PlaybackException.ERROR_CODE_IO_UNSPECIFIED)
+                ) {
+                    liveReconnectCount++
+                    isBuffering = true
+                    playerError = null
+                    attemptIndex = 0
+                    retryNonce++
                 } else {
                     playerError = PlexoPlayerFactory.formatPlaybackError(
                         error = error,
@@ -364,19 +465,21 @@ fun PlayerScreen(
         }
         player.addListener(listener)
         onDispose {
-            latestOnSaveProgress(latestConfig, player.currentPosition, player.duration.coerceAtLeast(0L))
+            latestOnSaveProgress(latestConfig, currentPosMs, durationMs)
             player.removeListener(listener)
             player.release()
         }
     }
 
-    // Periodic progress & telemetry polling
-    LaunchedEffect(player, config) {
+    // Periodic progress & telemetry polling for ExoPlayer (VLC updates via EventListener)
+    LaunchedEffect(player, config, playerEngine) {
         var tick = 0
         while (true) {
-            currentPosMs = player.currentPosition.coerceAtLeast(0L)
-            durationMs = player.duration.coerceAtLeast(0L)
-            telemetry = PlexoPlayerFactory.readTelemetry(player)
+            if (playerEngine == PlayerEngineMode.EXOPLAYER) {
+                currentPosMs = player.currentPosition.coerceAtLeast(0L)
+                durationMs = player.duration.coerceAtLeast(0L)
+                telemetry = PlexoPlayerFactory.readTelemetry(player)
+            }
             tick++
             if (tick % 4 == 0 && !config.isLive && durationMs > 0L) {
                 onSaveProgress(config, currentPosMs, durationMs)
@@ -401,6 +504,8 @@ fun PlayerScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
+            .focusRequester(rootFocusRequester)
+            .focusable(enabled = activeSheet == null)
             .pointerInput(config.isLive, liveChannels) {
                 var verticalDragAccum = 0f
                 detectVerticalDragGestures(
@@ -410,8 +515,10 @@ fun PlayerScreen(
                         if (config.isLive && !isLocked && liveChannels.size > 1) {
                             if (verticalDragAccum < -110f) {
                                 onNextChannel?.invoke()
+                                channelHudSeq++
                             } else if (verticalDragAccum > 110f) {
                                 onPreviousChannel?.invoke()
+                                channelHudSeq++
                             }
                         }
                     }
@@ -423,23 +530,43 @@ fun PlayerScreen(
                     if (showControls) interactionSeq++
                 }
             }
-            .onKeyEvent { event ->
+            .onPreviewKeyEvent { event ->
+                if (activeSheet != null) return@onPreviewKeyEvent false
                 if (event.type == KeyEventType.KeyDown) {
                     interactionSeq++
+                    if (isLocked) {
+                        return@onPreviewKeyEvent when (event.key) {
+                            Key.DirectionCenter, Key.Enter, Key.Menu, Key.Info -> {
+                                showControls = true
+                                true
+                            }
+                            else -> false
+                        }
+                    }
                     when (event.key) {
                         Key.MediaPlayPause, Key.Spacebar -> {
-                            if (player.isPlaying) player.pause() else player.play()
+                            togglePlayPauseAction()
                             showControls = true
                             true
                         }
-                        Key.ChannelUp -> {
+                        Key.MediaPlay -> {
+                            if (!isPlaying) togglePlayPauseAction()
+                            showControls = true
+                            true
+                        }
+                        Key.MediaPause -> {
+                            if (isPlaying) togglePlayPauseAction()
+                            showControls = true
+                            true
+                        }
+                        Key.ChannelUp, Key.PageUp -> {
                             if (config.isLive) {
                                 onPreviousChannel?.invoke()
                                 channelHudSeq++
                                 true
                             } else false
                         }
-                        Key.ChannelDown -> {
+                        Key.ChannelDown, Key.PageDown -> {
                             if (config.isLive) {
                                 onNextChannel?.invoke()
                                 channelHudSeq++
@@ -447,40 +574,40 @@ fun PlayerScreen(
                             } else false
                         }
                         Key.DirectionUp -> {
-                            if (!showControls && activeSheet == null && config.isLive) {
+                            if (!showControls && config.isLive) {
                                 onPreviousChannel?.invoke()
                                 channelHudSeq++
                                 true
                             } else false
                         }
                         Key.DirectionDown -> {
-                            if (!showControls && activeSheet == null && config.isLive) {
+                            if (!showControls && config.isLive) {
                                 onNextChannel?.invoke()
                                 channelHudSeq++
                                 true
                             } else false
                         }
                         Key.DirectionCenter, Key.Enter -> {
-                            if (!showControls && activeSheet == null) {
+                            if (!showControls) {
                                 showControls = true
                                 true
                             } else false
                         }
                         Key.DirectionLeft -> {
-                            if (!showControls && activeSheet == null && !config.isLive) {
-                                player.seekTo((player.currentPosition - 10_000L).coerceAtLeast(0L))
+                            if (!showControls && !config.isLive) {
+                                seekToAction(currentPosMs - 10_000L)
                                 showControls = true
                                 true
                             } else false
                         }
                         Key.DirectionRight -> {
-                            if (!showControls && activeSheet == null && !config.isLive) {
-                                player.seekTo(player.currentPosition + 10_000L)
+                            if (!showControls && !config.isLive) {
+                                seekToAction(currentPosMs + 10_000L)
                                 showControls = true
                                 true
                             } else false
                         }
-                        Key.Menu -> {
+                        Key.Menu, Key.Info -> {
                             showControls = !showControls
                             true
                         }
@@ -503,13 +630,42 @@ fun PlayerScreen(
             nextEpisodeThresholdMs > 0L &&
             remainingMs in 1L..nextEpisodeThresholdMs
 
-        AndroidView(
-            factory = { ctx ->
-                PlayerView(ctx).apply {
-                    useController = false
-                    this.player = player
-                    this.resizeMode = resizeMode
-                    subtitleView?.apply {
+        if (playerEngine == PlayerEngineMode.EXOPLAYER) {
+            AndroidView(
+                factory = { ctx ->
+                    PlayerView(ctx).apply {
+                        useController = false
+                        keepScreenOn = true
+                        isFocusable = false
+                        isFocusableInTouchMode = false
+                        descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+                        this.player = player
+                        this.resizeMode = resizeMode
+                        subtitleView?.apply {
+                            setApplyEmbeddedStyles(false)
+                            setApplyEmbeddedFontSizes(false)
+                            setFixedTextSize(TypedValue.COMPLEX_UNIT_SP, subtitleStyle.fontSizeSp)
+                            setBottomPaddingFraction(subtitleBottomFraction)
+                            setStyle(
+                                CaptionStyleCompat(
+                                    subtitleStyle.colorOption.argb,
+                                    0x99000000.toInt(),
+                                    android.graphics.Color.TRANSPARENT,
+                                    CaptionStyleCompat.EDGE_TYPE_OUTLINE,
+                                    android.graphics.Color.BLACK,
+                                    Typeface.DEFAULT_BOLD,
+                                )
+                            )
+                        }
+                        playerViewRef = this
+                    }
+                },
+                update = { pv ->
+                    pv.keepScreenOn = true
+                    pv.isFocusable = false
+                    pv.isFocusableInTouchMode = false
+                    pv.resizeMode = resizeMode
+                    pv.subtitleView?.apply {
                         setApplyEmbeddedStyles(false)
                         setApplyEmbeddedFontSizes(false)
                         setFixedTextSize(TypedValue.COMPLEX_UNIT_SP, subtitleStyle.fontSizeSp)
@@ -525,31 +681,61 @@ fun PlayerScreen(
                             )
                         )
                     }
-                    playerViewRef = this
-                }
-            },
-            update = { pv ->
-                pv.resizeMode = resizeMode
-                pv.subtitleView?.apply {
-                    setApplyEmbeddedStyles(false)
-                    setApplyEmbeddedFontSizes(false)
-                    setFixedTextSize(TypedValue.COMPLEX_UNIT_SP, subtitleStyle.fontSizeSp)
-                    setBottomPaddingFraction(subtitleBottomFraction)
-                    setStyle(
-                        CaptionStyleCompat(
-                            subtitleStyle.colorOption.argb,
-                            0x99000000.toInt(),
-                            android.graphics.Color.TRANSPARENT,
-                            CaptionStyleCompat.EDGE_TYPE_OUTLINE,
-                            android.graphics.Color.BLACK,
-                            Typeface.DEFAULT_BOLD,
-                        )
-                    )
-                }
-                playerViewRef = pv
-            },
-            modifier = Modifier.fillMaxSize(),
-        )
+                    playerViewRef = pv
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            val activeUrl = playbackAttempts.getOrNull(attemptIndex)?.streamUrl ?: config.streamUrl
+            VlcVideoSurface(
+                streamUrl = activeUrl,
+                isOffline = config.isOffline,
+                isLive = config.isLive,
+                resumePositionMs = if (config.isLive) 0L else currentPosMs.coerceAtLeast(config.resumePositionMs),
+                resizeMode = resizeMode,
+                playbackSpeed = playbackSpeed,
+                audioVolume = audioVolume,
+                retryNonce = retryNonce,
+                onHandleReady = { vlcHandle = it },
+                onPositionUpdate = { pos, dur ->
+                    currentPosMs = pos
+                    if (dur > 0L) durationMs = dur
+                },
+                onPlayingChanged = { playing ->
+                    isPlaying = playing
+                    if (playing) {
+                        playerError = null
+                        liveReconnectCount = 0
+                    }
+                },
+                onBufferingChanged = { buf -> isBuffering = buf },
+                onTracksUpdated = { aud, sub ->
+                    audioTracks = aud
+                    subtitleTracks = sub
+                },
+                onResolutionChanged = { res ->
+                    telemetry = PlayerTelemetry(res, "VLC", "LIBVLC")
+                },
+                onEnded = {
+                    if (latestConfig.isLive && liveReconnectCount < 5) {
+                        liveReconnectCount++
+                        retryNonce++
+                    } else if (!latestConfig.isLive && latestConfig.nextEpisodeUrl != null && !latestNextDismissed) {
+                        latestOnPlayNextEpisode?.invoke(latestConfig)
+                    }
+                },
+                onError = { msg ->
+                    if (latestConfig.isLive && liveReconnectCount < 3) {
+                        liveReconnectCount++
+                        retryNonce++
+                    } else {
+                        playerError = msg
+                        isBuffering = false
+                    }
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
 
         // Subtle brightness/contrast/saturation visual enhancement layer
         if (brightnessBoost != 0f || contrastBoost > 1.05f || saturationBoost != 1.0f) {
@@ -597,15 +783,39 @@ fun PlayerScreen(
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     Spacer(modifier = Modifier.height(12.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         FilterChip(
                             selected = true,
                             onClick = {
                                 playerError = null
                                 attemptIndex = 0
+                                liveReconnectCount = 0
                                 retryNonce++
                             },
                             label = { Text(if (strings.isArabic) "إعادة المحاولة" else "Retry") },
+                            modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
+                        )
+                        val altEngine = if (playerEngine == PlayerEngineMode.EXOPLAYER) PlayerEngineMode.VLC else PlayerEngineMode.EXOPLAYER
+                        FilterChip(
+                            selected = false,
+                            onClick = {
+                                playerError = null
+                                liveReconnectCount = 0
+                                onSwitchPlayerEngine(altEngine)
+                            },
+                            label = {
+                                Text(
+                                    if (altEngine == PlayerEngineMode.VLC) {
+                                        if (strings.isArabic) "تشغيل عبر VLC" else "Try VLC Player"
+                                    } else {
+                                        if (strings.isArabic) "تشغيل عبر ExoPlayer" else "Try ExoPlayer"
+                                    }
+                                )
+                            },
+                            modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
                         )
                         if (onRefreshServer != null && (lastHttpCode == 401 || lastHttpCode == 403)) {
                             FilterChip(
@@ -619,6 +829,7 @@ fun PlayerScreen(
                                 label = {
                                     Text(if (strings.isArabic) "تحديث السيرفر" else "Refresh Server")
                                 },
+                                modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
                             )
                         }
                     }
@@ -887,7 +1098,11 @@ fun PlayerScreen(
                     ) {
                         if (config.isLive && previousLiveChannel != null && onPreviousChannel != null) {
                             IconButton(
-                                onClick = { onPreviousChannel() },
+                                onClick = {
+                                    interactionSeq++
+                                    channelHudSeq++
+                                    onPreviousChannel()
+                                },
                                 modifier = Modifier
                                     .size(56.dp)
                                     .tvFocusHighlight(CircleShape)
@@ -897,18 +1112,17 @@ fun PlayerScreen(
                             }
                         } else if (!config.isLive) {
                             IconButton(
-                                onClick = { player.seekTo((player.currentPosition - 10_000L).coerceAtLeast(0L)) },
-                                modifier = Modifier.size(52.dp),
+                                onClick = { seekToAction(currentPosMs - 10_000L) },
+                                modifier = Modifier
+                                    .size(52.dp)
+                                    .tvFocusHighlight(CircleShape),
                             ) {
                                 Icon(Icons.Default.Replay10, contentDescription = "-10s", tint = Color.White, modifier = Modifier.size(34.dp))
                             }
                         }
 
                         Surface(
-                            onClick = {
-                                interactionSeq++
-                                if (player.isPlaying) player.pause() else player.play()
-                            },
+                            onClick = { togglePlayPauseAction() },
                             color = PlexoCrimson,
                             shape = CircleShape,
                             modifier = Modifier
@@ -931,6 +1145,7 @@ fun PlayerScreen(
                             IconButton(
                                 onClick = {
                                     interactionSeq++
+                                    channelHudSeq++
                                     onNextChannel()
                                 },
                                 modifier = Modifier
@@ -942,10 +1157,7 @@ fun PlayerScreen(
                             }
                         } else if (!config.isLive) {
                             IconButton(
-                                onClick = {
-                                    interactionSeq++
-                                    player.seekTo(player.currentPosition + 10_000L)
-                                },
+                                onClick = { seekToAction(currentPosMs + 10_000L) },
                                 modifier = Modifier
                                     .size(52.dp)
                                     .tvFocusHighlight(CircleShape),
@@ -976,7 +1188,11 @@ fun PlayerScreen(
                                         modifier = Modifier
                                             .weight(1f)
                                             .tvFocusHighlight(RoundedCornerShape(12.dp))
-                                            .clickable { onPreviousChannel() },
+                                            .clickable {
+                                                interactionSeq++
+                                                channelHudSeq++
+                                                onPreviousChannel()
+                                            },
                                     ) {
                                         Row(modifier = Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                             Icon(Icons.Default.KeyboardArrowUp, contentDescription = null, tint = RoyalGold, modifier = Modifier.size(18.dp))
@@ -996,7 +1212,11 @@ fun PlayerScreen(
                                         modifier = Modifier
                                             .weight(1f)
                                             .tvFocusHighlight(RoundedCornerShape(12.dp))
-                                            .clickable { onNextChannel() },
+                                            .clickable {
+                                                interactionSeq++
+                                                channelHudSeq++
+                                                onNextChannel()
+                                            },
                                     ) {
                                         Row(modifier = Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                             Icon(Icons.Default.KeyboardArrowDown, contentDescription = null, tint = LiveEmerald, modifier = Modifier.size(18.dp))
@@ -1019,7 +1239,7 @@ fun PlayerScreen(
                                 Text(formatDuration(currentPosMs), style = MaterialTheme.typography.labelSmall, color = Color.White)
                                 Slider(
                                     value = currentPosMs.toFloat(),
-                                    onValueChange = { player.seekTo(it.toLong()) },
+                                    onValueChange = { seekToAction(it.toLong()) },
                                     valueRange = 0f..durationMs.toFloat().coerceAtLeast(1f),
                                     colors = SliderDefaults.colors(
                                         thumbColor = PlexoCrimson,
@@ -1047,6 +1267,14 @@ fun PlayerScreen(
                                         onClick = { activeSheet = PlayerSheetType.CHANNELS },
                                     )
                                 }
+                            }
+                            item {
+                                PlayerControlChip(
+                                    icon = Icons.Default.PlayArrow,
+                                    label = if (playerEngine == PlayerEngineMode.EXOPLAYER) "ExoPlayer" else "VLC",
+                                    testTag = "player_chip_engine",
+                                    onClick = { activeSheet = PlayerSheetType.ENGINE },
+                                )
                             }
                             item {
                                 PlayerControlChip(
@@ -1332,17 +1560,11 @@ fun PlayerScreen(
                                 value = audioVolume,
                                 valueRange = 0f..1f,
                                 step = 0.1f,
-                                onValueChange = { v ->
-                                    audioVolume = v.coerceIn(0f, 1f)
-                                    player.volume = audioVolume
-                                },
+                                onValueChange = { v -> applyVolumeAction(v) },
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(
-                                    onClick = {
-                                        audioVolume = if (audioVolume > 0f) 0f else 1f
-                                        player.volume = audioVolume
-                                    },
+                                    onClick = { applyVolumeAction(if (audioVolume > 0f) 0f else 1f) },
                                     border = BorderStroke(1.dp, BorderSubtle),
                                     modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
                                 ) {
@@ -1374,7 +1596,11 @@ fun PlayerScreen(
                                     FilterChip(
                                         selected = track.isSelected,
                                         onClick = {
-                                            PlexoPlayerFactory.selectTrack(player, C.TRACK_TYPE_AUDIO, track)
+                                            if (playerEngine == PlayerEngineMode.EXOPLAYER) {
+                                                PlexoPlayerFactory.selectTrack(player, C.TRACK_TYPE_AUDIO, track)
+                                            } else {
+                                                vlcHandle?.selectAudioTrack(track.trackIndex)
+                                            }
                                             activeSheet = null
                                         },
                                         label = { Text("${track.label} (${track.language})") },
@@ -1398,7 +1624,11 @@ fun PlayerScreen(
                             FilterChip(
                                 selected = subtitleTracks.none { it.isSelected },
                                 onClick = {
-                                    PlexoPlayerFactory.selectTrack(player, C.TRACK_TYPE_TEXT, null)
+                                    if (playerEngine == PlayerEngineMode.EXOPLAYER) {
+                                        PlexoPlayerFactory.selectTrack(player, C.TRACK_TYPE_TEXT, null)
+                                    } else {
+                                        vlcHandle?.selectSubtitleTrack(-1)
+                                    }
                                 },
                                 label = { Text(if (strings.isArabic) "إيقاف الترجمة" else "Subtitles Off") },
                                 modifier = Modifier
@@ -1414,7 +1644,11 @@ fun PlayerScreen(
                                 FilterChip(
                                     selected = track.isSelected,
                                     onClick = {
-                                        PlexoPlayerFactory.selectTrack(player, C.TRACK_TYPE_TEXT, track)
+                                        if (playerEngine == PlayerEngineMode.EXOPLAYER) {
+                                            PlexoPlayerFactory.selectTrack(player, C.TRACK_TYPE_TEXT, track)
+                                        } else {
+                                            vlcHandle?.selectSubtitleTrack(track.trackIndex)
+                                        }
                                     },
                                     label = { Text("${track.label} (${track.language})") },
                                     modifier = Modifier
@@ -1504,22 +1738,86 @@ fun PlayerScreen(
                     }
 
                     PlayerSheetType.SPEED -> {
-                        Text(strings.playbackSpeedLabel, style = MaterialTheme.typography.titleLarge, color = TextPrimary)
-                        val speeds = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(speeds) { sp ->
+                        val speedFocusRequester = remember { FocusRequester() }
+                        LaunchedEffect(Unit) {
+                            delay(60)
+                            runCatching { speedFocusRequester.requestFocus() }
+                        }
+                        Text(
+                            text = "${strings.playbackSpeedLabel}: ${playbackSpeed}x",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = TextPrimary,
+                        )
+                        val speeds = listOf(0.25f, 0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            speeds.forEachIndexed { index, sp ->
+                                val isSelected = kotlin.math.abs(playbackSpeed - sp) < 0.05f
                                 FilterChip(
-                                    selected = playbackSpeed == sp,
+                                    selected = isSelected,
                                     onClick = {
-                                        playbackSpeed = sp
-                                        PlexoPlayerFactory.applyPlaybackSpeed(player, sp)
+                                        applySpeedAction(sp)
                                         onPersistPreferences(picturePreset, sp, qualityCap.label)
                                         activeSheet = null
                                     },
                                     label = { Text("${sp}x") },
-                                    modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = PlexoCrimson,
+                                        selectedLabelColor = Color.White,
+                                        containerColor = ElevatedSlate,
+                                        labelColor = TextSecondary,
+                                    ),
+                                    modifier = Modifier
+                                        .then(if (index == 3) Modifier.focusRequester(speedFocusRequester) else Modifier)
+                                        .tvFocusHighlight(RoundedCornerShape(10.dp))
+                                        .testTag("speed_chip_${sp}"),
                                 )
                             }
+                        }
+                        TvStepSliderControl(
+                            value = playbackSpeed.coerceIn(0.25f, 2.0f),
+                            valueRange = 0.25f..2.0f,
+                            step = 0.25f,
+                            onValueChange = { sp ->
+                                val snapped = (kotlin.math.round(sp * 4f) / 4f).coerceIn(0.25f, 2.0f)
+                                applySpeedAction(snapped)
+                                onPersistPreferences(picturePreset, snapped, qualityCap.label)
+                            },
+                        )
+                    }
+
+                    PlayerSheetType.ENGINE -> {
+                        Text(strings.playerEngineLabel, style = MaterialTheme.typography.titleLarge, color = TextPrimary)
+                        listOf(
+                            PlayerEngineMode.EXOPLAYER to strings.exoPlayerLabel,
+                            PlayerEngineMode.VLC to strings.vlcPlayerLabel,
+                        ).forEach { (mode, label) ->
+                            val selected = playerEngine == mode
+                            FilterChip(
+                                selected = selected,
+                                onClick = {
+                                    onSwitchPlayerEngine(mode)
+                                    activeSheet = null
+                                },
+                                label = {
+                                    Text(
+                                        text = label,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                    )
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = LiveEmerald,
+                                    selectedLabelColor = ObsidianBlack,
+                                    containerColor = ElevatedSlate,
+                                    labelColor = TextPrimary,
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .tvFocusHighlight(RoundedCornerShape(10.dp))
+                                    .testTag("engine_option_${mode.name}"),
+                            )
                         }
                     }
 

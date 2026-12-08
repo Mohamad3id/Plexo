@@ -162,6 +162,9 @@ fun PlexoRootApp(
     val notificationsEnabled by viewModel.notificationsEnabled.collectAsStateWithLifecycle()
     val activeServerId by viewModel.activeServerId.collectAsStateWithLifecycle()
     val savedServers by viewModel.savedServers.collectAsStateWithLifecycle()
+    val activeServer by viewModel.activeServer.collectAsStateWithLifecycle()
+    val playerEngine by viewModel.playerEngine.collectAsStateWithLifecycle()
+    val weatherInfo by viewModel.weatherInfo.collectAsStateWithLifecycle()
     val profiles by viewModel.profiles.collectAsStateWithLifecycle()
     val activeProfile by viewModel.activeProfile.collectAsStateWithLifecycle()
     val fullCatalog by viewModel.catalog.collectAsStateWithLifecycle()
@@ -303,12 +306,14 @@ fun PlexoRootApp(
                 config = activePlayback!!,
                 initialPreset = preset,
                 initialSpeed = activeProfile?.defaultPlaybackSpeed ?: 1.0f,
+                playerEngine = playerEngine,
                 liveChannels = liveChannels,
                 epgMap = channelEpgMap,
                 subtitleStyle = subtitleStyle,
                 isInPipMode = isInPipMode,
                 canEnterPip = canEnterPip,
                 onEnterPip = onEnterPipRequest,
+                onSwitchPlayerEngine = viewModel::setPlayerEngine,
                 onUpdateSubtitleStyle = viewModel::updateSubtitleStyle,
                 onSelectLiveChannel = { ch -> viewModel.startPlayback(ch) },
                 onPreviousChannel = { viewModel.switchLiveChannel(-1) },
@@ -402,6 +407,7 @@ fun PlexoRootApp(
                         serverSpeedReport = serverSpeedReport,
                         parentalPin = parentalPin,
                         lockedCategories = lockedCategories,
+                        playerEngine = playerEngine,
                         onBack = { showSettingsScreen = false },
                         onOpenProfileSwitcher = { showProfileSheet = true },
                         onOpenProfileDetails = {
@@ -417,6 +423,7 @@ fun PlexoRootApp(
                         onSaveCategoryConfigs = viewModel::saveCategoryConfigs,
                         onResetCategoryConfigs = viewModel::resetCategoryConfigs,
                         onSetLanguage = viewModel::setAppLanguage,
+                        onSetPlayerEngine = viewModel::setPlayerEngine,
                         onToggleNotifications = viewModel::setNotificationsEnabled,
                         onCheckNewReleases = viewModel::triggerReleaseCheckNotification,
                         onRefreshServerCatalog = viewModel::refreshServerCatalog,
@@ -605,6 +612,9 @@ fun PlexoRootApp(
                                             watchHistory = watchHistory,
                                             favoriteIds = favoriteIds,
                                             isKidsMode = isKids,
+                                            activeServer = activeServer,
+                                            weatherInfo = weatherInfo,
+                                            onRefreshWeather = viewModel::refreshWeatherInfo,
                                             onSelectMedia = { id ->
                                                 viewModel.openMediaDetail(id)
                                                 showDetailScreen = true
@@ -619,6 +629,8 @@ fun PlexoRootApp(
                                             onOpenQrPairing = { openQrModal(QrSheetTab.PAIR_SHOW) },
                                             onOpenShareAppQr = { openQrModal(QrSheetTab.SHARE_APP) },
                                             onOpenSettings = { showSettingsScreen = true },
+                                            onSwitchServer = performLogout,
+                                            onExitApp = performExitApp,
                                         )
 
                                         PlexoTab.LIVE -> LiveTvScreen(
