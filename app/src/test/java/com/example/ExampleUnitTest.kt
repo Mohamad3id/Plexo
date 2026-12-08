@@ -3,6 +3,7 @@ package com.example
 import com.example.data.local.ServerConnectionEntity
 import com.example.data.local.ServerExpiryState
 import com.example.data.local.WatchHistoryEntity
+import com.example.data.network.AppUpdateChecker
 import com.example.data.network.OpenDemoCatalog
 import com.example.data.network.WeatherLocationService
 import com.example.data.network.XtreamClient
@@ -309,5 +310,70 @@ class ExampleUnitTest {
         assertEquals(WeatherCondition.STORM, WeatherLocationService.mapWmoCode(95))
         assertEquals(PlayerEngineMode.EXOPLAYER, PlayerEngineMode.entries.first())
         assertTrue(PlayerEngineMode.VLC in PlayerEngineMode.entries)
+    }
+
+    @Test
+    fun appUpdateChecker_detectsVersionCodeSemVerAndRollingLatestTimestamps() {
+        assertEquals("1.2.4", AppUpdateChecker.extractSemVerString("v1.2.4-hotfix"))
+        assertTrue(AppUpdateChecker.compareSemanticVersions("1.2.0", "1.1.9") > 0)
+        assertEquals(0, AppUpdateChecker.compareSemanticVersions("1.1.0", "1.1"))
+        assertTrue(AppUpdateChecker.parseIsoUtcMillis("2026-12-08T10:15:30Z") > 0L)
+
+        // Higher versionCode should always trigger update
+        val byCode = AppUpdateChecker.evaluateUpdate(
+            currentVersionName = "1.1.0",
+            currentVersionCode = 2,
+            localBuildEpochMs = 1_796_764_353_000L,
+            remoteVersionName = "1.1.5",
+            remoteVersionCode = 105,
+            releaseTag = "latest",
+            downloadUrl = "https://github.com/Mohamad3id/Plexo/releases/latest/download/Plexo-latest.apk",
+            releaseNotes = "Bug fixes",
+            assetUpdatedAtMs = 1_796_764_353_000L,
+        )
+        assertTrue(byCode.isUpdateAvailable)
+        assertEquals("1.1.5", byCode.latestVersionName)
+
+        // Higher semver with null remoteVersionCode should trigger update
+        val bySemVer = AppUpdateChecker.evaluateUpdate(
+            currentVersionName = "1.1.0",
+            currentVersionCode = 2,
+            localBuildEpochMs = 1_796_764_353_000L,
+            remoteVersionName = "v1.2.0",
+            remoteVersionCode = null,
+            releaseTag = "v1.2.0",
+            downloadUrl = "https://github.com/Mohamad3id/Plexo/releases/latest/download/Plexo-latest.apk",
+            releaseNotes = "",
+            assetUpdatedAtMs = 0L,
+        )
+        assertTrue(bySemVer.isUpdateAvailable)
+
+        // Same versionCode + old asset timestamp should NOT trigger update
+        val sameBuild = AppUpdateChecker.evaluateUpdate(
+            currentVersionName = "1.1.5",
+            currentVersionCode = 105,
+            localBuildEpochMs = 1_796_764_353_000L,
+            remoteVersionName = "1.1.5",
+            remoteVersionCode = 105,
+            releaseTag = "latest",
+            downloadUrl = "https://github.com/Mohamad3id/Plexo/releases/latest/download/Plexo-latest.apk",
+            releaseNotes = "",
+            assetUpdatedAtMs = 1_796_764_353_000L,
+        )
+        assertFalse(sameBuild.isUpdateAvailable)
+
+        // Legacy rolling release without semver/code should detect when asset is >12 min newer
+        val rollingNewer = AppUpdateChecker.evaluateUpdate(
+            currentVersionName = "1.1.0",
+            currentVersionCode = 2,
+            localBuildEpochMs = 1_796_764_353_000L,
+            remoteVersionName = "latest",
+            remoteVersionCode = null,
+            releaseTag = "latest",
+            downloadUrl = "https://github.com/Mohamad3id/Plexo/releases/latest/download/Plexo-latest.apk",
+            releaseNotes = "",
+            assetUpdatedAtMs = 1_796_764_353_000L + 20 * 60_000L,
+        )
+        assertTrue(rollingNewer.isUpdateAvailable)
     }
 }

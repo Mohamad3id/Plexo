@@ -13,12 +13,17 @@ android {
   namespace = "com.example"
   compileSdk { version = release(36) { minorApiLevel = 1 } }
 
+  val ciVersionCode = (project.findProperty("plexoVersionCode") as? String)?.toIntOrNull() ?: 2
+  val ciVersionName = (project.findProperty("plexoVersionName") as? String)?.takeIf { it.isNotBlank() } ?: "1.1.0"
+  val ciBuildEpochMs = (project.findProperty("plexoBuildEpochMs") as? String)?.toLongOrNull() ?: 1_796_764_353_000L
+
   defaultConfig {
     applicationId = "com.aistudio.plexo.m3d9kx"
     minSdk = 24
     targetSdk = 36
-    versionCode = 1
-    versionName = "1.0"
+    versionCode = ciVersionCode
+    versionName = ciVersionName
+    buildConfigField("long", "BUILD_EPOCH_MS", "${ciBuildEpochMs}L")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

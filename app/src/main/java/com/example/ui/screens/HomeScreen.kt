@@ -30,6 +30,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AcUnit
 import androidx.compose.material.icons.filled.ChildCare
 import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Grain
@@ -81,6 +82,7 @@ import com.example.data.local.ServerConnectionEntity
 import com.example.data.local.WatchHistoryEntity
 import com.example.data.translation.LocalMetadataTranslator
 import com.example.localization.PlexoStrings
+import com.example.model.AppUpdateInfo
 import com.example.model.MediaItem
 import com.example.model.MediaType
 import com.example.model.WeatherCondition
@@ -117,7 +119,9 @@ fun HomeScreen(
     isKidsMode: Boolean = false,
     activeServer: ServerConnectionEntity? = null,
     weatherInfo: WeatherInfo? = null,
+    appUpdateInfo: AppUpdateInfo? = null,
     onRefreshWeather: () -> Unit = {},
+    onOpenAppUpdateDialog: () -> Unit = {},
     onSelectMedia: (String) -> Unit,
     onPlayNow: (MediaItem) -> Unit,
     onResumeHistory: (WatchHistoryEntity) -> Unit,
@@ -288,6 +292,20 @@ fun HomeScreen(
                             subtitle = subTitle,
                             accent = subColor,
                             testTag = "home_subscription_chip",
+                        )
+                    }
+                }
+
+                // App Update Available Badge
+                if (appUpdateInfo?.isUpdateAvailable == true) {
+                    item(key = "status_app_update") {
+                        HomeInfoChip(
+                            icon = Icons.Default.Download,
+                            title = "${strings.newVersionLabel}: v${appUpdateInfo.latestVersionName}",
+                            subtitle = strings.downloadUpdateAction,
+                            accent = LiveEmerald,
+                            onClick = onOpenAppUpdateDialog,
+                            testTag = "home_app_update_chip",
                         )
                     }
                 }

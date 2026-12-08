@@ -85,10 +85,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.data.local.ProfileCategoryConfigEntity
 import com.example.data.local.UserProfileEntity
 import com.example.localization.PlexoStrings
 import com.example.model.AppLanguage
+import com.example.model.AppUpdateInfo
 import com.example.model.CategoryOrderHelper
 import com.example.model.MediaItem
 import com.example.model.MediaType
@@ -126,6 +128,11 @@ fun AppSettingsScreen(
     parentalPin: String = "",
     lockedCategories: Set<String> = emptySet(),
     playerEngine: PlayerEngineMode = PlayerEngineMode.EXOPLAYER,
+    appUpdateInfo: AppUpdateInfo? = null,
+    isCheckingAppUpdate: Boolean = false,
+    appUpdateStatusMessage: String? = null,
+    onCheckForAppUpdate: () -> Unit = {},
+    onOpenAppUpdateDialog: () -> Unit = {},
     onBack: () -> Unit,
     onOpenProfileSwitcher: () -> Unit,
     onOpenProfileDetails: () -> Unit,
@@ -816,10 +823,56 @@ fun AppSettingsScreen(
                             color = TextPrimary,
                         )
                         Text(
-                            text = "Repository: https://github.com/Mohamad3id/Plexo.git\nMaintainer: Mohamad Eid (mohamd3id@gmail.com)\nEngine: Android Media3 ExoPlayer & LibVLC • Jetpack Compose • API 24–36",
+                            text = "Repository: https://github.com/Mohamad3id/Plexo.git\nMaintainer: Mohamad Eid (mohamd3id@gmail.com)\nEngine: Android Media3 ExoPlayer & LibVLC • Jetpack Compose • API 24–36\n${strings.currentVersionLabel}: v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary,
                         )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Button(
+                            onClick = {
+                                if (appUpdateInfo?.isUpdateAvailable == true) {
+                                    onOpenAppUpdateDialog()
+                                } else {
+                                    onCheckForAppUpdate()
+                                }
+                            },
+                            enabled = !isCheckingAppUpdate,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (appUpdateInfo?.isUpdateAvailable == true) LiveEmerald else MidnightSurface,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .tvFocusHighlight(RoundedCornerShape(12.dp))
+                                .testTag("settings_check_app_update_button"),
+                        ) {
+                            if (isCheckingAppUpdate) {
+                                CircularProgressIndicator(color = RoyalGold, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            } else {
+                                Icon(
+                                    imageVector = if (appUpdateInfo?.isUpdateAvailable == true) Icons.Default.Download else Icons.Default.Refresh,
+                                    contentDescription = null,
+                                    tint = if (appUpdateInfo?.isUpdateAvailable == true) ObsidianBlack else RoyalGold,
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = when {
+                                    isCheckingAppUpdate -> strings.checkingUpdatesMessage
+                                    appUpdateInfo?.isUpdateAvailable == true -> "${strings.downloadUpdateAction} (v${appUpdateInfo.latestVersionName})"
+                                    else -> strings.checkAppUpdatesAction
+                                },
+                                color = if (appUpdateInfo?.isUpdateAvailable == true) ObsidianBlack else TextPrimary,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        if (!appUpdateStatusMessage.isNullOrBlank()) {
+                            Text(
+                                text = appUpdateStatusMessage,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (appUpdateInfo?.isUpdateAvailable == true) LiveEmerald else RoyalGold,
+                            )
+                        }
                     }
                 }
             }

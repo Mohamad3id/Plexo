@@ -179,6 +179,15 @@ data class PlexoStrings(
     val weatherStormLabel: String,
     val weatherFogLabel: String,
     val weatherSnowLabel: String,
+    val appUpdateAvailableTitle: String,
+    val currentVersionLabel: String,
+    val newVersionLabel: String,
+    val downloadUpdateAction: String,
+    val skipVersionAction: String,
+    val remindLaterAction: String,
+    val checkAppUpdatesAction: String,
+    val upToDateMessage: String,
+    val checkingUpdatesMessage: String,
 )
 
 fun resolveStrings(appLanguage: AppLanguage): PlexoStrings {
@@ -365,6 +374,15 @@ fun resolveStrings(appLanguage: AppLanguage): PlexoStrings {
             weatherStormLabel = "عاصف",
             weatherFogLabel = "ضباب",
             weatherSnowLabel = "ثلجي",
+            appUpdateAvailableTitle = "يتوفر تحديث جديد لتطبيق Plexo",
+            currentVersionLabel = "الإصدار الحالي",
+            newVersionLabel = "الإصدار الجديد",
+            downloadUpdateAction = "تحميل وتحديث الآن",
+            skipVersionAction = "تجاهل هذا الإصدار",
+            remindLaterAction = "لاحقاً",
+            checkAppUpdatesAction = "فحص تحديثات التطبيق",
+            upToDateMessage = "أنت تستخدم أحدث إصدار من التطبيق بالفعل",
+            checkingUpdatesMessage = "جاري التحقق من التحديثات...",
         )
     } else {
         PlexoStrings(
@@ -543,6 +561,15 @@ fun resolveStrings(appLanguage: AppLanguage): PlexoStrings {
             weatherStormLabel = "Storm",
             weatherFogLabel = "Fog",
             weatherSnowLabel = "Snow",
+            appUpdateAvailableTitle = "New Plexo App Update Available",
+            currentVersionLabel = "Current Version",
+            newVersionLabel = "New Version",
+            downloadUpdateAction = "Download & Update",
+            skipVersionAction = "Skip Version",
+            remindLaterAction = "Later",
+            checkAppUpdatesAction = "Check for App Updates",
+            upToDateMessage = "You are already running the latest app version",
+            checkingUpdatesMessage = "Checking for updates...",
         )
     }
 }

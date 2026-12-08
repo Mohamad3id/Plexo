@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.PictureInPictureParams
 import android.content.Intent
 import android.content.res.Configuration
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.util.Rational
@@ -11,25 +12,41 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import android.widget.Toast
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -44,6 +61,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -59,6 +77,7 @@ import com.example.ui.components.QrPairingSheet
 import com.example.ui.components.QrSheetTab
 import com.example.ui.components.TopNavTabItem
 import com.example.ui.components.rememberIsTvDevice
+import com.example.ui.components.tvFocusHighlight
 import com.example.ui.screens.AppSettingsScreen
 import com.example.ui.screens.CatalogGridScreen
 import com.example.ui.screens.DownloadsScreen
@@ -70,10 +89,14 @@ import com.example.ui.screens.MediaDetailScreen
 import com.example.ui.screens.PlayerScreen
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.SmartSearchScreen
+import com.example.ui.theme.BorderSubtle
+import com.example.ui.theme.ElevatedSlate
+import com.example.ui.theme.LiveEmerald
 import com.example.ui.theme.MidnightSurface
 import com.example.ui.theme.ObsidianBlack
 import com.example.ui.theme.PlexoCrimson
 import com.example.ui.theme.PlexoTheme
+import com.example.ui.theme.RoyalGold
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.viewmodel.PlexoViewModel
@@ -165,6 +188,10 @@ fun PlexoRootApp(
     val activeServer by viewModel.activeServer.collectAsStateWithLifecycle()
     val playerEngine by viewModel.playerEngine.collectAsStateWithLifecycle()
     val weatherInfo by viewModel.weatherInfo.collectAsStateWithLifecycle()
+    val appUpdateInfo by viewModel.appUpdateInfo.collectAsStateWithLifecycle()
+    val appUpdateDialogVisible by viewModel.appUpdateDialogVisible.collectAsStateWithLifecycle()
+    val isCheckingAppUpdate by viewModel.isCheckingAppUpdate.collectAsStateWithLifecycle()
+    val appUpdateStatusMessage by viewModel.appUpdateStatusMessage.collectAsStateWithLifecycle()
     val profiles by viewModel.profiles.collectAsStateWithLifecycle()
     val activeProfile by viewModel.activeProfile.collectAsStateWithLifecycle()
     val fullCatalog by viewModel.catalog.collectAsStateWithLifecycle()
@@ -408,6 +435,11 @@ fun PlexoRootApp(
                         parentalPin = parentalPin,
                         lockedCategories = lockedCategories,
                         playerEngine = playerEngine,
+                        appUpdateInfo = appUpdateInfo,
+                        isCheckingAppUpdate = isCheckingAppUpdate,
+                        appUpdateStatusMessage = appUpdateStatusMessage,
+                        onCheckForAppUpdate = { viewModel.checkForAppUpdate(manual = true) },
+                        onOpenAppUpdateDialog = viewModel::openAppUpdateDialog,
                         onBack = { showSettingsScreen = false },
                         onOpenProfileSwitcher = { showProfileSheet = true },
                         onOpenProfileDetails = {
@@ -614,7 +646,9 @@ fun PlexoRootApp(
                                             isKidsMode = isKids,
                                             activeServer = activeServer,
                                             weatherInfo = weatherInfo,
+                                            appUpdateInfo = appUpdateInfo,
                                             onRefreshWeather = viewModel::refreshWeatherInfo,
+                                            onOpenAppUpdateDialog = viewModel::openAppUpdateDialog,
                                             onSelectMedia = { id ->
                                                 viewModel.openMediaDetail(id)
                                                 showDetailScreen = true
@@ -823,6 +857,109 @@ fun PlexoRootApp(
                 onDismiss = {
                     showQrPairingSheet = false
                     viewModel.stopQrPairing()
+                },
+            )
+        }
+
+        val availableUpdate = appUpdateInfo
+        if (appUpdateDialogVisible && availableUpdate != null && availableUpdate.isUpdateAvailable && activePlayback == null) {
+            AlertDialog(
+                onDismissRequest = viewModel::dismissAppUpdateDialog,
+                containerColor = ElevatedSlate,
+                titleContentColor = TextPrimary,
+                textContentColor = TextSecondary,
+                shape = RoundedCornerShape(20.dp),
+                title = {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Icon(Icons.Default.Download, contentDescription = null, tint = LiveEmerald)
+                        Text(
+                            text = strings.appUpdateAvailableTitle,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = TextPrimary,
+                        )
+                    }
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "${strings.currentVersionLabel}: v${availableUpdate.currentVersionName} (${availableUpdate.currentVersionCode})",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary,
+                        )
+                        Text(
+                            text = buildString {
+                                append("${strings.newVersionLabel}: v${availableUpdate.latestVersionName}")
+                                availableUpdate.latestVersionCode?.let { append(" ($it)") }
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = LiveEmerald,
+                        )
+                        if (availableUpdate.releaseNotes.isNotBlank()) {
+                            Text(
+                                text = availableUpdate.releaseNotes.take(260),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary,
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        OutlinedButton(
+                            onClick = {
+                                viewModel.dismissAppUpdateDialog()
+                                openQrModal(QrSheetTab.SHARE_APP)
+                            },
+                            border = BorderStroke(1.dp, BorderSubtle),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .tvFocusHighlight(RoundedCornerShape(12.dp))
+                                .testTag("app_update_qr_button"),
+                        ) {
+                            Icon(Icons.Default.QrCode2, contentDescription = null, tint = RoyalGold)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(strings.shareLinkAction, color = RoyalGold)
+                        }
+                        TextButton(
+                            onClick = viewModel::skipCurrentAppUpdate,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .tvFocusHighlight(RoundedCornerShape(12.dp))
+                                .testTag("app_update_skip_button"),
+                        ) {
+                            Text(strings.skipVersionAction, color = TextSecondary)
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            runCatching {
+                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(availableUpdate.downloadUrl)).apply {
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                }
+                                context.startActivity(intent)
+                            }
+                            viewModel.dismissAppUpdateDialog()
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = LiveEmerald),
+                        modifier = Modifier
+                            .tvFocusHighlight(RoundedCornerShape(12.dp))
+                            .testTag("app_update_download_button"),
+                    ) {
+                        Icon(Icons.Default.Download, contentDescription = null, tint = ObsidianBlack)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(strings.downloadUpdateAction, color = ObsidianBlack, fontWeight = FontWeight.Bold)
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = viewModel::dismissAppUpdateDialog,
+                        modifier = Modifier
+                            .tvFocusHighlight(RoundedCornerShape(12.dp))
+                            .testTag("app_update_later_button"),
+                    ) {
+                        Text(strings.remindLaterAction, color = TextPrimary)
+                    }
                 },
             )
         }

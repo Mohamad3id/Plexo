@@ -31,6 +31,7 @@ class PreferencesManager(private val context: Context) {
         val SUBTITLE_COLOR = stringPreferencesKey("subtitle_color")
         val EPG_REMINDERS_CSV = stringPreferencesKey("epg_reminders_csv")
         val PLAYER_ENGINE = stringPreferencesKey("player_engine")
+        val SKIPPED_UPDATE_FINGERPRINT = stringPreferencesKey("skipped_update_fingerprint")
     }
 
     val activeServerId: Flow<Long?> = context.dataStore.data.map { prefs ->
@@ -90,6 +91,10 @@ class PreferencesManager(private val context: Context) {
     val playerEngine: Flow<PlayerEngineMode> = context.dataStore.data.map { prefs ->
         val raw = prefs[Keys.PLAYER_ENGINE] ?: PlayerEngineMode.EXOPLAYER.name
         PlayerEngineMode.entries.firstOrNull { it.name == raw } ?: PlayerEngineMode.EXOPLAYER
+    }
+
+    val skippedUpdateFingerprint: Flow<String> = context.dataStore.data.map { prefs ->
+        prefs[Keys.SKIPPED_UPDATE_FINGERPRINT].orEmpty()
     }
 
     suspend fun setActiveServer(serverId: Long?) {
@@ -174,6 +179,13 @@ class PreferencesManager(private val context: Context) {
     suspend fun setPlayerEngine(engine: PlayerEngineMode) {
         context.dataStore.edit { prefs ->
             prefs[Keys.PLAYER_ENGINE] = engine.name
+        }
+    }
+
+    suspend fun setSkippedUpdateFingerprint(fingerprint: String) {
+        context.dataStore.edit { prefs ->
+            if (fingerprint.isBlank()) prefs.remove(Keys.SKIPPED_UPDATE_FINGERPRINT)
+            else prefs[Keys.SKIPPED_UPDATE_FINGERPRINT] = fingerprint
         }
     }
 }

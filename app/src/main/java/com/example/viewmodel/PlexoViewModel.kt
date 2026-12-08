@@ -4,6 +4,7 @@ import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
 import com.example.data.PlexoRepository
 import com.example.data.local.EpisodeEntity
 import com.example.data.local.OfflineDownloadEntity
@@ -14,6 +15,7 @@ import com.example.data.local.UserProfileEntity
 import com.example.data.local.WatchHistoryEntity
 import com.example.data.local.WatchlistEntity
 import com.example.data.local.WatchlistItemEntity
+import com.example.data.network.AppUpdateChecker
 import com.example.data.network.WeatherLocationService
 import com.example.data.sync.QrMatrixData
 import com.example.data.sync.QrSyncManager
@@ -21,6 +23,7 @@ import com.example.data.translation.LocalizedMediaMetadata
 import com.example.localization.PlexoStrings
 import com.example.localization.resolveStrings
 import com.example.model.AppLanguage
+import com.example.model.AppUpdateInfo
 import com.example.model.AuthMethod
 import com.example.model.CategoryOrderHelper
 import com.example.model.ChannelEpgSummary
@@ -45,6 +48,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
@@ -239,8 +243,21 @@ class PlexoViewModel @JvmOverloads constructor(
     private val _weatherInfo = MutableStateFlow<WeatherInfo?>(null)
     val weatherInfo: StateFlow<WeatherInfo?> = _weatherInfo.asStateFlow()
 
+    private val _appUpdateInfo = MutableStateFlow<AppUpdateInfo?>(null)
+    val appUpdateInfo: StateFlow<AppUpdateInfo?> = _appUpdateInfo.asStateFlow()
+
+    private val _appUpdateDialogVisible = MutableStateFlow(false)
+    val appUpdateDialogVisible: StateFlow<Boolean> = _appUpdateDialogVisible.asStateFlow()
+
+    private val _isCheckingAppUpdate = MutableStateFlow(false)
+    val isCheckingAppUpdate: StateFlow<Boolean> = _isCheckingAppUpdate.asStateFlow()
+
+    private val _appUpdateStatusMessage = MutableStateFlow<String?>(null)
+    val appUpdateStatusMessage: StateFlow<String?> = _appUpdateStatusMessage.asStateFlow()
+
     init {
         refreshWeatherInfo()
+        checkForAppUpdate(manual = false)
         viewModelScope.launch {
             activeServerId.collectLatest { sid ->
                 if (sid != null) {
@@ -248,6 +265,52 @@ class PlexoViewModel @JvmOverloads constructor(
                 } else {
                     _serverSpeedReport.value = ServerSpeedReport()
                 }
+            }
+        }
+    }
+
+    fun checkForAppUpdate(manual: Boolean = true) {
+        viewModelScope.launch {
+            _isCheckingAppUpdate.value = true
+            if (manual) {
+                _appUpdateStatusMessage.value = null
+            }
+            val result = AppUpdateChecker.checkLatestRelease(
+                currentVersionName = BuildConfig.VERSION_NAME,
+                currentVersionCode = BuildConfig.VERSION_CODE,
+                localBuildEpochMs = BuildConfig.BUILD_EPOCH_MS,
+            )
+            _isCheckingAppUpdate.value = false
+            _appUpdateInfo.value = result
+            if (result != null && result.isUpdateAvailable) {
+                val skipped = repository.prefs.skippedUpdateFingerprint.first()
+                if (manual || result.releaseFingerprint != skipped) {
+                    _appUpdateDialogVisible.value = true
+                }
+            } else if (manual) {
+                _appUpdateStatusMessage.value = "${strings.value.upToDateMessage} (v${BuildConfig.VERSION_NAME})"
+            }
+        }
+    }
+
+    fun openAppUpdateDialog() {
+        if (_appUpdateInfo.value?.isUpdateAvailable == true) {
+            _appUpdateDialogVisible.value = true
+        } else {
+            checkForAppUpdate(manual = true)
+        }
+    }
+
+    fun dismissAppUpdateDialog() {
+        _appUpdateDialogVisible.value = false
+    }
+
+    fun skipCurrentAppUpdate() {
+        val fp = _appUpdateInfo.value?.releaseFingerprint.orEmpty()
+        _appUpdateDialogVisible.value = false
+        if (fp.isNotBlank()) {
+            viewModelScope.launch {
+                repository.prefs.setSkippedUpdateFingerprint(fp)
             }
         }
     }

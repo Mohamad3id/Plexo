@@ -185,3 +185,16 @@ data class SubtitleStyleConfig(
     val fontSizeSp: Float = 18f,
     val colorOption: SubtitleColorOption = SubtitleColorOption.WHITE,
 )
+
+data class AppUpdateInfo(
+    val currentVersionName: String,
+    val currentVersionCode: Int,
+    val latestVersionName: String,
+    val latestVersionCode: Int?,
+    val releaseTag: String,
+    val downloadUrl: String,
+    val releaseNotes: String,
+    val assetUpdatedAtMs: Long,
+    val releaseFingerprint: String,
+    val isUpdateAvailable: Boolean,
+)

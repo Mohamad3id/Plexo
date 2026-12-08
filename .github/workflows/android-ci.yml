@@ -36,21 +36,47 @@ jobs:
             keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           fi
 
-      - name: Compile & Verify Android APK (API 36)
-        run: ./gradlew :app:assembleDebug :app:testDebugUnitTest --tests "com.example.ExampleUnitTest"
+      - name: Compute Release Version Metadata
+        id: ver
+        run: |
+          RUN_NUM=${{ github.run_number }}
+          VCODE=$((100 + RUN_NUM))
+          VNAME="1.1.${RUN_NUM}"
+          NOW_MS=$(($(date +%s) * 1000))
+          echo "version_code=${VCODE}" >> $GITHUB_OUTPUT
+          echo "version_name=${VNAME}" >> $GITHUB_OUTPUT
+          echo "build_epoch_ms=${NOW_MS}" >> $GITHUB_OUTPUT
 
-      - name: Prepare Direct Install APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk Plexo-latest.apk
+      - name: Compile & Verify Android APK (API 36)
+        run: ./gradlew :app:assembleDebug :app:testDebugUnitTest --tests "com.example.ExampleUnitTest" -PplexoVersionCode=${{ steps.ver.outputs.version_code }} -PplexoVersionName=${{ steps.ver.outputs.version_name }} -PplexoBuildEpochMs=${{ steps.ver.outputs.build_epoch_ms }}
+
+      - name: Prepare Direct Install APK & Version Manifest
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk Plexo-latest.apk
+          cat <<EOF > version.json
+          {
+            "versionCode": ${{ steps.ver.outputs.version_code }},
+            "versionName": "${{ steps.ver.outputs.version_name }}",
+            "buildEpochMs": ${{ steps.ver.outputs.build_epoch_ms }},
+            "downloadUrl": "https://github.com/${{ github.repository }}/releases/latest/download/Plexo-latest.apk",
+            "notes": "Plexo v${{ steps.ver.outputs.version_name }} (Build ${{ steps.ver.outputs.version_code }})"
+          }
+          EOF
 
       - name: Publish Direct APK Download Release
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: Plexo Latest APK
+          name: Plexo v${{ steps.ver.outputs.version_name }}
           body: |
+            Plexo-Version: ${{ steps.ver.outputs.version_name }}
+            Plexo-Version-Code: ${{ steps.ver.outputs.version_code }}
+            Plexo-Build-Epoch: ${{ steps.ver.outputs.build_epoch_ms }}
             Direct Android APK installer for Mobile, Google TV, Android TV & Firestick.
             Direct link: https://github.com/${{ github.repository }}/releases/latest/download/Plexo-latest.apk
-          files: Plexo-latest.apk
+          files: |
+            Plexo-latest.apk
+            version.json
           overwrite_files: true
           make_latest: true
