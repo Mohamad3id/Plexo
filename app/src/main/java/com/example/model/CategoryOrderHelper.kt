@@ -89,6 +89,38 @@ object CategoryOrderHelper {
         }
     }
 
+    private val genreKeywordMap: Map<String, List<String>> = mapOf(
+        "drama" to listOf("drama", "dramatic", "دراما", "درامي", "تراجيد", "اجتماعي", "tragedy"),
+        "horror" to listOf("horror", "scary", "slasher", "رعب", "مرعب", "مخيف"),
+        "action" to listOf("action", "أكشن", "اكشن", "أكشين", "حركة", "قتال", "معارك", "إثارة وقتال"),
+        "sci-fi" to listOf("sci-fi", "scifi", "sci fi", "science fiction", "خيال علمي", "الخيال العلمي", "فضاء"),
+        "comedy" to listOf("comedy", "comic", "funny", "كوميديا", "كوميدي", "كوميد", "ساخر"),
+        "adventure" to listOf("adventure", "مغامرة", "مغامرات", "مغامر"),
+        "crime" to listOf("crime", "criminal", "detective", "gangster", "جريمة", "جرائم", "مافيا", "عصابات", "بوليسي"),
+        "romance" to listOf("romance", "romantic", "love", "رومانسي", "رومانسية", "رومانس", "حب"),
+        "family" to listOf("family", "عائلي", "عائلة", "اسري", "أسري"),
+        "documentary" to listOf("documentary", "docu", "وثائقي", "وثائقية", "وثائقيات"),
+        "kids" to listOf("kids", "kid", "children", "child", "أطفال", "اطفال", "طفل", "كرتون", "cartoon"),
+        "anime" to listOf("anime", "animation", "animated", "أنيمي", "انيمي", "أنمي", "انمي", "رسوم متحركة"),
+        "thriller" to listOf("thriller", "suspense", "mystery", "إثارة", "اثارة", "تشويق", "غموض"),
+    )
+
+    fun matchesGenre(item: MediaItem, genreFilter: String): Boolean {
+        val clean = genreFilter.trim()
+        if (clean.isEmpty() || clean.equals("ALL", ignoreCase = true)) return true
+        val normalizedKey = clean.lowercase(Locale.ROOT)
+        val synonyms = genreKeywordMap[normalizedKey] ?: listOf(normalizedKey)
+        val hay = (
+            item.genres +
+                item.categoryName +
+                item.genres.flatMap { g ->
+                    val gl = g.trim().lowercase(Locale.ROOT)
+                    genreKeywordMap.entries.firstOrNull { (_, kws) -> kws.any { gl.contains(it) } }?.value ?: emptyList()
+                }
+            ).joinToString(" | ").lowercase(Locale.ROOT)
+        return synonyms.any { kw -> hay.contains(kw) }
+    }
+
     fun applyCatalogSortAndFilter(
         items: List<MediaItem>,
         sortMode: CatalogSortMode,
@@ -116,10 +148,8 @@ object CategoryOrderHelper {
             }
             val matchesRating = item.rating >= minRating
             val matchesOriginRegion = matchesOrigin(item, originFilter)
-            val matchesGenre = genreFilter == "ALL" ||
-                item.genres.any { it.contains(genreFilter, ignoreCase = true) } ||
-                item.categoryName.contains(genreFilter, ignoreCase = true)
-            matchesCat && matchesQuick && matchesYear && matchesRating && matchesOriginRegion && matchesGenre
+            val matchesGenreFilter = matchesGenre(item, genreFilter)
+            matchesCat && matchesQuick && matchesYear && matchesRating && matchesOriginRegion && matchesGenreFilter
         }
 
         val effectiveSort = if (quickFilter == CatalogQuickFilter.LATEST && sortMode == CatalogSortMode.SERVER_ORDER) {
@@ -213,6 +243,34 @@ object CategoryOrderHelper {
 
         return scored.take(limit)
     }
+
+    fun buildPickedMovies(
+        visibleCatalog: List<MediaItem>,
+        watchHistory: List<WatchHistoryEntity>,
+        favoriteIds: Set<String>,
+        searchInterests: List<String>,
+        limit: Int = 18,
+    ): List<MediaItem> = buildPersonalizedRecommendations(
+        visibleCatalog = visibleCatalog.filter { it.type == MediaType.MOVIE },
+        watchHistory = watchHistory,
+        favoriteIds = favoriteIds,
+        searchInterests = searchInterests,
+        limit = limit,
+    )
+
+    fun buildPickedSeries(
+        visibleCatalog: List<MediaItem>,
+        watchHistory: List<WatchHistoryEntity>,
+        favoriteIds: Set<String>,
+        searchInterests: List<String>,
+        limit: Int = 18,
+    ): List<MediaItem> = buildPersonalizedRecommendations(
+        visibleCatalog = visibleCatalog.filter { it.type == MediaType.SERIES },
+        watchHistory = watchHistory,
+        favoriteIds = favoriteIds,
+        searchInterests = searchInterests,
+        limit = limit,
+    )
 
     fun extractServerCategories(
         catalog: List<MediaItem>,

@@ -35,6 +35,9 @@ import com.example.model.PersonCredits
 import com.example.model.PicturePreset
 import com.example.model.PlaybackConfig
 import com.example.model.PlayerEngineMode
+import com.example.model.RemoteColorAction
+import com.example.model.RemoteColorButton
+import com.example.model.RemoteColorShortcutsConfig
 import com.example.model.ServerSpeedReport
 import com.example.model.ServerVersion
 import com.example.model.SubtitleColorOption
@@ -108,6 +111,9 @@ class PlexoViewModel @JvmOverloads constructor(
 
     val playerEngine: StateFlow<PlayerEngineMode> = repository.prefs.playerEngine
         .stateIn(viewModelScope, SharingStarted.Eagerly, PlayerEngineMode.EXOPLAYER)
+
+    val remoteShortcuts: StateFlow<RemoteColorShortcutsConfig> = repository.prefs.remoteShortcuts
+        .stateIn(viewModelScope, SharingStarted.Eagerly, RemoteColorShortcutsConfig())
 
     val profiles: StateFlow<List<UserProfileEntity>> = activeServerId
         .flatMapLatest { sid -> if (sid == null) flowOf(emptyList()) else repository.observeProfiles(sid) }
@@ -185,6 +191,38 @@ class PlexoViewModel @JvmOverloads constructor(
         searchInterests,
     ) { visible, history, favs, searches ->
         CategoryOrderHelper.buildPersonalizedRecommendations(
+            visibleCatalog = visible,
+            watchHistory = history,
+            favoriteIds = favs,
+            searchInterests = searches,
+        )
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val pickedMovies: StateFlow<List<MediaItem>> = combine(
+        visibleCatalog,
+        watchHistory,
+        favoriteIds,
+        searchInterests,
+    ) { visible, history, favs, searches ->
+        CategoryOrderHelper.buildPickedMovies(
+            visibleCatalog = visible,
+            watchHistory = history,
+            favoriteIds = favs,
+            searchInterests = searches,
+        )
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val pickedSeries: StateFlow<List<MediaItem>> = combine(
+        visibleCatalog,
+        watchHistory,
+        favoriteIds,
+        searchInterests,
+    ) { visible, history, favs, searches ->
+        CategoryOrderHelper.buildPickedSeries(
             visibleCatalog = visible,
             watchHistory = history,
             favoriteIds = favs,
@@ -456,6 +494,17 @@ class PlexoViewModel @JvmOverloads constructor(
             } else {
                 _episodes.value = emptyList()
             }
+        }
+    }
+
+    private val promoEnrichedIds = ConcurrentHashMap<String, Boolean>()
+
+    fun enrichMoviePromoMetadata(item: MediaItem) {
+        if (item.type != MediaType.MOVIE) return
+        if (item.director.isNotBlank() && item.cast.isNotEmpty()) return
+        if (promoEnrichedIds.putIfAbsent(item.id, true) != null) return
+        viewModelScope.launch {
+            repository.enrichMediaDetailsIfNeeded(item)
         }
     }
 
@@ -1011,6 +1060,18 @@ class PlexoViewModel @JvmOverloads constructor(
     fun updateSubtitleStyle(fontSizeSp: Float? = null, colorOption: SubtitleColorOption? = null) {
         viewModelScope.launch {
             repository.prefs.updateSubtitleStyle(fontSizeSp, colorOption)
+        }
+    }
+
+    fun setRemoteShortcut(button: RemoteColorButton, action: RemoteColorAction) {
+        viewModelScope.launch {
+            repository.prefs.setRemoteShortcut(button, action)
+        }
+    }
+
+    fun resetRemoteShortcuts() {
+        viewModelScope.launch {
+            repository.prefs.resetRemoteShortcuts()
         }
     }
 

@@ -200,9 +200,7 @@ fun SmartSearchScreen(
                                 item.genres.any { it.lowercase(Locale.ROOT).contains(q) }
                         }
                         val matchesOrigin = CategoryOrderHelper.matchesOrigin(item, selectedOrigin)
-                        val matchesGenre = selectedGenre == "ALL" ||
-                            item.genres.any { it.equals(selectedGenre, ignoreCase = true) } ||
-                            item.categoryName.contains(selectedGenre, ignoreCase = true)
+                        val matchesGenre = CategoryOrderHelper.matchesGenre(item, selectedGenre)
 
                         val matchesYear = when (selectedYearFilter) {
                             "2024+" -> item.year >= 2024

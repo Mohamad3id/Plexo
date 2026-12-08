@@ -37,6 +37,9 @@ import com.example.model.PicturePreset
 import com.example.model.ServerVersion
 import com.example.notifications.PlexoNotificationHelper
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
@@ -515,12 +518,20 @@ class PlexoRepository(private val context: Context) {
     }
 
     suspend fun refreshSavedServersStatus(servers: List<ServerConnectionEntity>) = withContext(Dispatchers.IO) {
-        servers.filter { !it.isDemo && it.serverUrl.isNotBlank() && it.username.isNotBlank() }.forEach { srv ->
-            val info = xtreamClient.fetchAccountStatus(srv.serverUrl, srv.username, srv.password)
-            if (info != null) {
-                dao.updateServer(srv.copy(expDateMs = info.first, accountStatus = info.second))
-            }
+        coroutineScope {
+            servers
+                .filter { !it.isDemo && it.serverUrl.isNotBlank() && it.username.isNotBlank() }
+                .map { srv ->
+                    async {
+                        val info = xtreamClient.fetchAccountStatus(srv.serverUrl, srv.username, srv.password)
+                        if (info != null) {
+                            dao.updateServer(srv.copy(expDateMs = info.first, accountStatus = info.second))
+                        }
+                    }
+                }
+                .awaitAll()
         }
+        Unit
     }
 
     suspend fun refreshActiveServer(serverId: Long, isArabic: Boolean): Result<Int> {

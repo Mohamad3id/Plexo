@@ -104,6 +104,7 @@ fun UnifiedFilterModal(
         "Documentary" to (if (strings.isArabic) "وثائقي" else "Documentary"),
         "Kids" to (if (strings.isArabic) "أطفال" else "Kids"),
         "Anime" to (if (strings.isArabic) "أنيمي" else "Anime"),
+        "Thriller" to (if (strings.isArabic) "إثارة وتشويق" else "Thriller"),
     )
 
     val yearOptions = listOf(

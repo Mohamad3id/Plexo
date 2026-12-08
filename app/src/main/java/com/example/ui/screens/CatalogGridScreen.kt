@@ -42,6 +42,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -93,6 +94,8 @@ fun CatalogGridScreen(
     unlockedCategories: Set<String> = emptySet(),
     onRequestUnlockCategory: (String) -> Unit = {},
     onSelectMedia: (String) -> Unit,
+    onPlayNow: (MediaItem) -> Unit = {},
+    onEnrichFocusedMovie: (MediaItem) -> Unit = {},
     onToggleFavorite: (String) -> Unit,
 ) {
     val isMovies = mediaType == MediaType.MOVIE
@@ -119,6 +122,18 @@ fun CatalogGridScreen(
     var yearFilter by remember(mediaType) { mutableStateOf("ALL") }
     var minRating by remember(mediaType) { mutableDoubleStateOf(0.0) }
     var showUnifiedFilterModal by remember(mediaType) { mutableStateOf(false) }
+    var focusedPromoMovieId by remember(mediaType) { mutableStateOf<String?>(null) }
+
+    val focusedPromoMovie = remember(isMovies, catalog, focusedPromoMovieId) {
+        if (!isMovies) null
+        else focusedPromoMovieId?.let { id -> catalog.firstOrNull { it.id == id && it.type == MediaType.MOVIE } }
+    }
+
+    LaunchedEffect(focusedPromoMovie?.id) {
+        val m = focusedPromoMovie ?: return@LaunchedEffect
+        kotlinx.coroutines.delay(250L)
+        onEnrichFocusedMovie(m)
+    }
 
     val sectionFavorites = remember(orderedItems, favoriteIds) {
         orderedItems.filter { it.id in favoriteIds }
@@ -412,6 +427,20 @@ fun CatalogGridScreen(
                         .fillMaxHeight()
                         .testTag(if (isMovies) "movies_grid" else "series_grid"),
                 ) {
+                    if (focusedPromoMovie != null) {
+                        item(span = { GridItemSpan(maxLineSpan) }, key = "catalog_movie_promo_spotlight") {
+                            MoviePromoSpotlightBanner(
+                                strings = strings,
+                                movie = focusedPromoMovie,
+                                isFavorite = focusedPromoMovie.id in favoriteIds,
+                                onWatchNow = { onPlayNow(focusedPromoMovie) },
+                                onMoreInfo = { onSelectMedia(focusedPromoMovie.id) },
+                                onToggleFavorite = { onToggleFavorite(focusedPromoMovie.id) },
+                                onDismiss = { focusedPromoMovieId = null },
+                            )
+                        }
+                    }
+
                     if (sectionFavorites.isNotEmpty() && activeFilterCount == 0 && selectedCategory == strings.allLabel) {
                         item(span = { GridItemSpan(maxLineSpan) }, key = "inline_section_favorites") {
                             Column {
@@ -430,6 +459,9 @@ fun CatalogGridScreen(
                                             isFavorite = true,
                                             onClick = { onSelectMedia(fav.id) },
                                             onToggleFavorite = { onToggleFavorite(fav.id) },
+                                            onFocused = {
+                                                if (isMovies) focusedPromoMovieId = fav.id
+                                            },
                                         )
                                     }
                                 }
@@ -455,6 +487,9 @@ fun CatalogGridScreen(
                                             isFavorite = latest.id in favoriteIds,
                                             onClick = { onSelectMedia(latest.id) },
                                             onToggleFavorite = { onToggleFavorite(latest.id) },
+                                            onFocused = {
+                                                if (isMovies) focusedPromoMovieId = latest.id
+                                            },
                                         )
                                     }
                                 }
@@ -490,6 +525,9 @@ fun CatalogGridScreen(
                                 isFavorite = item.id in favoriteIds,
                                 onClick = { onSelectMedia(item.id) },
                                 onToggleFavorite = { onToggleFavorite(item.id) },
+                                onFocused = {
+                                    if (isMovies) focusedPromoMovieId = item.id
+                                },
                                 cardWidth = null,
                                 modifier = Modifier.fillMaxWidth(),
                             )

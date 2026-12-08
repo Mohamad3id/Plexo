@@ -70,7 +70,7 @@ interface PlexoDao {
     @Transaction
     suspend fun replaceServerMedia(serverId: Long, items: List<MediaItemEntity>) {
         clearMediaForServer(serverId)
-        items.chunked(500).forEach { chunk ->
+        items.chunked(1000).forEach { chunk ->
             insertMediaItems(chunk)
         }
     }

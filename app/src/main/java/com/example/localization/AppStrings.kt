@@ -188,6 +188,14 @@ data class PlexoStrings(
     val checkAppUpdatesAction: String,
     val upToDateMessage: String,
     val checkingUpdatesMessage: String,
+    val pickedMoviesTitle: String,
+    val pickedSeriesTitle: String,
+    val systemPlayerLabel: String,
+    val moviePromoBadge: String,
+    val remoteShortcutsTitle: String,
+    val remoteShortcutsSubtitle: String,
+    val playerSettingsLabel: String,
+    val selectedEpisodeBadge: String,
 )
 
 fun resolveStrings(appLanguage: AppLanguage): PlexoStrings {
@@ -383,6 +391,14 @@ fun resolveStrings(appLanguage: AppLanguage): PlexoStrings {
             checkAppUpdatesAction = "فحص تحديثات التطبيق",
             upToDateMessage = "أنت تستخدم أحدث إصدار من التطبيق بالفعل",
             checkingUpdatesMessage = "جاري التحقق من التحديثات...",
+            pickedMoviesTitle = "اخترنا لك • أفلام",
+            pickedSeriesTitle = "اخترنا لك • مسلسلات",
+            systemPlayerLabel = "مشغل الجهاز الأساسي",
+            moviePromoBadge = "برومو ومعلومات الفيلم",
+            remoteShortcutsTitle = "اختصارات أزرار الريموت الملونة",
+            remoteShortcutsSubtitle = "خصّص وظائف الأزرار الملونة (الأحمر، الأخضر، الأصفر، الأزرق) للعمل في كل أنحاء التطبيق",
+            playerSettingsLabel = "إعدادات المشغل",
+            selectedEpisodeBadge = "محدد",
         )
     } else {
         PlexoStrings(
@@ -570,6 +586,14 @@ fun resolveStrings(appLanguage: AppLanguage): PlexoStrings {
             checkAppUpdatesAction = "Check for App Updates",
             upToDateMessage = "You are already running the latest app version",
             checkingUpdatesMessage = "Checking for updates...",
+            pickedMoviesTitle = "Picked For You • Movies",
+            pickedSeriesTitle = "Picked For You • Series",
+            systemPlayerLabel = "Built-in System Player",
+            moviePromoBadge = "Movie Promo & Arabic Info",
+            remoteShortcutsTitle = "TV Remote Color Button Shortcuts",
+            remoteShortcutsSubtitle = "Customize Red, Green, Yellow, and Blue remote buttons across the entire app",
+            playerSettingsLabel = "Player Settings",
+            selectedEpisodeBadge = "Selected",
         )
     }
 }

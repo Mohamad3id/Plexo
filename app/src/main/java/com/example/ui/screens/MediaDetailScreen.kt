@@ -60,6 +60,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -136,6 +137,12 @@ fun MediaDetailScreen(
         mutableIntStateOf(
             episodes.getOrNull(resumeEpisodeIndex)?.seasonNumber ?: seasons.firstOrNull() ?: 1
         )
+    }
+    var selectedEpisodeId by remember(episodes, resumeEpisodeIndex) {
+        mutableStateOf(episodes.getOrNull(resumeEpisodeIndex)?.id)
+    }
+    var selectedVersionId by remember(item.id) {
+        mutableStateOf(item.id)
     }
     val seasonEpisodes = remember(episodes, selectedSeason) {
         episodes.filter { it.seasonNumber == selectedSeason }
@@ -290,7 +297,7 @@ fun MediaDetailScreen(
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
-                            .tvFocusHighlight(RoundedCornerShape(12.dp))
+                            .tvFocusHighlight(RoundedCornerShape(12.dp), borderColor = LiveEmerald)
                             .testTag("detail_play_button"),
                     ) {
                         Icon(Icons.Default.PlayArrow, contentDescription = null)
@@ -364,14 +371,29 @@ fun MediaDetailScreen(
                 SectionHeader(title = "${strings.serverVersionsTitle} (${versions.size})")
             }
             items(versions, key = { "ver_${it.mediaId}" }) { ver ->
+                var isVerFocused by remember { mutableStateOf(false) }
+                val isVerActive = isVerFocused || ver.mediaId == selectedVersionId
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 4.dp)
-                        .clickable { onPlayMedia(item, ver.streamUrl, "${ver.categoryName} • ${ver.qualityBadge}") }
+                        .onFocusChanged { focusState ->
+                            isVerFocused = focusState.isFocused || focusState.hasFocus
+                            if (isVerFocused) selectedVersionId = ver.mediaId
+                        }
+                        .tvFocusHighlight(RoundedCornerShape(14.dp), borderColor = LiveEmerald)
+                        .clickable {
+                            selectedVersionId = ver.mediaId
+                            onPlayMedia(item, ver.streamUrl, "${ver.categoryName} • ${ver.qualityBadge}")
+                        }
                         .testTag("server_version_${ver.mediaId}"),
-                    colors = CardDefaults.cardColors(containerColor = ElevatedSlate),
-                    border = BorderStroke(1.dp, if (ver.mediaId == item.id) RoyalGold else BorderSubtle),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (isVerActive) LiveEmerald.copy(alpha = 0.18f) else ElevatedSlate,
+                    ),
+                    border = BorderStroke(
+                        width = if (isVerActive) 2.5.dp else 1.dp,
+                        color = if (isVerActive) LiveEmerald else BorderSubtle,
+                    ),
                     shape = RoundedCornerShape(14.dp),
                 ) {
                     Row(
@@ -466,13 +488,14 @@ fun MediaDetailScreen(
                         FilterChip(
                             selected = selectedSeason == s,
                             onClick = { selectedSeason = s },
-                            label = { Text("${strings.seasonLabel} $s") },
+                            label = { Text("${strings.seasonLabel} $s", fontWeight = if (selectedSeason == s) FontWeight.Bold else FontWeight.Medium) },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = PlexoCrimson,
-                                selectedLabelColor = Color.White,
+                                selectedContainerColor = LiveEmerald,
+                                selectedLabelColor = ObsidianBlack,
                                 containerColor = ElevatedSlate,
                                 labelColor = TextSecondary,
                             ),
+                            modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp), borderColor = LiveEmerald),
                         )
                     }
                 }
@@ -480,12 +503,30 @@ fun MediaDetailScreen(
             items(seasonEpisodes, key = { it.id }) { ep ->
                 val idx = seasonEpisodes.indexOf(ep)
                 val nextEp = seasonEpisodes.getOrNull(idx + 1)
+                var isEpFocused by remember { mutableStateOf(false) }
+                val isEpHighlighted = isEpFocused || selectedEpisodeId == ep.id
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 5.dp)
-                        .clickable { onPlayEpisode(item, ep, nextEp) },
-                    colors = CardDefaults.cardColors(containerColor = ElevatedSlate),
+                        .onFocusChanged { focusState ->
+                            val focused = focusState.isFocused || focusState.hasFocus
+                            isEpFocused = focused
+                            if (focused) selectedEpisodeId = ep.id
+                        }
+                        .tvFocusHighlight(RoundedCornerShape(14.dp), borderColor = LiveEmerald)
+                        .clickable {
+                            selectedEpisodeId = ep.id
+                            onPlayEpisode(item, ep, nextEp)
+                        }
+                        .testTag("episode_card_${ep.id}"),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (isEpHighlighted) LiveEmerald.copy(alpha = 0.20f) else ElevatedSlate,
+                    ),
+                    border = BorderStroke(
+                        width = if (isEpHighlighted) 2.5.dp else 1.dp,
+                        color = if (isEpHighlighted) LiveEmerald else BorderSubtle,
+                    ),
                     shape = RoundedCornerShape(14.dp),
                 ) {
                     Row(
@@ -503,7 +544,34 @@ fun MediaDetailScreen(
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(ep.title, style = MaterialTheme.typography.titleSmall, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = ep.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = if (isEpHighlighted) LiveEmerald else TextPrimary,
+                                    fontWeight = if (isEpHighlighted) FontWeight.Bold else FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                                if (isEpHighlighted) {
+                                    Surface(
+                                        color = LiveEmerald,
+                                        shape = RoundedCornerShape(6.dp),
+                                    ) {
+                                        Text(
+                                            text = strings.selectedEpisodeBadge,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = ObsidianBlack,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                        )
+                                    }
+                                }
+                            }
                             val epSummary = ep.overview.ifBlank {
                                 if (strings.isArabic) "الحلقة ${ep.episodeNumber} • ${ep.durationMinutes} دقيقة"
                                 else "Episode ${ep.episodeNumber} • ${ep.durationMinutes}m"
@@ -513,7 +581,8 @@ fun MediaDetailScreen(
                         IconButton(
                             onClick = {
                                 onDownload(ep.id, "${item.title} - ${ep.title}", ep.stillUrl.ifBlank { item.posterUrl }, ep.streamUrl, ep.qualityLabel)
-                            }
+                            },
+                            modifier = Modifier.tvFocusHighlight(CircleShape, borderColor = LiveEmerald),
                         ) {
                             Icon(Icons.Default.Download, contentDescription = strings.downloadOffline, tint = LiveEmerald)
                         }

@@ -7,6 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,6 +48,7 @@ import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.SettingsRemote
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Subtitles
@@ -96,6 +98,9 @@ import com.example.model.MediaItem
 import com.example.model.MediaType
 import com.example.model.PicturePreset
 import com.example.model.PlayerEngineMode
+import com.example.model.RemoteColorAction
+import com.example.model.RemoteColorButton
+import com.example.model.RemoteColorShortcutsConfig
 import com.example.model.ServerSpeedReport
 import com.example.ui.components.ParentalPinDialog
 import com.example.ui.components.tvFocusHighlight
@@ -128,6 +133,7 @@ fun AppSettingsScreen(
     parentalPin: String = "",
     lockedCategories: Set<String> = emptySet(),
     playerEngine: PlayerEngineMode = PlayerEngineMode.EXOPLAYER,
+    remoteShortcuts: RemoteColorShortcutsConfig = RemoteColorShortcutsConfig(),
     appUpdateInfo: AppUpdateInfo? = null,
     isCheckingAppUpdate: Boolean = false,
     appUpdateStatusMessage: String? = null,
@@ -143,6 +149,8 @@ fun AppSettingsScreen(
     onResetCategoryConfigs: (MediaType) -> Unit,
     onSetLanguage: (AppLanguage) -> Unit,
     onSetPlayerEngine: (PlayerEngineMode) -> Unit = {},
+    onSetRemoteShortcut: (RemoteColorButton, RemoteColorAction) -> Unit = { _, _ -> },
+    onResetRemoteShortcuts: () -> Unit = {},
     onToggleNotifications: (Boolean) -> Unit,
     onCheckNewReleases: () -> Unit,
     onRefreshServerCatalog: () -> Unit,
@@ -170,6 +178,7 @@ fun AppSettingsScreen(
     var showSetPinDialog by remember { mutableStateOf(false) }
     var pinVerifyError by remember { mutableStateOf<String?>(null) }
     var parentalMediaType by remember { mutableStateOf(MediaType.LIVE) }
+    var expandedShortcutButton by remember { mutableStateOf<RemoteColorButton?>(null) }
 
     val managedCategories = remember(fullCatalog, categoryConfigs, selectedCategoryMediaType) {
         CategoryOrderHelper.mergeCategoryConfigs(fullCatalog, categoryConfigs, selectedCategoryMediaType)
@@ -523,6 +532,7 @@ fun AppSettingsScreen(
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             listOf(
                                 PlayerEngineMode.EXOPLAYER to strings.exoPlayerLabel,
+                                PlayerEngineMode.SYSTEM to strings.systemPlayerLabel,
                                 PlayerEngineMode.VLC to strings.vlcPlayerLabel,
                             ).forEach { (engine, label) ->
                                 FilterChip(
@@ -872,6 +882,188 @@ fun AppSettingsScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = if (appUpdateInfo?.isUpdateAvailable == true) LiveEmerald else RoyalGold,
                             )
+                        }
+                    }
+                }
+            }
+
+            // 5B. TV Remote Color Button Shortcuts (Red, Green, Yellow, Blue)
+            item(key = "settings_remote_shortcuts") {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MidnightSurface),
+                    border = BorderStroke(1.dp, LiveEmerald.copy(alpha = 0.45f)),
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.testTag("settings_remote_shortcuts_card"),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.SettingsRemote,
+                                    contentDescription = strings.remoteShortcutsTitle,
+                                    tint = LiveEmerald,
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Column {
+                                    Text(
+                                        text = strings.remoteShortcutsTitle,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = TextPrimary,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                    Text(
+                                        text = strings.remoteShortcutsSubtitle,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TextSecondary,
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            OutlinedButton(
+                                onClick = onResetRemoteShortcuts,
+                                border = BorderStroke(1.dp, BorderSubtle),
+                                modifier = Modifier
+                                    .tvFocusHighlight(RoundedCornerShape(18.dp))
+                                    .testTag("settings_remote_shortcuts_reset"),
+                            ) {
+                                Text(
+                                    text = if (strings.isArabic) "افتراضي" else "Reset",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = RoyalGold,
+                                )
+                            }
+                        }
+
+                        val buttonMeta = listOf(
+                            Triple(
+                                RemoteColorButton.RED,
+                                Color(0xFFFF2E55),
+                                if (strings.isArabic) "الزر الأحمر" else "Red Button",
+                            ),
+                            Triple(
+                                RemoteColorButton.GREEN,
+                                LiveEmerald,
+                                if (strings.isArabic) "الزر الأخضر" else "Green Button",
+                            ),
+                            Triple(
+                                RemoteColorButton.YELLOW,
+                                RoyalGold,
+                                if (strings.isArabic) "الزر الأصفر" else "Yellow Button",
+                            ),
+                            Triple(
+                                RemoteColorButton.BLUE,
+                                ElectricSky,
+                                if (strings.isArabic) "الزر الأزرق" else "Blue Button",
+                            ),
+                        )
+
+                        buttonMeta.forEach { (btn, btnColor, btnLabel) ->
+                            val currentAction = remoteShortcuts.actionFor(btn)
+                            val isExpanded = expandedShortcutButton == btn
+
+                            Surface(
+                                color = ElevatedSlate,
+                                border = BorderStroke(
+                                    width = if (isExpanded) 1.8.dp else 1.dp,
+                                    color = if (isExpanded) LiveEmerald else btnColor.copy(alpha = 0.45f),
+                                ),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(48.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .clickable {
+                                                expandedShortcutButton = if (isExpanded) null else btn
+                                            }
+                                            .tvFocusHighlight(RoundedCornerShape(10.dp))
+                                            .padding(horizontal = 6.dp)
+                                            .testTag("remote_shortcut_row_${btn.name}"),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(20.dp)
+                                                .clip(CircleShape)
+                                                .background(btnColor),
+                                        )
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Text(
+                                            text = btnLabel,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = TextPrimary,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        Surface(
+                                            color = btnColor.copy(alpha = 0.16f),
+                                            shape = RoundedCornerShape(8.dp),
+                                        ) {
+                                            Text(
+                                                text = remoteActionLabel(currentAction, strings.isArabic),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = btnColor,
+                                                fontWeight = FontWeight.SemiBold,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Icon(
+                                            imageVector = if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                                            contentDescription = btnLabel,
+                                            tint = TextSecondary,
+                                        )
+                                    }
+
+                                    if (isExpanded) {
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            RemoteColorAction.entries.forEach { action ->
+                                                val selected = currentAction == action
+                                                FilterChip(
+                                                    selected = selected,
+                                                    onClick = { onSetRemoteShortcut(btn, action) },
+                                                    label = {
+                                                        Text(
+                                                            text = remoteActionLabel(action, strings.isArabic),
+                                                            style = MaterialTheme.typography.labelMedium,
+                                                        )
+                                                    },
+                                                    colors = FilterChipDefaults.filterChipColors(
+                                                        selectedContainerColor = LiveEmerald,
+                                                        selectedLabelColor = ObsidianBlack,
+                                                        containerColor = MidnightSurface,
+                                                        labelColor = TextSecondary,
+                                                    ),
+                                                    modifier = Modifier
+                                                        .tvFocusHighlight(RoundedCornerShape(10.dp))
+                                                        .testTag("remote_action_${btn.name}_${action.name}"),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -1263,4 +1455,20 @@ fun AppSettingsScreen(
             }
         }
     }
+}
+
+private fun remoteActionLabel(action: RemoteColorAction, isArabic: Boolean): String = when (action) {
+    RemoteColorAction.OPEN_LIVE_TV -> if (isArabic) "فتح القنوات المباشرة" else "Open Live TV"
+    RemoteColorAction.OPEN_MOVIES -> if (isArabic) "فتح مكتبة الأفلام" else "Open Movies"
+    RemoteColorAction.OPEN_SERIES -> if (isArabic) "فتح مكتبة المسلسلات" else "Open Series"
+    RemoteColorAction.OPEN_FAVORITES -> if (isArabic) "فتح المفضلة" else "Open Favorites"
+    RemoteColorAction.TOGGLE_FAVORITE -> if (isArabic) "إضافة/إزالة من المفضلة" else "Toggle Favorite"
+    RemoteColorAction.OPEN_SEARCH -> if (isArabic) "فتح البحث الذكي" else "Open Search"
+    RemoteColorAction.OPEN_SETTINGS -> if (isArabic) "فتح إعدادات التطبيق" else "Open Settings"
+    RemoteColorAction.SWITCH_PLAYER_ENGINE -> if (isArabic) "تبديل مشغل الفيديو" else "Switch Player Engine"
+    RemoteColorAction.TOGGLE_LANGUAGE -> if (isArabic) "تبديل اللغة عربي/إنجليزي" else "Switch Language"
+    RemoteColorAction.REFRESH_SERVER -> if (isArabic) "تحديث بيانات السيرفر" else "Refresh Server"
+    RemoteColorAction.SWITCH_SERVER -> if (isArabic) "تبديل السيرفر" else "Switch Server"
+    RemoteColorAction.OPEN_QR_PAIRING -> if (isArabic) "الربط عبر رمز QR" else "Open QR Pairing"
+    RemoteColorAction.NONE -> if (isArabic) "معطّل" else "Disabled"
 }

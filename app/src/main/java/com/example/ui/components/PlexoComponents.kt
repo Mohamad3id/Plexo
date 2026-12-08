@@ -96,13 +96,27 @@ import com.example.ui.theme.RoyalGold
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import com.example.data.translation.LocalMetadataTranslator
+import com.example.model.MediaType
 
 @Immutable
 data class TopNavTabItem(
@@ -124,7 +138,7 @@ fun rememberIsTvDevice(): Boolean {
 
 fun Modifier.tvFocusHighlight(
     shape: Shape = RoundedCornerShape(14.dp),
-    borderColor: Color = RoyalGold,
+    borderColor: Color = LiveEmerald,
     focusedScale: Float = 1.03f,
 ): Modifier = composed {
     var isFocused by remember { mutableStateOf(false) }
@@ -133,7 +147,7 @@ fun Modifier.tvFocusHighlight(
         .scale(scale)
         .onFocusChanged { isFocused = it.isFocused || it.hasFocus }
         .then(
-            if (isFocused) Modifier.border(width = 2.5.dp, color = borderColor, shape = shape)
+            if (isFocused) Modifier.border(width = 3.dp, color = borderColor, shape = shape)
             else Modifier
         )
 }
@@ -357,17 +371,31 @@ fun MediaPosterCard(
     onClick: () -> Unit,
     onToggleFavorite: () -> Unit,
     cardWidth: Dp? = 142.dp,
+    onFocused: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val sizedModifier = if (cardWidth != null) modifier.width(cardWidth) else modifier
+    var isCardFocused by remember { mutableStateOf(false) }
     Card(
         modifier = sizedModifier
-            .tvFocusHighlight(RoundedCornerShape(14.dp))
+            .onFocusChanged { focusState ->
+                val focusedNow = focusState.isFocused || focusState.hasFocus
+                isCardFocused = focusedNow
+                if (focusedNow) {
+                    onFocused?.invoke()
+                }
+            }
+            .tvFocusHighlight(RoundedCornerShape(14.dp), borderColor = LiveEmerald, focusedScale = 1.04f)
             .clickable(onClick = onClick)
             .testTag("media_card_${item.id}"),
         shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = ElevatedSlate),
-        border = BorderStroke(1.dp, BorderSubtle.copy(alpha = 0.6f)),
+        colors = CardDefaults.cardColors(
+            containerColor = if (isCardFocused) LiveEmerald.copy(alpha = 0.14f) else ElevatedSlate,
+        ),
+        border = BorderStroke(
+            width = if (isCardFocused) 2.5.dp else 1.dp,
+            color = if (isCardFocused) LiveEmerald else BorderSubtle.copy(alpha = 0.6f),
+        ),
     ) {
         Column {
             Box(
@@ -512,7 +540,6 @@ fun SectionHeader(title: String, actionLabel: String? = null, onAction: (() -> U
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PersonFilmographySheet(
     personCredits: PersonCredits,
@@ -522,57 +549,193 @@ fun PersonFilmographySheet(
     onSelectMedia: (String) -> Unit,
     onToggleFavorite: (String) -> Unit,
 ) {
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = MidnightSurface,
+    BackHandler(onBack = onDismiss)
+
+    var typeFilter by remember(personCredits.personName) { mutableStateOf<MediaType?>(null) }
+    val movieCount = remember(personCredits.works) { personCredits.works.count { it.type == MediaType.MOVIE } }
+    val seriesCount = remember(personCredits.works) { personCredits.works.count { it.type == MediaType.SERIES } }
+    val displayedWorks = remember(personCredits.works, typeFilter) {
+        if (typeFilter == null) personCredits.works
+        else personCredits.works.filter { it.type == typeFilter }
+    }
+    val closeFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(personCredits.personName) {
+        runCatching { closeFocusRequester.requestFocus() }
+    }
+
+    Surface(
+        color = ObsidianBlack,
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("person_filmography_fullscreen"),
     ) {
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            MidnightSurface,
+                            ObsidianBlack,
+                            ObsidianBlack,
+                        )
+                    )
+                )
+                .systemBarsPadding(),
         ) {
+            // Full-Screen Header Bar
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MidnightSurface.copy(alpha = 0.85f))
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .focusRequester(closeFocusRequester)
+                        .clip(CircleShape)
+                        .background(ElevatedSlate)
+                        .tvFocusHighlight(CircleShape, borderColor = LiveEmerald)
+                        .testTag("person_filmography_back_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = if (strings.isArabic) "رجوع" else "Back",
+                        tint = TextPrimary,
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(PlexoCrimson.copy(alpha = 0.22f))
+                        .border(1.5.dp, RoyalGold.copy(alpha = 0.7f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Person,
+                        contentDescription = null,
+                        tint = RoyalGold,
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = personCredits.personName,
                         style = MaterialTheme.typography.headlineSmall,
                         color = TextPrimary,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         text = if (personCredits.isDirector) {
-                            if (strings.isArabic) "أعمال المخرج المتوفرة في السيرفر (${personCredits.works.size})"
-                            else "Director Filmography on Server (${personCredits.works.size})"
+                            if (strings.isArabic) "أعمال المخرج المتوفرة في السيرفر (${displayedWorks.size})"
+                            else "Director Filmography on Server (${displayedWorks.size})"
                         } else {
-                            if (strings.isArabic) "أعمال الممثل المتوفرة في السيرفر (${personCredits.works.size})"
-                            else "Actor Filmography on Server (${personCredits.works.size})"
+                            if (strings.isArabic) "أعمال الممثل المتوفرة في السيرفر (${displayedWorks.size})"
+                            else "Actor Filmography on Server (${displayedWorks.size})"
                         },
                         style = MaterialTheme.typography.bodyMedium,
-                        color = RoyalGold,
+                        color = LiveEmerald,
+                        fontWeight = FontWeight.SemiBold,
                     )
                 }
-                IconButton(onClick = onDismiss) {
-                    Icon(Icons.Default.Close, contentDescription = "Close", tint = TextSecondary)
+
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(ElevatedSlate)
+                        .tvFocusHighlight(CircleShape, borderColor = LiveEmerald)
+                        .testTag("person_filmography_close_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = if (strings.isArabic) "إغلاق" else "Close",
+                        tint = TextPrimary,
+                    )
                 }
             }
-            Spacer(modifier = Modifier.height(12.dp))
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = PaddingValues(bottom = 28.dp),
-            ) {
-                items(personCredits.works, key = { it.id }) { work ->
-                    MediaPosterCard(
-                        item = work,
-                        isFavorite = work.id in favoriteIds,
-                        onClick = {
-                            onDismiss()
-                            onSelectMedia(work.id)
-                        },
-                        onToggleFavorite = { onToggleFavorite(work.id) },
+
+            // Quick Filter Chips (All / Movies / Series) when multiple types exist
+            if (movieCount > 0 && seriesCount > 0) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    listOf(
+                        null to "${strings.allLabel} (${personCredits.works.size})",
+                        MediaType.MOVIE to "${strings.navMovies} ($movieCount)",
+                        MediaType.SERIES to "${strings.navSeries} ($seriesCount)",
+                    ).forEach { (filterVal, label) ->
+                        val selected = typeFilter == filterVal
+                        FilterChip(
+                            selected = selected,
+                            onClick = { typeFilter = filterVal },
+                            label = {
+                                Text(
+                                    text = label,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = LiveEmerald,
+                                selectedLabelColor = ObsidianBlack,
+                                containerColor = ElevatedSlate,
+                                labelColor = TextPrimary,
+                            ),
+                            modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp), borderColor = LiveEmerald),
+                        )
+                    }
+                }
+            }
+
+            HorizontalDivider(color = BorderSubtle.copy(alpha = 0.6f))
+
+            if (displayedWorks.isEmpty()) {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = if (strings.isArabic) "لا توجد أعمال متوفرة حالياً." else "No titles available.",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = TextSecondary,
                     )
+                }
+            } else {
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(minSize = 148.dp),
+                    contentPadding = PaddingValues(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag("person_filmography_grid"),
+                ) {
+                    gridItems(displayedWorks, key = { "person_work_${it.id}" }) { work ->
+                        MediaPosterCard(
+                            item = work,
+                            isFavorite = work.id in favoriteIds,
+                            cardWidth = null,
+                            onClick = {
+                                onDismiss()
+                                onSelectMedia(work.id)
+                            },
+                            onToggleFavorite = { onToggleFavorite(work.id) },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                 }
             }
         }

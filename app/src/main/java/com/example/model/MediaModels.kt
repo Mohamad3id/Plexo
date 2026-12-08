@@ -51,6 +51,7 @@ enum class OriginRegion {
 enum class PlayerEngineMode {
     EXOPLAYER,
     VLC,
+    SYSTEM,
 }
 
 enum class WeatherCondition {
@@ -198,3 +199,48 @@ data class AppUpdateInfo(
     val releaseFingerprint: String,
     val isUpdateAvailable: Boolean,
 )
+
+enum class RemoteColorButton {
+    RED,
+    GREEN,
+    YELLOW,
+    BLUE,
+}
+
+enum class RemoteColorAction {
+    OPEN_LIVE_TV,
+    OPEN_MOVIES,
+    OPEN_SERIES,
+    OPEN_FAVORITES,
+    TOGGLE_FAVORITE,
+    OPEN_SEARCH,
+    OPEN_SETTINGS,
+    SWITCH_PLAYER_ENGINE,
+    TOGGLE_LANGUAGE,
+    REFRESH_SERVER,
+    SWITCH_SERVER,
+    OPEN_QR_PAIRING,
+    NONE,
+}
+
+data class RemoteColorShortcutsConfig(
+    val red: RemoteColorAction = RemoteColorAction.OPEN_LIVE_TV,
+    val green: RemoteColorAction = RemoteColorAction.TOGGLE_FAVORITE,
+    val yellow: RemoteColorAction = RemoteColorAction.OPEN_SEARCH,
+    val blue: RemoteColorAction = RemoteColorAction.OPEN_SETTINGS,
+) {
+    fun actionFor(button: RemoteColorButton): RemoteColorAction = when (button) {
+        RemoteColorButton.RED -> red
+        RemoteColorButton.GREEN -> green
+        RemoteColorButton.YELLOW -> yellow
+        RemoteColorButton.BLUE -> blue
+    }
+
+    fun withAction(button: RemoteColorButton, action: RemoteColorAction): RemoteColorShortcutsConfig = when (button) {
+        RemoteColorButton.RED -> copy(red = action)
+        RemoteColorButton.GREEN -> copy(green = action)
+        RemoteColorButton.YELLOW -> copy(yellow = action)
+        RemoteColorButton.BLUE -> copy(blue = action)
+    }
+}
+

@@ -11,6 +11,9 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.AppLanguage
 import com.example.model.PlayerEngineMode
+import com.example.model.RemoteColorAction
+import com.example.model.RemoteColorButton
+import com.example.model.RemoteColorShortcutsConfig
 import com.example.model.SubtitleColorOption
 import com.example.model.SubtitleStyleConfig
 import kotlinx.coroutines.flow.Flow
@@ -32,6 +35,10 @@ class PreferencesManager(private val context: Context) {
         val EPG_REMINDERS_CSV = stringPreferencesKey("epg_reminders_csv")
         val PLAYER_ENGINE = stringPreferencesKey("player_engine")
         val SKIPPED_UPDATE_FINGERPRINT = stringPreferencesKey("skipped_update_fingerprint")
+        val REMOTE_RED_ACTION = stringPreferencesKey("remote_red_action")
+        val REMOTE_GREEN_ACTION = stringPreferencesKey("remote_green_action")
+        val REMOTE_YELLOW_ACTION = stringPreferencesKey("remote_yellow_action")
+        val REMOTE_BLUE_ACTION = stringPreferencesKey("remote_blue_action")
     }
 
     val activeServerId: Flow<Long?> = context.dataStore.data.map { prefs ->
@@ -95,6 +102,18 @@ class PreferencesManager(private val context: Context) {
 
     val skippedUpdateFingerprint: Flow<String> = context.dataStore.data.map { prefs ->
         prefs[Keys.SKIPPED_UPDATE_FINGERPRINT].orEmpty()
+    }
+
+    val remoteShortcuts: Flow<RemoteColorShortcutsConfig> = context.dataStore.data.map { prefs ->
+        val defaults = RemoteColorShortcutsConfig()
+        fun parse(raw: String?, fallback: RemoteColorAction): RemoteColorAction =
+            RemoteColorAction.entries.firstOrNull { it.name == raw } ?: fallback
+        RemoteColorShortcutsConfig(
+            red = parse(prefs[Keys.REMOTE_RED_ACTION], defaults.red),
+            green = parse(prefs[Keys.REMOTE_GREEN_ACTION], defaults.green),
+            yellow = parse(prefs[Keys.REMOTE_YELLOW_ACTION], defaults.yellow),
+            blue = parse(prefs[Keys.REMOTE_BLUE_ACTION], defaults.blue),
+        )
     }
 
     suspend fun setActiveServer(serverId: Long?) {
@@ -186,6 +205,28 @@ class PreferencesManager(private val context: Context) {
         context.dataStore.edit { prefs ->
             if (fingerprint.isBlank()) prefs.remove(Keys.SKIPPED_UPDATE_FINGERPRINT)
             else prefs[Keys.SKIPPED_UPDATE_FINGERPRINT] = fingerprint
+        }
+    }
+
+    suspend fun setRemoteShortcut(button: RemoteColorButton, action: RemoteColorAction) {
+        context.dataStore.edit { prefs ->
+            val key = when (button) {
+                RemoteColorButton.RED -> Keys.REMOTE_RED_ACTION
+                RemoteColorButton.GREEN -> Keys.REMOTE_GREEN_ACTION
+                RemoteColorButton.YELLOW -> Keys.REMOTE_YELLOW_ACTION
+                RemoteColorButton.BLUE -> Keys.REMOTE_BLUE_ACTION
+            }
+            prefs[key] = action.name
+        }
+    }
+
+    suspend fun resetRemoteShortcuts() {
+        val defaults = RemoteColorShortcutsConfig()
+        context.dataStore.edit { prefs ->
+            prefs[Keys.REMOTE_RED_ACTION] = defaults.red.name
+            prefs[Keys.REMOTE_GREEN_ACTION] = defaults.green.name
+            prefs[Keys.REMOTE_YELLOW_ACTION] = defaults.yellow.name
+            prefs[Keys.REMOTE_BLUE_ACTION] = defaults.blue.name
         }
     }
 }

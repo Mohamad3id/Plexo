@@ -58,6 +58,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.nativeKeyCode
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -66,8 +70,12 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.model.AppLanguage
 import com.example.model.MediaType
 import com.example.model.PicturePreset
+import com.example.model.PlayerEngineMode
+import com.example.model.RemoteColorAction
+import com.example.model.RemoteColorButton
 import com.example.ui.components.NotificationsSheet
 import com.example.ui.components.ParentalPinDialog
 import com.example.ui.components.PersonFilmographySheet
@@ -187,6 +195,7 @@ fun PlexoRootApp(
     val savedServers by viewModel.savedServers.collectAsStateWithLifecycle()
     val activeServer by viewModel.activeServer.collectAsStateWithLifecycle()
     val playerEngine by viewModel.playerEngine.collectAsStateWithLifecycle()
+    val remoteShortcuts by viewModel.remoteShortcuts.collectAsStateWithLifecycle()
     val weatherInfo by viewModel.weatherInfo.collectAsStateWithLifecycle()
     val appUpdateInfo by viewModel.appUpdateInfo.collectAsStateWithLifecycle()
     val appUpdateDialogVisible by viewModel.appUpdateDialogVisible.collectAsStateWithLifecycle()
@@ -197,6 +206,8 @@ fun PlexoRootApp(
     val fullCatalog by viewModel.catalog.collectAsStateWithLifecycle()
     val visibleCatalog by viewModel.visibleCatalog.collectAsStateWithLifecycle()
     val pickedForYou by viewModel.pickedForYou.collectAsStateWithLifecycle()
+    val pickedMovies by viewModel.pickedMovies.collectAsStateWithLifecycle()
+    val pickedSeries by viewModel.pickedSeries.collectAsStateWithLifecycle()
     val categoryConfigs by viewModel.categoryConfigs.collectAsStateWithLifecycle()
     val favoriteIds by viewModel.favoriteIds.collectAsStateWithLifecycle()
     val watchlists by viewModel.watchlists.collectAsStateWithLifecycle()
@@ -250,6 +261,22 @@ fun PlexoRootApp(
                 cat !in lockedCategories || cat in unlockedCategories
             }
         }
+    }
+
+    var previousServerId by remember { mutableStateOf(activeServerId) }
+    LaunchedEffect(activeServerId) {
+        if (activeServerId != null && activeServerId != previousServerId) {
+            currentTab = PlexoTab.HOME
+            showSearchScreen = false
+            showDetailScreen = false
+            showSettingsScreen = false
+            showDownloadsScreen = false
+            showProfileDetailsScreen = false
+            showProfileSheet = false
+            showNotificationsSheet = false
+            showQrPairingSheet = false
+        }
+        previousServerId = activeServerId
     }
 
     LaunchedEffect(activePlayback != null) {
@@ -318,9 +345,156 @@ fun PlexoRootApp(
         (context as? Activity)?.finishAndRemoveTask()
     }
 
+    val executeRemoteColorAction: (RemoteColorButton, RemoteColorAction) -> Unit = { _, action ->
+        when (action) {
+            RemoteColorAction.OPEN_LIVE_TV -> {
+                if (activeServerId != null) {
+                    viewModel.closePlayer()
+                    showDetailScreen = false
+                    showSettingsScreen = false
+                    showDownloadsScreen = false
+                    showProfileDetailsScreen = false
+                    showSearchScreen = false
+                    currentTab = PlexoTab.LIVE
+                }
+            }
+            RemoteColorAction.OPEN_MOVIES -> {
+                if (activeServerId != null) {
+                    viewModel.closePlayer()
+                    showDetailScreen = false
+                    showSettingsScreen = false
+                    showDownloadsScreen = false
+                    showProfileDetailsScreen = false
+                    showSearchScreen = false
+                    currentTab = PlexoTab.MOVIES
+                }
+            }
+            RemoteColorAction.OPEN_SERIES -> {
+                if (activeServerId != null) {
+                    viewModel.closePlayer()
+                    showDetailScreen = false
+                    showSettingsScreen = false
+                    showDownloadsScreen = false
+                    showProfileDetailsScreen = false
+                    showSearchScreen = false
+                    currentTab = PlexoTab.SERIES
+                }
+            }
+            RemoteColorAction.OPEN_FAVORITES -> {
+                if (activeServerId != null) {
+                    viewModel.closePlayer()
+                    showDetailScreen = false
+                    showSettingsScreen = false
+                    showDownloadsScreen = false
+                    showProfileDetailsScreen = false
+                    showSearchScreen = false
+                    currentTab = PlexoTab.FAVORITES
+                }
+            }
+            RemoteColorAction.TOGGLE_FAVORITE -> {
+                val targetMediaId = activePlayback?.mediaId ?: if (showDetailScreen) detailItem?.id else null
+                if (!targetMediaId.isNullOrBlank()) {
+                    viewModel.toggleFavorite(targetMediaId)
+                    val isAdding = targetMediaId !in favoriteIds
+                    Toast.makeText(
+                        context,
+                        if (isAdding) strings.addToFavorites else strings.removeFromFavorites,
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                } else if (activeServerId != null) {
+                    showSearchScreen = false
+                    showSettingsScreen = false
+                    showDownloadsScreen = false
+                    showProfileDetailsScreen = false
+                    currentTab = PlexoTab.FAVORITES
+                }
+            }
+            RemoteColorAction.OPEN_SEARCH -> {
+                if (activeServerId != null) {
+                    viewModel.closePlayer()
+                    showDetailScreen = false
+                    showSettingsScreen = false
+                    showDownloadsScreen = false
+                    showProfileDetailsScreen = false
+                    showSearchScreen = true
+                }
+            }
+            RemoteColorAction.OPEN_SETTINGS -> {
+                if (activeServerId != null) {
+                    viewModel.closePlayer()
+                    showDetailScreen = false
+                    showDownloadsScreen = false
+                    showProfileDetailsScreen = false
+                    showSettingsScreen = true
+                }
+            }
+            RemoteColorAction.SWITCH_PLAYER_ENGINE -> {
+                val nextEngine = when (playerEngine) {
+                    PlayerEngineMode.EXOPLAYER -> PlayerEngineMode.SYSTEM
+                    PlayerEngineMode.SYSTEM -> PlayerEngineMode.VLC
+                    PlayerEngineMode.VLC -> PlayerEngineMode.EXOPLAYER
+                }
+                viewModel.setPlayerEngine(nextEngine)
+                val label = when (nextEngine) {
+                    PlayerEngineMode.EXOPLAYER -> strings.exoPlayerLabel
+                    PlayerEngineMode.SYSTEM -> strings.systemPlayerLabel
+                    PlayerEngineMode.VLC -> strings.vlcPlayerLabel
+                }
+                Toast.makeText(context, "${strings.playerEngineLabel}: $label", Toast.LENGTH_SHORT).show()
+            }
+            RemoteColorAction.TOGGLE_LANGUAGE -> {
+                val nextLang = if (strings.isArabic) AppLanguage.ENGLISH else AppLanguage.ARABIC
+                viewModel.setAppLanguage(nextLang)
+                Toast.makeText(
+                    context,
+                    if (nextLang == AppLanguage.ARABIC) "العربية" else "English",
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+            RemoteColorAction.REFRESH_SERVER -> {
+                if (activeServerId != null) {
+                    viewModel.refreshServerCatalog()
+                    Toast.makeText(context, strings.refreshServerLabel, Toast.LENGTH_SHORT).show()
+                }
+            }
+            RemoteColorAction.SWITCH_SERVER -> {
+                viewModel.closePlayer()
+                performLogout()
+            }
+            RemoteColorAction.OPEN_QR_PAIRING -> {
+                viewModel.closePlayer()
+                openQrModal(if (activeServerId != null) QrSheetTab.PAIR_SHOW else QrSheetTab.PAIR_SCAN)
+            }
+            RemoteColorAction.NONE -> Unit
+        }
+    }
+
     val canEnterPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !isTvDevice
 
     CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .onPreviewKeyEvent { keyEvent ->
+                    if (activePlayback == null && keyEvent.type == KeyEventType.KeyDown) {
+                        val colorBtn = when (keyEvent.nativeKeyEvent.keyCode) {
+                            android.view.KeyEvent.KEYCODE_PROG_RED -> RemoteColorButton.RED
+                            android.view.KeyEvent.KEYCODE_PROG_GREEN -> RemoteColorButton.GREEN
+                            android.view.KeyEvent.KEYCODE_PROG_YELLOW -> RemoteColorButton.YELLOW
+                            android.view.KeyEvent.KEYCODE_PROG_BLUE -> RemoteColorButton.BLUE
+                            else -> null
+                        }
+                        if (colorBtn != null) {
+                            val action = remoteShortcuts.actionFor(colorBtn)
+                            if (action != RemoteColorAction.NONE) {
+                                executeRemoteColorAction(colorBtn, action)
+                                return@onPreviewKeyEvent true
+                            }
+                        }
+                    }
+                    false
+                },
+        ) {
         if (activePlayback != null) {
             val preset = PicturePreset.entries.firstOrNull {
                 it.name == activeProfile?.picturePreset
@@ -339,6 +513,8 @@ fun PlexoRootApp(
                 subtitleStyle = subtitleStyle,
                 isInPipMode = isInPipMode,
                 canEnterPip = canEnterPip,
+                remoteShortcuts = remoteShortcuts,
+                onRemoteColorAction = executeRemoteColorAction,
                 onEnterPip = onEnterPipRequest,
                 onSwitchPlayerEngine = viewModel::setPlayerEngine,
                 onUpdateSubtitleStyle = viewModel::updateSubtitleStyle,
@@ -435,6 +611,7 @@ fun PlexoRootApp(
                         parentalPin = parentalPin,
                         lockedCategories = lockedCategories,
                         playerEngine = playerEngine,
+                        remoteShortcuts = remoteShortcuts,
                         appUpdateInfo = appUpdateInfo,
                         isCheckingAppUpdate = isCheckingAppUpdate,
                         appUpdateStatusMessage = appUpdateStatusMessage,
@@ -456,6 +633,8 @@ fun PlexoRootApp(
                         onResetCategoryConfigs = viewModel::resetCategoryConfigs,
                         onSetLanguage = viewModel::setAppLanguage,
                         onSetPlayerEngine = viewModel::setPlayerEngine,
+                        onSetRemoteShortcut = viewModel::setRemoteShortcut,
+                        onResetRemoteShortcuts = viewModel::resetRemoteShortcuts,
                         onToggleNotifications = viewModel::setNotificationsEnabled,
                         onCheckNewReleases = viewModel::triggerReleaseCheckNotification,
                         onRefreshServerCatalog = viewModel::refreshServerCatalog,
@@ -637,7 +816,11 @@ fun PlexoRootApp(
                                         PlexoTab.HOME -> HomeScreen(
                                             strings = strings,
                                             catalog = unlockedVisibleCatalog,
-                                            pickedForYou = pickedForYou.filter {
+                                            pickedMovies = pickedMovies.filter {
+                                                val cat = it.categoryName.trim()
+                                                cat !in lockedCategories || cat in unlockedCategories
+                                            },
+                                            pickedSeries = pickedSeries.filter {
                                                 val cat = it.categoryName.trim()
                                                 cat !in lockedCategories || cat in unlockedCategories
                                             },
@@ -654,6 +837,7 @@ fun PlexoRootApp(
                                                 showDetailScreen = true
                                             },
                                             onPlayNow = { media -> viewModel.startPlayback(media) },
+                                            onEnrichFocusedMovie = { movie -> viewModel.enrichMoviePromoMetadata(movie) },
                                             onResumeHistory = { entry -> viewModel.playFromHistory(entry) },
                                             onToggleFavorite = viewModel::toggleFavorite,
                                             onSeeAllLive = { currentTab = PlexoTab.LIVE },
@@ -704,6 +888,8 @@ fun PlexoRootApp(
                                                 viewModel.openMediaDetail(id)
                                                 showDetailScreen = true
                                             },
+                                            onPlayNow = { media -> viewModel.startPlayback(media) },
+                                            onEnrichFocusedMovie = { movie -> viewModel.enrichMoviePromoMetadata(movie) },
                                             onToggleFavorite = viewModel::toggleFavorite,
                                         )
 
@@ -962,6 +1148,7 @@ fun PlexoRootApp(
                     }
                 },
             )
+        }
         }
     }
 }

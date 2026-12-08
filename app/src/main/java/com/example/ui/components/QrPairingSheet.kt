@@ -100,6 +100,7 @@ import androidx.core.content.ContextCompat
 import com.example.data.sync.QrMatrixData
 import com.example.data.sync.QrSyncManager
 import com.example.localization.PlexoStrings
+import com.example.ui.theme.BorderSubtle
 import com.example.ui.theme.ElectricSky
 import com.example.ui.theme.ElevatedSlate
 import com.example.ui.theme.ErrorRose
@@ -224,7 +225,13 @@ fun QrPairingSheet(
             dismissOnClickOutside = false,
         ),
     ) {
-        BackHandler(onBack = onDismiss)
+        BackHandler {
+            if (isCameraScannerActive) {
+                isCameraScannerActive = false
+            } else {
+                onDismiss()
+            }
+        }
 
         Surface(
             color = ObsidianBlack,
@@ -232,6 +239,123 @@ fun QrPairingSheet(
                 .fillMaxSize()
                 .testTag("qr_split_screen"),
         ) {
+            if (isCameraScannerActive) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag("qr_camera_fullscreen"),
+                ) {
+                    QrCameraPreviewBox(
+                        isArabic = strings.isArabic,
+                        onCodeDetected = handleDecodedQrText,
+                        onCameraUnavailable = { errMsg ->
+                            cameraHardwareError = errMsg
+                            isCameraScannerActive = false
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+
+                    // Top Translucent Scanning Pill
+                    Surface(
+                        color = ObsidianBlack.copy(alpha = 0.72f),
+                        border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.65f)),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(horizontal = 20.dp, vertical = 18.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(Icons.Default.QrCode2, contentDescription = null, tint = RoyalGold, modifier = Modifier.size(20.dp))
+                            Text(
+                                text = if (strings.isArabic) "وجّه الكاميرا نحو رمز QR للمزامنة والدخول التلقائي" else "Point the camera at a QR code to pair automatically",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = TextPrimary,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+
+                    // Viewfinder reticle box in center
+                    Surface(
+                        color = Color.Transparent,
+                        border = BorderStroke(2.5.dp, RoyalGold.copy(alpha = 0.85f)),
+                        shape = RoundedCornerShape(22.dp),
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .size(220.dp),
+                    ) {}
+
+                    // Bottom Vertically Stacked Controls under each other
+                    Surface(
+                        color = ObsidianBlack.copy(alpha = 0.84f),
+                        shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
+                        border = BorderStroke(1.dp, BorderSubtle.copy(alpha = 0.6f)),
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp, vertical = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Button(
+                                onClick = { isCameraScannerActive = false },
+                                colors = ButtonDefaults.buttonColors(containerColor = PlexoCrimson),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .tvFocusHighlight(RoundedCornerShape(12.dp))
+                                    .testTag("qr_stop_camera_fullscreen_button"),
+                            ) {
+                                Icon(Icons.Default.CameraAlt, contentDescription = null)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(if (strings.isArabic) "إيقاف الكاميرا" else "Stop Camera", fontWeight = FontWeight.Bold)
+                            }
+
+                            OutlinedButton(
+                                onClick = {
+                                    imageScanError = null
+                                    isCameraScannerActive = false
+                                    qrImagePicker.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                },
+                                border = BorderStroke(1.dp, ElectricSky),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .tvFocusHighlight(RoundedCornerShape(12.dp)),
+                            ) {
+                                Icon(Icons.Default.ImageSearch, contentDescription = null, tint = ElectricSky)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(if (strings.isArabic) "اختيار صورة QR" else "Pick QR Image", color = ElectricSky, fontWeight = FontWeight.SemiBold)
+                            }
+
+                            OutlinedButton(
+                                onClick = {
+                                    isCameraScannerActive = false
+                                    showOpenKeyboard = true
+                                },
+                                border = BorderStroke(1.dp, RoyalGold),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .tvFocusHighlight(RoundedCornerShape(12.dp)),
+                            ) {
+                                Icon(Icons.Default.Keyboard, contentDescription = null, tint = RoyalGold)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(strings.openKeyboardLabel, color = RoyalGold, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                }
+            } else {
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
@@ -709,9 +833,9 @@ fun QrPairingSheet(
                                         }
                                     }
 
-                                    FlowRow(
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    Column(
+                                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                                        modifier = Modifier.fillMaxWidth(),
                                     ) {
                                         Button(
                                             onClick = {
@@ -732,12 +856,13 @@ fun QrPairingSheet(
                                             },
                                             colors = ButtonDefaults.buttonColors(containerColor = PlexoCrimson),
                                             modifier = Modifier
+                                                .fillMaxWidth()
                                                 .height(48.dp)
                                                 .tvFocusHighlight(RoundedCornerShape(12.dp))
                                                 .testTag("qr_open_camera_button"),
                                         ) {
                                             Icon(Icons.Default.CameraAlt, contentDescription = null)
-                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Spacer(modifier = Modifier.width(8.dp))
                                             Text(
                                                 if (isCameraScannerActive) {
                                                     if (strings.isArabic) "إيقاف الكاميرا" else "Stop Camera"
@@ -745,6 +870,7 @@ fun QrPairingSheet(
                                                     if (strings.isArabic) "مسح بالكاميرا" else "Scan Camera"
                                                 },
                                                 maxLines = 1,
+                                                fontWeight = FontWeight.Bold,
                                             )
                                         }
 
@@ -757,12 +883,13 @@ fun QrPairingSheet(
                                             },
                                             border = BorderStroke(1.dp, ElectricSky),
                                             modifier = Modifier
+                                                .fillMaxWidth()
                                                 .height(48.dp)
                                                 .tvFocusHighlight(RoundedCornerShape(12.dp))
                                                 .testTag("qr_pick_image_button"),
                                         ) {
                                             Icon(Icons.Default.ImageSearch, contentDescription = null, tint = ElectricSky)
-                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Spacer(modifier = Modifier.width(8.dp))
                                             Text(
                                                 text = if (strings.isArabic) "صورة QR" else "QR Image",
                                                 color = ElectricSky,
@@ -774,6 +901,7 @@ fun QrPairingSheet(
                                             onClick = { showOpenKeyboard = !showOpenKeyboard },
                                             border = BorderStroke(1.dp, RoyalGold),
                                             modifier = Modifier
+                                                .fillMaxWidth()
                                                 .height(48.dp)
                                                 .tvFocusHighlight(RoundedCornerShape(12.dp)),
                                         ) {
@@ -782,7 +910,7 @@ fun QrPairingSheet(
                                                 contentDescription = strings.openKeyboardLabel,
                                                 tint = RoyalGold,
                                             )
-                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Spacer(modifier = Modifier.width(8.dp))
                                             Text(
                                                 text = strings.openKeyboardLabel,
                                                 color = RoyalGold,
@@ -934,6 +1062,7 @@ fun QrPairingSheet(
                     }
                 }
             }
+            }
         }
     }
 }
@@ -975,6 +1104,7 @@ private fun QrCameraPreviewBox(
     isArabic: Boolean,
     onCodeDetected: (String) -> Unit,
     onCameraUnavailable: (String) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -999,10 +1129,7 @@ private fun QrCameraPreviewBox(
     }
 
     Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(210.dp)
-            .clip(RoundedCornerShape(16.dp))
+        modifier = modifier
             .background(ObsidianBlack),
     ) {
         AndroidView(

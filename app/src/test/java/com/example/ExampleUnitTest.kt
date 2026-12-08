@@ -18,6 +18,9 @@ import com.example.model.MediaItem
 import com.example.model.MediaType
 import com.example.model.OriginRegion
 import com.example.model.PlayerEngineMode
+import com.example.model.RemoteColorAction
+import com.example.model.RemoteColorButton
+import com.example.model.RemoteColorShortcutsConfig
 import com.example.model.SubtitleColorOption
 import com.example.model.SubtitleStyleConfig
 import com.example.model.WeatherCondition
@@ -309,7 +312,39 @@ class ExampleUnitTest {
         assertEquals(WeatherCondition.SNOW, WeatherLocationService.mapWmoCode(73))
         assertEquals(WeatherCondition.STORM, WeatherLocationService.mapWmoCode(95))
         assertEquals(PlayerEngineMode.EXOPLAYER, PlayerEngineMode.entries.first())
+        assertTrue(PlayerEngineMode.SYSTEM in PlayerEngineMode.entries)
         assertTrue(PlayerEngineMode.VLC in PlayerEngineMode.entries)
+    }
+
+    @Test
+    fun bilingualGenreFilter_andPickedSplit_workCorrectly() {
+        val mDramaAr = sampleItem("m_drama_ar", "فيلم درامي", "أفلام دراما عربية", MediaType.MOVIE, listOf("دراما"), rating = 8.9)
+        val mActionEn = sampleItem("m_action_en", "Strike Force", "Action Movies", MediaType.MOVIE, listOf("Action"), rating = 8.4)
+        val mHorrorAr = sampleItem("m_horror_ar", "المنزل المسكون", "أفلام رعب", MediaType.MOVIE, listOf("رعب"), rating = 7.9)
+        val sDrama = sampleItem("s_drama", "حكاية حب", "مسلسلات دراما", MediaType.SERIES, listOf("دراما"), rating = 9.1)
+        val chLive = sampleItem("c_live", "News HD", "أخبار", MediaType.LIVE, listOf("News"))
+
+        assertTrue(CategoryOrderHelper.matchesGenre(mDramaAr, "Drama"))
+        assertFalse(CategoryOrderHelper.matchesGenre(mDramaAr, "Horror"))
+        assertTrue(CategoryOrderHelper.matchesGenre(mActionEn, "Action"))
+        assertTrue(CategoryOrderHelper.matchesGenre(mHorrorAr, "Horror"))
+
+        val moviesOnlyDrama = CategoryOrderHelper.applyCatalogSortAndFilter(
+            items = listOf(mDramaAr, mActionEn, mHorrorAr),
+            sortMode = CatalogSortMode.SERVER_ORDER,
+            quickFilter = CatalogQuickFilter.ALL,
+            favoriteIds = emptySet(),
+            selectedCategory = "الكل",
+            allLabel = "الكل",
+            genreFilter = "Drama",
+        )
+        assertEquals(listOf("m_drama_ar"), moviesOnlyDrama.map { it.id })
+
+        val fullCatalog = listOf(mDramaAr, mActionEn, mHorrorAr, sDrama, chLive)
+        val pickedMov = CategoryOrderHelper.buildPickedMovies(fullCatalog, emptyList(), emptySet(), emptyList())
+        val pickedSer = CategoryOrderHelper.buildPickedSeries(fullCatalog, emptyList(), emptySet(), emptyList())
+        assertTrue(pickedMov.isNotEmpty() && pickedMov.all { it.type == MediaType.MOVIE })
+        assertTrue(pickedSer.isNotEmpty() && pickedSer.all { it.type == MediaType.SERIES })
     }
 
     @Test
@@ -394,5 +429,26 @@ class ExampleUnitTest {
             "https://example.com/Plexo-latest.apk",
             AppUpdateChecker.selectBestApkAsset(assets, listOf("x86_64"))?.second,
         )
+    }
+
+    @Test
+    fun remoteColorShortcuts_defaultsAndUpdates_workAcrossAllButtons() {
+        val defaults = RemoteColorShortcutsConfig()
+        assertEquals(RemoteColorAction.OPEN_LIVE_TV, defaults.actionFor(RemoteColorButton.RED))
+        assertEquals(RemoteColorAction.TOGGLE_FAVORITE, defaults.actionFor(RemoteColorButton.GREEN))
+        assertEquals(RemoteColorAction.OPEN_SEARCH, defaults.actionFor(RemoteColorButton.YELLOW))
+        assertEquals(RemoteColorAction.OPEN_SETTINGS, defaults.actionFor(RemoteColorButton.BLUE))
+
+        val updated = defaults
+            .withAction(RemoteColorButton.RED, RemoteColorAction.SWITCH_PLAYER_ENGINE)
+            .withAction(RemoteColorButton.GREEN, RemoteColorAction.OPEN_MOVIES)
+            .withAction(RemoteColorButton.YELLOW, RemoteColorAction.TOGGLE_LANGUAGE)
+            .withAction(RemoteColorButton.BLUE, RemoteColorAction.NONE)
+
+        assertEquals(RemoteColorAction.SWITCH_PLAYER_ENGINE, updated.actionFor(RemoteColorButton.RED))
+        assertEquals(RemoteColorAction.OPEN_MOVIES, updated.actionFor(RemoteColorButton.GREEN))
+        assertEquals(RemoteColorAction.TOGGLE_LANGUAGE, updated.actionFor(RemoteColorButton.YELLOW))
+        assertEquals(RemoteColorAction.NONE, updated.actionFor(RemoteColorButton.BLUE))
+        assertEquals(13, RemoteColorAction.entries.size)
     }
 }
