@@ -16,6 +16,12 @@ android {
   val ciVersionCode = (project.findProperty("plexoVersionCode") as? String)?.toIntOrNull() ?: 2
   val ciVersionName = (project.findProperty("plexoVersionName") as? String)?.takeIf { it.isNotBlank() } ?: "1.1.0"
   val ciBuildEpochMs = (project.findProperty("plexoBuildEpochMs") as? String)?.toLongOrNull() ?: 1_796_764_353_000L
+  val ciMinify = (project.findProperty("plexoMinify") as? String)?.toBooleanStrictOrNull() ?: false
+  val targetAbis = (project.findProperty("plexoTargetAbis") as? String)
+    ?.split(",")
+    ?.map { it.trim() }
+    ?.filter { it.isNotEmpty() }
+    .orEmpty()
 
   defaultConfig {
     applicationId = "com.aistudio.plexo.m3d9kx"
@@ -24,6 +30,12 @@ android {
     versionCode = ciVersionCode
     versionName = ciVersionName
     buildConfigField("long", "BUILD_EPOCH_MS", "${ciBuildEpochMs}L")
+
+    if (targetAbis.isNotEmpty()) {
+      ndk {
+        abiFilters.addAll(targetAbis)
+      }
+    }
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -49,16 +61,27 @@ android {
   buildTypes {
     release {
       isCrunchPngs = false
-      isMinifyEnabled = false
+      isMinifyEnabled = true
+      isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
       signingConfig = signingConfigs.getByName("release")
     }
     debug {
+      isMinifyEnabled = ciMinify
+      isShrinkResources = ciMinify
+      if (ciMinify) {
+        proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+      }
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
       signingConfig = signingConfigs.getByName("debugConfig")
+    }
+  }
+  packaging {
+    jniLibs {
+      useLegacyPackaging = true
     }
   }
   compileOptions {
@@ -112,7 +135,7 @@ dependencies {
   implementation(libs.androidx.room.ktx)
   implementation(libs.androidx.room.runtime)
   implementation(libs.coil.compose)
-  implementation(libs.converter.moshi)
+  // implementation(libs.converter.moshi)
   // implementation(libs.firebase.ai)
   // implementation(libs.firebase.firestore)
   // implementation(libs.firebase.auth)
@@ -124,11 +147,11 @@ dependencies {
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
   implementation(libs.kotlinx.serialization.json)
-  implementation(libs.logging.interceptor)
-  implementation(libs.moshi.kotlin)
+  // implementation(libs.logging.interceptor)
+  // implementation(libs.moshi.kotlin)
   implementation(libs.okhttp)
   // implementation(libs.play.services.location)
-  implementation(libs.retrofit)
+  // implementation(libs.retrofit)
   implementation(libs.androidx.media3.exoplayer)
   implementation(libs.androidx.media3.exoplayer.hls)
   implementation(libs.androidx.media3.exoplayer.dash)
@@ -151,5 +174,5 @@ dependencies {
   debugImplementation(libs.androidx.compose.ui.test.manifest)
   debugImplementation(libs.androidx.compose.ui.tooling)
   "ksp"(libs.androidx.room.compiler)
-  "ksp"(libs.moshi.kotlin.codegen)
+  // "ksp"(libs.moshi.kotlin.codegen)
 }

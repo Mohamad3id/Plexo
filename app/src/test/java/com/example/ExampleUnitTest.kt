@@ -375,5 +375,24 @@ class ExampleUnitTest {
             assetUpdatedAtMs = 1_796_764_353_000L + 20 * 60_000L,
         )
         assertTrue(rollingNewer.isUpdateAvailable)
+
+        // Device ABI selection picks smallest matching ABI APK and falls back to Plexo-latest.apk
+        val assets = listOf(
+            "Plexo-latest.apk" to "https://example.com/Plexo-latest.apk",
+            "Plexo-arm64-v8a.apk" to "https://example.com/Plexo-arm64-v8a.apk",
+            "Plexo-armeabi-v7a.apk" to "https://example.com/Plexo-armeabi-v7a.apk",
+        )
+        assertEquals(
+            "https://example.com/Plexo-arm64-v8a.apk",
+            AppUpdateChecker.selectBestApkAsset(assets, listOf("arm64-v8a", "armeabi-v7a"))?.second,
+        )
+        assertEquals(
+            "https://example.com/Plexo-armeabi-v7a.apk",
+            AppUpdateChecker.selectBestApkAsset(assets, listOf("armeabi-v7a"))?.second,
+        )
+        assertEquals(
+            "https://example.com/Plexo-latest.apk",
+            AppUpdateChecker.selectBestApkAsset(assets, listOf("x86_64"))?.second,
+        )
     }
 }

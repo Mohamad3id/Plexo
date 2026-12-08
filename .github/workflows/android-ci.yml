@@ -47,19 +47,50 @@ jobs:
           echo "version_name=${VNAME}" >> $GITHUB_OUTPUT
           echo "build_epoch_ms=${NOW_MS}" >> $GITHUB_OUTPUT
 
-      - name: Compile & Verify Android APK (API 36)
-        run: ./gradlew :app:assembleDebug :app:testDebugUnitTest --tests "com.example.ExampleUnitTest" -PplexoVersionCode=${{ steps.ver.outputs.version_code }} -PplexoVersionName=${{ steps.ver.outputs.version_name }} -PplexoBuildEpochMs=${{ steps.ver.outputs.build_epoch_ms }}
-
-      - name: Prepare Direct Install APK & Version Manifest
+      - name: Compile, Shrink & Verify Compact ARM APKs (API 36)
         run: |
+          ./gradlew :app:testDebugUnitTest --tests "com.example.ExampleUnitTest" \
+            -PplexoVersionCode=${{ steps.ver.outputs.version_code }} \
+            -PplexoVersionName=${{ steps.ver.outputs.version_name }} \
+            -PplexoBuildEpochMs=${{ steps.ver.outputs.build_epoch_ms }}
+          ./gradlew :app:assembleDebug \
+            -PplexoVersionCode=${{ steps.ver.outputs.version_code }} \
+            -PplexoVersionName=${{ steps.ver.outputs.version_name }} \
+            -PplexoBuildEpochMs=${{ steps.ver.outputs.build_epoch_ms }} \
+            -PplexoMinify=true \
+            -PplexoTargetAbis=arm64-v8a,armeabi-v7a
           cp app/build/outputs/apk/debug/app-debug.apk Plexo-latest.apk
+
+          ./gradlew :app:assembleDebug \
+            -PplexoVersionCode=${{ steps.ver.outputs.version_code }} \
+            -PplexoVersionName=${{ steps.ver.outputs.version_name }} \
+            -PplexoBuildEpochMs=${{ steps.ver.outputs.build_epoch_ms }} \
+            -PplexoMinify=true \
+            -PplexoTargetAbis=arm64-v8a
+          cp app/build/outputs/apk/debug/app-debug.apk Plexo-arm64-v8a.apk
+
+          ./gradlew :app:assembleDebug \
+            -PplexoVersionCode=${{ steps.ver.outputs.version_code }} \
+            -PplexoVersionName=${{ steps.ver.outputs.version_name }} \
+            -PplexoBuildEpochMs=${{ steps.ver.outputs.build_epoch_ms }} \
+            -PplexoMinify=true \
+            -PplexoTargetAbis=armeabi-v7a
+          cp app/build/outputs/apk/debug/app-debug.apk Plexo-armeabi-v7a.apk
+          ls -lh Plexo-*.apk
+
+      - name: Prepare Version Manifest
+        run: |
           cat <<EOF > version.json
           {
             "versionCode": ${{ steps.ver.outputs.version_code }},
             "versionName": "${{ steps.ver.outputs.version_name }}",
             "buildEpochMs": ${{ steps.ver.outputs.build_epoch_ms }},
             "downloadUrl": "https://github.com/${{ github.repository }}/releases/latest/download/Plexo-latest.apk",
-            "notes": "Plexo v${{ steps.ver.outputs.version_name }} (Build ${{ steps.ver.outputs.version_code }})"
+            "abiDownloads": {
+              "arm64-v8a": "https://github.com/${{ github.repository }}/releases/latest/download/Plexo-arm64-v8a.apk",
+              "armeabi-v7a": "https://github.com/${{ github.repository }}/releases/latest/download/Plexo-armeabi-v7a.apk"
+            },
+            "notes": "Plexo v${{ steps.ver.outputs.version_name }} (Build ${{ steps.ver.outputs.version_code }}) - Compact ARM & R8-shrunk release"
           }
           EOF
 
@@ -74,9 +105,13 @@ jobs:
             Plexo-Version-Code: ${{ steps.ver.outputs.version_code }}
             Plexo-Build-Epoch: ${{ steps.ver.outputs.build_epoch_ms }}
             Direct Android APK installer for Mobile, Google TV, Android TV & Firestick.
-            Direct link: https://github.com/${{ github.repository }}/releases/latest/download/Plexo-latest.apk
+            Universal ARM Link: https://github.com/${{ github.repository }}/releases/latest/download/Plexo-latest.apk
+            64-bit ARM (Modern Phones/TV): https://github.com/${{ github.repository }}/releases/latest/download/Plexo-arm64-v8a.apk
+            32-bit ARM (Firestick/TV Boxes): https://github.com/${{ github.repository }}/releases/latest/download/Plexo-armeabi-v7a.apk
           files: |
             Plexo-latest.apk
+            Plexo-arm64-v8a.apk
+            Plexo-armeabi-v7a.apk
             version.json
           overwrite_files: true
           make_latest: true

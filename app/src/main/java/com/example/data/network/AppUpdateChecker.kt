@@ -1,5 +1,6 @@
 package com.example.data.network
 
+import android.os.Build
 import com.example.data.sync.QrSyncManager
 import com.example.model.AppUpdateInfo
 import kotlinx.coroutines.Dispatchers
@@ -73,8 +74,14 @@ object AppUpdateChecker {
             val remoteCode = obj["versionCode"]?.jsonPrimitive?.intOrNull
             val remoteName = obj["versionName"]?.jsonPrimitive?.contentOrNull.orEmpty()
             val buildEpoch = obj["buildEpochMs"]?.jsonPrimitive?.longOrNull ?: 0L
-            val downloadUrl = obj["downloadUrl"]?.jsonPrimitive?.contentOrNull
-                ?.takeIf { it.startsWith("http") } ?: QrSyncManager.OFFICIAL_APP_DOWNLOAD_URL
+            val abiMap = runCatching { obj["abiDownloads"]?.jsonObject }.getOrNull()
+            val supportedAbis = runCatching { Build.SUPPORTED_ABIS?.toList() }.getOrNull().orEmpty()
+            val matchedAbiUrl = supportedAbis.firstNotNullOfOrNull { abi ->
+                abiMap?.get(abi)?.jsonPrimitive?.contentOrNull?.takeIf { it.startsWith("http") }
+            }
+            val downloadUrl = matchedAbiUrl
+                ?: obj["downloadUrl"]?.jsonPrimitive?.contentOrNull?.takeIf { it.startsWith("http") }
+                ?: QrSyncManager.OFFICIAL_APP_DOWNLOAD_URL
             val notes = obj["notes"]?.jsonPrimitive?.contentOrNull.orEmpty()
 
             evaluateUpdate(
@@ -135,18 +142,23 @@ object AppUpdateChecker {
         val publishedMs = parseIsoUtcMillis(obj["published_at"]?.jsonPrimitive?.contentOrNull)
 
         val assets = obj["assets"]?.jsonArray.orEmpty()
-        val apkAsset = assets.firstOrNull { assetEl ->
-            val name = assetEl.jsonObject["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
-            name.endsWith(".apk", ignoreCase = true)
-        }?.jsonObject
-
-        val downloadUrl = apkAsset?.get("browser_download_url")?.jsonPrimitive?.contentOrNull
-            ?.takeIf { it.startsWith("http") }
+        val apkPairs = assets.mapNotNull { assetEl ->
+            val aObj = assetEl.jsonObject
+            val name = aObj["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val url = aObj["browser_download_url"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            if (name.endsWith(".apk", ignoreCase = true) && url.startsWith("http")) {
+                (name to url) to parseIsoUtcMillis(aObj["updated_at"]?.jsonPrimitive?.contentOrNull)
+            } else null
+        }
+        val supportedAbis = runCatching { Build.SUPPORTED_ABIS?.toList() }.getOrNull().orEmpty()
+        val selectedPair = selectBestApkAsset(apkPairs.map { it.first }, supportedAbis)
+        val downloadUrl = selectedPair?.second
             ?: htmlUrl.takeIf { it.startsWith("http") }
             ?: QrSyncManager.OFFICIAL_APP_DOWNLOAD_URL
+        val selectedAssetUpdatedMs = apkPairs.firstOrNull { it.first == selectedPair }?.second ?: 0L
 
         val assetUpdatedAtMs = maxOf(
-            parseIsoUtcMillis(apkAsset?.get("updated_at")?.jsonPrimitive?.contentOrNull),
+            selectedAssetUpdatedMs,
             publishedMs,
         )
 
@@ -231,6 +243,22 @@ object AppUpdateChecker {
             if (r != c) return r.compareTo(c)
         }
         return 0
+    }
+
+    fun selectBestApkAsset(
+        apkAssets: List<Pair<String, String>>,
+        supportedAbis: List<String>,
+    ): Pair<String, String>? {
+        if (apkAssets.isEmpty()) return null
+        for (abi in supportedAbis) {
+            val match = apkAssets.firstOrNull { (name, _) ->
+                name.contains(abi, ignoreCase = true)
+            }
+            if (match != null) return match
+        }
+        return apkAssets.firstOrNull { (name, _) ->
+            name.equals("Plexo-latest.apk", ignoreCase = true) || name.contains("latest", ignoreCase = true)
+        } ?: apkAssets.first()
     }
 
     fun parseIsoUtcMillis(raw: String?): Long {
