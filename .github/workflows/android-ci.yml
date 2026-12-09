@@ -76,6 +76,14 @@ jobs:
             -PplexoMinify=true \
             -PplexoTargetAbis=armeabi-v7a
           cp app/build/outputs/apk/debug/app-debug.apk Plexo-armeabi-v7a.apk
+
+          ./gradlew :app:assembleDebug \
+            -PplexoVersionCode=${{ steps.ver.outputs.version_code }} \
+            -PplexoVersionName=${{ steps.ver.outputs.version_name }} \
+            -PplexoBuildEpochMs=${{ steps.ver.outputs.build_epoch_ms }} \
+            -PplexoMinify=true \
+            -PplexoTargetAbis=x86_64
+          cp app/build/outputs/apk/debug/app-debug.apk Plexo-x86_64.apk
           ls -lh Plexo-*.apk
 
       - name: Prepare Version Manifest
@@ -88,9 +96,10 @@ jobs:
             "downloadUrl": "https://github.com/${{ github.repository }}/releases/latest/download/Plexo-latest.apk",
             "abiDownloads": {
               "arm64-v8a": "https://github.com/${{ github.repository }}/releases/latest/download/Plexo-arm64-v8a.apk",
-              "armeabi-v7a": "https://github.com/${{ github.repository }}/releases/latest/download/Plexo-armeabi-v7a.apk"
+              "armeabi-v7a": "https://github.com/${{ github.repository }}/releases/latest/download/Plexo-armeabi-v7a.apk",
+              "x86_64": "https://github.com/${{ github.repository }}/releases/latest/download/Plexo-x86_64.apk"
             },
-            "notes": "Plexo v${{ steps.ver.outputs.version_name }} (Build ${{ steps.ver.outputs.version_code }}) - Compact ARM & R8-shrunk release"
+            "notes": "Plexo v${{ steps.ver.outputs.version_name }} (Build ${{ steps.ver.outputs.version_code }}) - Compact ABI & R8-shrunk release"
           }
           EOF
 
@@ -108,10 +117,12 @@ jobs:
             Universal ARM Link: https://github.com/${{ github.repository }}/releases/latest/download/Plexo-latest.apk
             64-bit ARM (Modern Phones/TV): https://github.com/${{ github.repository }}/releases/latest/download/Plexo-arm64-v8a.apk
             32-bit ARM (Firestick/TV Boxes): https://github.com/${{ github.repository }}/releases/latest/download/Plexo-armeabi-v7a.apk
+            x86_64 (Tablets/Emulators): https://github.com/${{ github.repository }}/releases/latest/download/Plexo-x86_64.apk
           files: |
             Plexo-latest.apk
             Plexo-arm64-v8a.apk
             Plexo-armeabi-v7a.apk
+            Plexo-x86_64.apk
             version.json
           overwrite_files: true
           make_latest: true

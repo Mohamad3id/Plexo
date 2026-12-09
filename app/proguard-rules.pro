@@ -25,3 +25,11 @@
 # Keep Room entities & generated database implementations
 -keep class * extends androidx.room.RoomDatabase
 -keep class com.example.data.local.** { *; }
+
+# Keep Media3 reflective HLS/DASH/SmoothStreaming factories & CameraX/ZXing
+-keep class androidx.media3.** { *; }
+-dontwarn androidx.media3.**
+-keep class androidx.camera.** { *; }
+-keep class com.google.zxing.** { *; }
+-keep class com.example.update.** { *; }
+-keep class com.example.notifications.** { *; }

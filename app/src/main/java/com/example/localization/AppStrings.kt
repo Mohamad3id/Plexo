@@ -233,6 +233,15 @@ data class PlexoStrings(
     val settingsCategoryRemote: String,
     val settingsCategoryChannels: String,
     val settingsCategoryNetwork: String,
+    val updateDownloadingLabel: String,
+    val updateVerifyingLabel: String,
+    val updateInstallingLabel: String,
+    val updateGrantPermissionAction: String,
+    val updatePermissionHint: String,
+    val updateWaitingConfirmHint: String,
+    val updateUninstallAndReinstallAction: String,
+    val updateTrySystemInstallerAction: String,
+    val updateSavedToDownloadsLabel: String,
 )
 
 fun resolveStrings(appLanguage: AppLanguage): PlexoStrings {
@@ -473,6 +482,15 @@ fun resolveStrings(appLanguage: AppLanguage): PlexoStrings {
             settingsCategoryRemote = "اختصارات الريموت",
             settingsCategoryChannels = "القنوات والرقابة",
             settingsCategoryNetwork = "الإنترنت والتحديثات",
+            updateDownloadingLabel = "جاري تحميل التحديث داخل التطبيق...",
+            updateVerifyingLabel = "جاري فحص التحديث والتحقق من التوقيع والمعمارية...",
+            updateInstallingLabel = "جاري تثبيت التحديث داخل التطبيق...",
+            updateGrantPermissionAction = "السماح بالتثبيت من هذا التطبيق",
+            updatePermissionHint = "يرجى تفعيل إذن تثبيت التطبيقات من Plexo ليكتمل التحديث تلقائياً داخل التطبيق.",
+            updateWaitingConfirmHint = "أكد التثبيت في نافذة النظام لإتمام التحديث.",
+            updateUninstallAndReinstallAction = "إزالة النسخة القديمة وتثبيت التحديث",
+            updateTrySystemInstallerAction = "التثبيت عبر مثبت الحزم البديل",
+            updateSavedToDownloadsLabel = "تم حفظ نسخة التحديث في مجلد التنزيلات:",
         )
     } else {
         PlexoStrings(
@@ -705,6 +723,15 @@ fun resolveStrings(appLanguage: AppLanguage): PlexoStrings {
             settingsCategoryRemote = "Remote Shortcuts",
             settingsCategoryChannels = "Channels & Parental",
             settingsCategoryNetwork = "Network & Updates",
+            updateDownloadingLabel = "Downloading update inside Plexo...",
+            updateVerifyingLabel = "Verifying APK signature & ABI...",
+            updateInstallingLabel = "Installing update inside app...",
+            updateGrantPermissionAction = "Allow App Updates Permission",
+            updatePermissionHint = "Enable 'Install unknown apps' for Plexo to complete the in-app update.",
+            updateWaitingConfirmHint = "Confirm the installation prompt to finish updating.",
+            updateUninstallAndReinstallAction = "Uninstall Old Build & Install",
+            updateTrySystemInstallerAction = "Open Alternative Installer",
+            updateSavedToDownloadsLabel = "Update APK saved to:",
         )
     }
 }

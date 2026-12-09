@@ -47,6 +47,8 @@ import com.example.model.ServerVersion
 import com.example.model.SubtitleColorOption
 import com.example.model.SubtitleStyleConfig
 import com.example.model.WeatherInfo
+import com.example.update.InAppUpdateManager
+import com.example.update.InAppUpdateState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
@@ -324,6 +326,8 @@ class PlexoViewModel @JvmOverloads constructor(
     private val _appUpdateStatusMessage = MutableStateFlow<String?>(null)
     val appUpdateStatusMessage: StateFlow<String?> = _appUpdateStatusMessage.asStateFlow()
 
+    val inAppUpdateState: StateFlow<InAppUpdateState> = InAppUpdateManager.state
+
     init {
         viewModelScope.launch {
             _startupProgress.value = 0.25f
@@ -385,11 +389,42 @@ class PlexoViewModel @JvmOverloads constructor(
 
     fun dismissAppUpdateDialog() {
         _appUpdateDialogVisible.value = false
+        val st = InAppUpdateManager.state.value
+        if (st is InAppUpdateState.Success || st is InAppUpdateState.Error || st is InAppUpdateState.SignatureConflict) {
+            InAppUpdateManager.reset()
+        }
+    }
+
+    fun startInAppUpdate(updateInfo: AppUpdateInfo) {
+        viewModelScope.launch {
+            InAppUpdateManager.downloadAndInstall(
+                context = getApplication(),
+                updateInfo = updateInfo,
+                isArabic = strings.value.isArabic,
+            )
+        }
+    }
+
+    fun onResumeCheckInstallPermission() {
+        InAppUpdateManager.onResumeCheckPermission(getApplication())
+    }
+
+    fun openInstallPermissionSettings() {
+        InAppUpdateManager.openInstallPermissionSettings(getApplication())
+    }
+
+    fun launchFileProviderFallbackInstall() {
+        InAppUpdateManager.launchFileProviderInstall(getApplication())
+    }
+
+    fun uninstallConflictingBuild() {
+        InAppUpdateManager.requestUninstallConflictingApp(getApplication())
     }
 
     fun skipCurrentAppUpdate() {
         val fp = _appUpdateInfo.value?.releaseFingerprint.orEmpty()
         _appUpdateDialogVisible.value = false
+        InAppUpdateManager.reset()
         if (fp.isNotBlank()) {
             viewModelScope.launch {
                 repository.prefs.setSkippedUpdateFingerprint(fp)

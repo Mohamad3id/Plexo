@@ -33,6 +33,7 @@ import com.example.ui.theme.PlexoThemeCatalog
 import com.example.ui.theme.ThemeHomeLayout
 import com.example.ui.theme.ThemeIconStyle
 import com.example.ui.theme.ThemeNavPlacement
+import com.example.update.InAppUpdateManager
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -590,5 +591,65 @@ class ExampleUnitTest {
         assertEquals(ThemeNavPlacement.entries.toSet(), navPlacements)
         assertTrue(iconStyles.size >= 3)
         assertEquals(ThemeHomeLayout.entries.toSet(), homeLayouts)
+    }
+
+    @Test
+    fun inAppUpdateVerification_checksZipMagicAbiVersionAndSignatures() {
+        assertTrue(InAppUpdateManager.isZipMagicValid(byteArrayOf(0x50, 0x4B, 0x03, 0x04)))
+        assertFalse(InAppUpdateManager.isZipMagicValid("<html".toByteArray()))
+
+        val valid = InAppUpdateManager.evaluateArchiveMetadata(
+            expectedPackageName = "com.aistudio.plexo.m3d9kx",
+            archivePackageName = "com.aistudio.plexo.m3d9kx",
+            currentVersionCode = 3L,
+            archiveVersionCode = 108L,
+            archiveVersionName = "1.2.8",
+            installedCertDigests = setOf("abc123"),
+            archiveCertDigests = setOf("abc123"),
+            archiveAbis = setOf("arm64-v8a"),
+            deviceAbis = listOf("arm64-v8a", "armeabi-v7a"),
+        )
+        assertTrue(valid.isValid)
+
+        val mismatchSig = InAppUpdateManager.evaluateArchiveMetadata(
+            expectedPackageName = "com.aistudio.plexo.m3d9kx",
+            archivePackageName = "com.aistudio.plexo.m3d9kx",
+            currentVersionCode = 3L,
+            archiveVersionCode = 108L,
+            archiveVersionName = "1.2.8",
+            installedCertDigests = setOf("abc123"),
+            archiveCertDigests = setOf("def999"),
+            archiveAbis = setOf("arm64-v8a"),
+            deviceAbis = listOf("arm64-v8a"),
+        )
+        assertFalse(mismatchSig.isValid)
+        assertTrue(mismatchSig.isSignatureMismatch)
+
+        val downgrade = InAppUpdateManager.evaluateArchiveMetadata(
+            expectedPackageName = "com.aistudio.plexo.m3d9kx",
+            archivePackageName = "com.aistudio.plexo.m3d9kx",
+            currentVersionCode = 108L,
+            archiveVersionCode = 3L,
+            archiveVersionName = "1.2.0",
+            installedCertDigests = setOf("abc123"),
+            archiveCertDigests = setOf("abc123"),
+            archiveAbis = setOf("arm64-v8a"),
+            deviceAbis = listOf("arm64-v8a"),
+        )
+        assertFalse(downgrade.isValid)
+        assertFalse(downgrade.isSignatureMismatch)
+
+        val wrongAbi = InAppUpdateManager.evaluateArchiveMetadata(
+            expectedPackageName = "com.aistudio.plexo.m3d9kx",
+            archivePackageName = "com.aistudio.plexo.m3d9kx",
+            currentVersionCode = 3L,
+            archiveVersionCode = 108L,
+            archiveVersionName = "1.2.8",
+            installedCertDigests = setOf("abc123"),
+            archiveCertDigests = setOf("abc123"),
+            archiveAbis = setOf("arm64-v8a"),
+            deviceAbis = listOf("x86_64"),
+        )
+        assertFalse(wrongAbi.isValid)
     }
 }

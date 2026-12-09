@@ -44,13 +44,17 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -70,6 +74,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -95,8 +100,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.update.InAppUpdateState
 import com.example.model.AppLanguage
 import com.example.model.MediaType
 import com.example.model.PicturePreset
@@ -238,6 +247,18 @@ fun PlexoRootApp(
     val appUpdateDialogVisible by viewModel.appUpdateDialogVisible.collectAsStateWithLifecycle()
     val isCheckingAppUpdate by viewModel.isCheckingAppUpdate.collectAsStateWithLifecycle()
     val appUpdateStatusMessage by viewModel.appUpdateStatusMessage.collectAsStateWithLifecycle()
+    val inAppUpdateState by viewModel.inAppUpdateState.collectAsStateWithLifecycle()
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.onResumeCheckInstallPermission()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     val profiles by viewModel.profiles.collectAsStateWithLifecycle()
     val activeProfile by viewModel.activeProfile.collectAsStateWithLifecycle()
     val fullCatalog by viewModel.catalog.collectAsStateWithLifecycle()
@@ -1295,15 +1316,34 @@ fun PlexoRootApp(
 
         val availableUpdate = appUpdateInfo
         if (appUpdateDialogVisible && availableUpdate != null && availableUpdate.isUpdateAvailable && activePlayback == null) {
+            val isUpdateBusy = inAppUpdateState is InAppUpdateState.Downloading ||
+                inAppUpdateState is InAppUpdateState.Verifying ||
+                inAppUpdateState is InAppUpdateState.Installing
             AlertDialog(
-                onDismissRequest = viewModel::dismissAppUpdateDialog,
+                onDismissRequest = {
+                    if (!isUpdateBusy) viewModel.dismissAppUpdateDialog()
+                },
                 containerColor = ElevatedSlate,
                 titleContentColor = TextPrimary,
                 textContentColor = TextSecondary,
                 shape = MaterialTheme.shapes.large,
                 title = {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Icon(Icons.Default.Download, contentDescription = null, tint = LiveEmerald)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        val headerIcon = when (inAppUpdateState) {
+                            is InAppUpdateState.Success -> Icons.Default.CheckCircle
+                            is InAppUpdateState.Error, is InAppUpdateState.SignatureConflict -> Icons.Default.Warning
+                            is InAppUpdateState.NeedsInstallPermission -> Icons.Default.Security
+                            else -> Icons.Default.Download
+                        }
+                        val headerTint = when (inAppUpdateState) {
+                            is InAppUpdateState.Error, is InAppUpdateState.SignatureConflict -> Color(0xFFFF6B6B)
+                            is InAppUpdateState.NeedsInstallPermission -> RoyalGold
+                            else -> LiveEmerald
+                        }
+                        Icon(headerIcon, contentDescription = null, tint = headerTint)
                         Text(
                             text = strings.appUpdateAvailableTitle,
                             style = MaterialTheme.typography.titleMedium,
@@ -1313,7 +1353,7 @@ fun PlexoRootApp(
                     }
                 },
                 text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
                             text = "${strings.currentVersionLabel}: v${availableUpdate.currentVersionName} (${availableUpdate.currentVersionCode})",
                             style = MaterialTheme.typography.bodySmall,
@@ -1328,71 +1368,272 @@ fun PlexoRootApp(
                             fontWeight = FontWeight.Bold,
                             color = LiveEmerald,
                         )
-                        if (availableUpdate.releaseNotes.isNotBlank()) {
-                            Text(
-                                text = availableUpdate.releaseNotes.take(260),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextSecondary,
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(4.dp))
-                        OutlinedButton(
-                            onClick = {
-                                viewModel.dismissAppUpdateDialog()
-                                openQrModal(QrSheetTab.SHARE_APP)
-                            },
-                            border = BorderStroke(1.dp, BorderSubtle),
-                            shape = MaterialTheme.shapes.medium,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .tvFocusHighlight(MaterialTheme.shapes.medium)
-                                .testTag("app_update_qr_button"),
-                        ) {
-                            Icon(Icons.Default.QrCode2, contentDescription = null, tint = RoyalGold)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(strings.shareLinkAction, color = RoyalGold)
-                        }
-                        TextButton(
-                            onClick = viewModel::skipCurrentAppUpdate,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .tvFocusHighlight(MaterialTheme.shapes.medium)
-                                .testTag("app_update_skip_button"),
-                        ) {
-                            Text(strings.skipVersionAction, color = TextSecondary)
+                        when (val uState = inAppUpdateState) {
+                            InAppUpdateState.Idle -> {
+                                if (availableUpdate.releaseNotes.isNotBlank()) {
+                                    Text(
+                                        text = availableUpdate.releaseNotes.take(260),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TextSecondary,
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(2.dp))
+                                OutlinedButton(
+                                    onClick = {
+                                        viewModel.dismissAppUpdateDialog()
+                                        openQrModal(QrSheetTab.SHARE_APP)
+                                    },
+                                    border = BorderStroke(1.dp, BorderSubtle),
+                                    shape = MaterialTheme.shapes.medium,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .tvFocusHighlight(MaterialTheme.shapes.medium)
+                                        .testTag("app_update_qr_button"),
+                                ) {
+                                    Icon(Icons.Default.QrCode2, contentDescription = null, tint = RoyalGold)
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(strings.shareLinkAction, color = RoyalGold)
+                                }
+                                TextButton(
+                                    onClick = viewModel::skipCurrentAppUpdate,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .tvFocusHighlight(MaterialTheme.shapes.medium)
+                                        .testTag("app_update_skip_button"),
+                                ) {
+                                    Text(strings.skipVersionAction, color = TextSecondary)
+                                }
+                            }
+
+                            is InAppUpdateState.Downloading -> {
+                                Text(
+                                    text = strings.updateDownloadingLabel,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = RoyalGold,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                if (uState.totalBytes > 0L) {
+                                    LinearProgressIndicator(
+                                        progress = { uState.progress.coerceIn(0f, 1f) },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(8.dp)
+                                            .testTag("app_update_progress_bar"),
+                                        color = LiveEmerald,
+                                        trackColor = MidnightSurface,
+                                        strokeCap = StrokeCap.Round,
+                                    )
+                                    val dlMb = uState.downloadedBytes / (1024f * 1024f)
+                                    val totMb = uState.totalBytes / (1024f * 1024f)
+                                    val pct = (uState.progress * 100f).toInt().coerceIn(0, 100)
+                                    Text(
+                                        text = String.format(java.util.Locale.US, "%d%%  (%.1f / %.1f MB)", pct, dlMb, totMb),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = TextPrimary,
+                                    )
+                                } else {
+                                    LinearProgressIndicator(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(8.dp)
+                                            .testTag("app_update_progress_bar"),
+                                        color = LiveEmerald,
+                                        trackColor = MidnightSurface,
+                                        strokeCap = StrokeCap.Round,
+                                    )
+                                }
+                            }
+
+                            InAppUpdateState.Verifying -> {
+                                Text(
+                                    text = strings.updateVerifyingLabel,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = RoyalGold,
+                                )
+                                LinearProgressIndicator(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(6.dp),
+                                    color = RoyalGold,
+                                    trackColor = MidnightSurface,
+                                    strokeCap = StrokeCap.Round,
+                                )
+                            }
+
+                            InAppUpdateState.Installing -> {
+                                Text(
+                                    text = strings.updateInstallingLabel,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = LiveEmerald,
+                                )
+                                LinearProgressIndicator(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(6.dp),
+                                    color = LiveEmerald,
+                                    trackColor = MidnightSurface,
+                                    strokeCap = StrokeCap.Round,
+                                )
+                            }
+
+                            InAppUpdateState.WaitingUserConfirmation -> {
+                                Text(
+                                    text = strings.updateWaitingConfirmHint,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = LiveEmerald,
+                                )
+                                OutlinedButton(
+                                    onClick = viewModel::launchFileProviderFallbackInstall,
+                                    border = BorderStroke(1.dp, BorderSubtle),
+                                    shape = MaterialTheme.shapes.medium,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .tvFocusHighlight(MaterialTheme.shapes.medium)
+                                        .testTag("app_update_fallback_installer_button"),
+                                ) {
+                                    Text(strings.updateTrySystemInstallerAction, color = RoyalGold)
+                                }
+                            }
+
+                            is InAppUpdateState.NeedsInstallPermission -> {
+                                Text(
+                                    text = strings.updatePermissionHint,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = RoyalGold,
+                                )
+                            }
+
+                            is InAppUpdateState.SignatureConflict -> {
+                                Text(
+                                    text = uState.message,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFFFF8A8A),
+                                )
+                                if (!uState.exportedFileName.isNullOrBlank()) {
+                                    Text(
+                                        text = "${strings.updateSavedToDownloadsLabel} ${uState.exportedFileName}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = LiveEmerald,
+                                    )
+                                }
+                            }
+
+                            is InAppUpdateState.Success -> {
+                                Text(
+                                    text = uState.message,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = LiveEmerald,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+
+                            is InAppUpdateState.Error -> {
+                                Text(
+                                    text = uState.message,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFFFF8A8A),
+                                )
+                                if (uState.canTryFileProvider) {
+                                    OutlinedButton(
+                                        onClick = viewModel::launchFileProviderFallbackInstall,
+                                        border = BorderStroke(1.dp, BorderSubtle),
+                                        shape = MaterialTheme.shapes.medium,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .tvFocusHighlight(MaterialTheme.shapes.medium)
+                                            .testTag("app_update_fallback_installer_button"),
+                                    ) {
+                                        Text(strings.updateTrySystemInstallerAction, color = RoyalGold)
+                                    }
+                                }
+                            }
                         }
                     }
                 },
                 confirmButton = {
-                    Button(
-                        onClick = {
-                            runCatching {
-                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(availableUpdate.downloadUrl)).apply {
-                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                }
-                                context.startActivity(intent)
+                    when (inAppUpdateState) {
+                        InAppUpdateState.Idle -> {
+                            Button(
+                                onClick = { viewModel.startInAppUpdate(availableUpdate) },
+                                colors = ButtonDefaults.buttonColors(containerColor = LiveEmerald),
+                                shape = MaterialTheme.shapes.medium,
+                                modifier = Modifier
+                                    .tvFocusHighlight(MaterialTheme.shapes.medium)
+                                    .testTag("app_update_download_button"),
+                            ) {
+                                Icon(Icons.Default.Download, contentDescription = null, tint = ObsidianBlack)
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(strings.downloadUpdateAction, color = ObsidianBlack, fontWeight = FontWeight.Bold)
                             }
-                            viewModel.dismissAppUpdateDialog()
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = LiveEmerald),
-                        shape = MaterialTheme.shapes.medium,
-                        modifier = Modifier
-                            .tvFocusHighlight(MaterialTheme.shapes.medium)
-                            .testTag("app_update_download_button"),
-                    ) {
-                        Icon(Icons.Default.Download, contentDescription = null, tint = ObsidianBlack)
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(strings.downloadUpdateAction, color = ObsidianBlack, fontWeight = FontWeight.Bold)
+                        }
+
+                        is InAppUpdateState.NeedsInstallPermission -> {
+                            Button(
+                                onClick = viewModel::openInstallPermissionSettings,
+                                colors = ButtonDefaults.buttonColors(containerColor = RoyalGold),
+                                shape = MaterialTheme.shapes.medium,
+                                modifier = Modifier
+                                    .tvFocusHighlight(MaterialTheme.shapes.medium)
+                                    .testTag("app_update_grant_permission_button"),
+                            ) {
+                                Icon(Icons.Default.Security, contentDescription = null, tint = ObsidianBlack)
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(strings.updateGrantPermissionAction, color = ObsidianBlack, fontWeight = FontWeight.Bold)
+                            }
+                        }
+
+                        is InAppUpdateState.SignatureConflict -> {
+                            Button(
+                                onClick = viewModel::uninstallConflictingBuild,
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF6B6B)),
+                                shape = MaterialTheme.shapes.medium,
+                                modifier = Modifier
+                                    .tvFocusHighlight(MaterialTheme.shapes.medium)
+                                    .testTag("app_update_uninstall_old_button"),
+                            ) {
+                                Text(strings.updateUninstallAndReinstallAction, color = ObsidianBlack, fontWeight = FontWeight.Bold)
+                            }
+                        }
+
+                        is InAppUpdateState.Error -> {
+                            Button(
+                                onClick = { viewModel.startInAppUpdate(availableUpdate) },
+                                colors = ButtonDefaults.buttonColors(containerColor = LiveEmerald),
+                                shape = MaterialTheme.shapes.medium,
+                                modifier = Modifier
+                                    .tvFocusHighlight(MaterialTheme.shapes.medium)
+                                    .testTag("app_update_retry_button"),
+                            ) {
+                                Icon(Icons.Default.Refresh, contentDescription = null, tint = ObsidianBlack)
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(strings.downloadUpdateAction, color = ObsidianBlack, fontWeight = FontWeight.Bold)
+                            }
+                        }
+
+                        is InAppUpdateState.Success -> {
+                            Button(
+                                onClick = viewModel::dismissAppUpdateDialog,
+                                colors = ButtonDefaults.buttonColors(containerColor = LiveEmerald),
+                                shape = MaterialTheme.shapes.medium,
+                                modifier = Modifier.tvFocusHighlight(MaterialTheme.shapes.medium),
+                            ) {
+                                Text(if (strings.isArabic) "تم" else "Done", color = ObsidianBlack, fontWeight = FontWeight.Bold)
+                            }
+                        }
+
+                        else -> Unit
                     }
                 },
                 dismissButton = {
-                    TextButton(
-                        onClick = viewModel::dismissAppUpdateDialog,
-                        modifier = Modifier
-                            .tvFocusHighlight(MaterialTheme.shapes.medium)
-                            .testTag("app_update_later_button"),
-                    ) {
-                        Text(strings.remindLaterAction, color = TextPrimary)
+                    if (!isUpdateBusy && inAppUpdateState !is InAppUpdateState.Success) {
+                        TextButton(
+                            onClick = viewModel::dismissAppUpdateDialog,
+                            modifier = Modifier
+                                .tvFocusHighlight(MaterialTheme.shapes.medium)
+                                .testTag("app_update_later_button"),
+                        ) {
+                            Text(strings.remindLaterAction, color = TextPrimary)
+                        }
                     }
                 },
             )

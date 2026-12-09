@@ -152,9 +152,9 @@ object AppUpdateChecker {
         }
         val supportedAbis = runCatching { Build.SUPPORTED_ABIS?.toList() }.getOrNull().orEmpty()
         val selectedPair = selectBestApkAsset(apkPairs.map { it.first }, supportedAbis)
-        val downloadUrl = selectedPair?.second
-            ?: htmlUrl.takeIf { it.startsWith("http") }
-            ?: QrSyncManager.OFFICIAL_APP_DOWNLOAD_URL
+        val downloadUrl = selectedPair?.second?.takeIf {
+            it.endsWith(".apk", ignoreCase = true) || it.contains(".apk?", ignoreCase = true)
+        } ?: QrSyncManager.OFFICIAL_APP_DOWNLOAD_URL
         val selectedAssetUpdatedMs = apkPairs.firstOrNull { it.first == selectedPair }?.second ?: 0L
 
         val assetUpdatedAtMs = maxOf(
