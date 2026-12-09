@@ -35,9 +35,6 @@ import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.HelpOutline
-import androidx.compose.material.icons.filled.Key
-import androidx.compose.material.icons.filled.Keyboard
-import androidx.compose.material.icons.filled.KeyboardHide
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
@@ -86,10 +83,8 @@ import com.example.data.local.ServerExpiryState
 import com.example.localization.PlexoStrings
 import com.example.model.AppLanguage
 import com.example.model.AuthMethod
-import com.example.ui.components.OpenVirtualKeyboardPanel
 import com.example.ui.components.SegmentedActivationCodeInput
 import com.example.ui.components.TvOkTextField
-import com.example.ui.components.rememberIsTvDevice
 import com.example.ui.components.tvFocusHighlight
 import com.example.ui.theme.BorderSubtle
 import com.example.ui.theme.ElectricSky
@@ -142,11 +137,9 @@ fun LoginScreen(
     onToggleLanguage: (AppLanguage) -> Unit,
     onClearError: () -> Unit,
 ) {
-    val isTvDevice = rememberIsTvDevice()
+    val isTvDevice = false
     var selectedMethod by remember { mutableStateOf(AuthMethod.USERNAME_PASSWORD) }
     var showGuide by remember { mutableStateOf(false) }
-    var showOpenKeyboard by remember(isTvDevice) { mutableStateOf(isTvDevice) }
-    var activeField by remember { mutableStateOf(LoginFieldTarget.USERNAME) }
     var activeCodeSegment by remember { mutableIntStateOf(0) }
 
     var serverName by remember { mutableStateOf("") }
@@ -167,12 +160,6 @@ fun LoginScreen(
     }
 
     LaunchedEffect(selectedMethod) {
-        activeField = when (selectedMethod) {
-            AuthMethod.USERNAME_PASSWORD -> LoginFieldTarget.USERNAME
-            AuthMethod.ACTIVATION_CODE_12 -> LoginFieldTarget.CODE_12
-            AuthMethod.M3U_PLAYLIST -> LoginFieldTarget.M3U_URL
-            AuthMethod.XTREAM_SERVER -> LoginFieldTarget.SERVER_NAME
-        }
         if (selectedMethod == AuthMethod.ACTIVATION_CODE_12) {
             activeCodeSegment = (activationCode.length / 3).coerceIn(0, 3)
         }
@@ -198,63 +185,6 @@ fun LoginScreen(
             m3uUrl,
             pickedM3uUri,
         )
-    }
-
-    val handleKeyboardChar: (String) -> Unit = { ch ->
-        onClearError()
-        when (activeField) {
-            LoginFieldTarget.USERNAME -> username += ch
-            LoginFieldTarget.PASSWORD -> password += ch
-            LoginFieldTarget.SERVER_NAME -> serverName += ch
-            LoginFieldTarget.SERVER_URL -> serverUrl += ch
-            LoginFieldTarget.M3U_URL -> m3uUrl += ch
-            LoginFieldTarget.CODE_12 -> {
-                val digit = ch.filter { it.isDigit() }
-                if (digit.isNotEmpty()) {
-                    val (updatedCode, nextSegment) = appendDigitToSegmentedCode(
-                        currentCode = activationCode,
-                        segmentIndex = activeCodeSegment,
-                        digit = digit,
-                    )
-                    activationCode = updatedCode
-                    activeCodeSegment = nextSegment
-                }
-            }
-        }
-    }
-
-    val handleKeyboardBackspace: () -> Unit = {
-        onClearError()
-        when (activeField) {
-            LoginFieldTarget.USERNAME -> if (username.isNotEmpty()) username = username.dropLast(1)
-            LoginFieldTarget.PASSWORD -> if (password.isNotEmpty()) password = password.dropLast(1)
-            LoginFieldTarget.SERVER_NAME -> if (serverName.isNotEmpty()) serverName = serverName.dropLast(1)
-            LoginFieldTarget.SERVER_URL -> if (serverUrl.isNotEmpty()) serverUrl = serverUrl.dropLast(1)
-            LoginFieldTarget.M3U_URL -> if (m3uUrl.isNotEmpty()) m3uUrl = m3uUrl.dropLast(1)
-            LoginFieldTarget.CODE_12 -> {
-                val (updatedCode, nextSegment) = backspaceSegmentedCode(
-                    currentCode = activationCode,
-                    segmentIndex = activeCodeSegment,
-                )
-                activationCode = updatedCode
-                activeCodeSegment = nextSegment
-            }
-        }
-    }
-
-    val handleKeyboardClear: () -> Unit = {
-        onClearError()
-        when (activeField) {
-            LoginFieldTarget.USERNAME -> username = ""
-            LoginFieldTarget.PASSWORD -> password = ""
-            LoginFieldTarget.SERVER_NAME -> serverName = ""
-            LoginFieldTarget.SERVER_URL -> serverUrl = ""
-            LoginFieldTarget.M3U_URL -> m3uUrl = ""
-            LoginFieldTarget.CODE_12 -> {
-                activationCode = ""
-                activeCodeSegment = 0
-            }
-        }
     }
 
     Box(
@@ -295,7 +225,7 @@ fun LoginScreen(
                         )
                 )
 
-                // Top Utility Strip: Language + Guide + Open Keyboard Toggle
+                // Top Utility Strip: Language + Guide (no on-screen keyboard clutter)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -303,59 +233,29 @@ fun LoginScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Surface(
-                            onClick = {
-                                val next = if (strings.isArabic) AppLanguage.ENGLISH else AppLanguage.ARABIC
-                                onToggleLanguage(next)
-                            },
-                            color = ElevatedSlate.copy(alpha = 0.9f),
-                            border = BorderStroke(1.dp, BorderSubtle),
-                            shape = RoundedCornerShape(20.dp),
-                            modifier = Modifier
-                                .tvFocusHighlight(RoundedCornerShape(20.dp))
-                                .testTag("login_language_toggle"),
+                    Surface(
+                        onClick = {
+                            val next = if (strings.isArabic) AppLanguage.ENGLISH else AppLanguage.ARABIC
+                            onToggleLanguage(next)
+                        },
+                        color = ElevatedSlate.copy(alpha = 0.9f),
+                        border = BorderStroke(1.dp, BorderSubtle),
+                        shape = RoundedCornerShape(20.dp),
+                        modifier = Modifier
+                            .tvFocusHighlight(RoundedCornerShape(20.dp))
+                            .testTag("login_language_toggle"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Icon(Icons.Default.Language, contentDescription = "Language", tint = RoyalGold, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = if (strings.isArabic) "English" else "العربية",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = TextPrimary,
-                                )
-                            }
-                        }
-
-                        Surface(
-                            onClick = { showOpenKeyboard = !showOpenKeyboard },
-                            color = if (showOpenKeyboard) PlexoCrimson else ElevatedSlate.copy(alpha = 0.9f),
-                            border = BorderStroke(1.dp, if (showOpenKeyboard) RoyalGold else BorderSubtle),
-                            shape = RoundedCornerShape(20.dp),
-                            modifier = Modifier
-                                .tvFocusHighlight(RoundedCornerShape(20.dp))
-                                .testTag("toggle_open_keyboard"),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Icon(
-                                    imageVector = if (showOpenKeyboard) Icons.Default.KeyboardHide else Icons.Default.Keyboard,
-                                    contentDescription = strings.openKeyboardLabel,
-                                    tint = if (showOpenKeyboard) Color.White else RoyalGold,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = if (showOpenKeyboard) strings.hideKeyboardLabel else strings.openKeyboardLabel,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (showOpenKeyboard) Color.White else TextPrimary,
-                                )
-                            }
+                            Icon(Icons.Default.Language, contentDescription = "Language", tint = RoyalGold, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (strings.isArabic) "English" else "العربية",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = TextPrimary,
+                            )
                         }
                     }
 
@@ -536,7 +436,7 @@ fun LoginScreen(
                         Card(
                             colors = CardDefaults.cardColors(containerColor = MidnightSurface.copy(alpha = 0.96f)),
                             border = BorderStroke(1.dp, BorderSubtle),
-                            shape = RoundedCornerShape(18.dp),
+                            shape = MaterialTheme.shapes.large,
                         ) {
                             Column(
                                 modifier = Modifier.padding(16.dp),
@@ -553,9 +453,7 @@ fun LoginScreen(
                                             label = strings.usernameHint,
                                             strings = strings,
                                             leadingIcon = Icons.Default.Person,
-                                            isTargetActive = showOpenKeyboard && activeField == LoginFieldTarget.USERNAME,
-                                            useOpenVirtualKeyboard = showOpenKeyboard,
-                                            onActivateField = { activeField = LoginFieldTarget.USERNAME },
+                                            useOpenVirtualKeyboard = false,
                                             testTag = "username_input",
                                         )
                                         TvOkTextField(
@@ -568,9 +466,7 @@ fun LoginScreen(
                                             strings = strings,
                                             leadingIcon = Icons.Default.Lock,
                                             isPassword = true,
-                                            isTargetActive = showOpenKeyboard && activeField == LoginFieldTarget.PASSWORD,
-                                            useOpenVirtualKeyboard = showOpenKeyboard,
-                                            onActivateField = { activeField = LoginFieldTarget.PASSWORD },
+                                            useOpenVirtualKeyboard = false,
                                             testTag = "password_input",
                                         )
                                     }
@@ -583,13 +479,10 @@ fun LoginScreen(
                                                 activationCode = it
                                                 onClearError()
                                             },
-                                            activeSegmentIndex = if (activeField == LoginFieldTarget.CODE_12) activeCodeSegment else -1,
-                                            onSelectSegment = { segIdx ->
-                                                activeField = LoginFieldTarget.CODE_12
-                                                activeCodeSegment = segIdx
-                                            },
+                                            activeSegmentIndex = activeCodeSegment,
+                                            onSelectSegment = { segIdx -> activeCodeSegment = segIdx },
                                             strings = strings,
-                                            useOpenVirtualKeyboard = showOpenKeyboard,
+                                            useOpenVirtualKeyboard = false,
                                         )
                                     }
 
@@ -599,9 +492,7 @@ fun LoginScreen(
                                             onValueChange = { serverName = it },
                                             label = strings.serverNameHint,
                                             strings = strings,
-                                            isTargetActive = showOpenKeyboard && activeField == LoginFieldTarget.SERVER_NAME,
-                                            useOpenVirtualKeyboard = showOpenKeyboard,
-                                            onActivateField = { activeField = LoginFieldTarget.SERVER_NAME },
+                                            useOpenVirtualKeyboard = false,
                                         )
                                         TvOkTextField(
                                             value = m3uUrl,
@@ -612,16 +503,14 @@ fun LoginScreen(
                                             label = strings.m3uUrlHint,
                                             strings = strings,
                                             leadingIcon = Icons.Default.PlaylistPlay,
-                                            isTargetActive = showOpenKeyboard && activeField == LoginFieldTarget.M3U_URL,
-                                            useOpenVirtualKeyboard = showOpenKeyboard,
-                                            onActivateField = { activeField = LoginFieldTarget.M3U_URL },
+                                            useOpenVirtualKeyboard = false,
                                         )
                                         OutlinedButton(
                                             onClick = { m3uPicker.launch(arrayOf("*/*")) },
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .height(48.dp)
-                                                .tvFocusHighlight(RoundedCornerShape(12.dp)),
+                                                .tvFocusHighlight(MaterialTheme.shapes.medium),
                                         ) {
                                             Icon(Icons.Default.FolderOpen, contentDescription = null)
                                             Spacer(modifier = Modifier.width(8.dp))
@@ -637,9 +526,7 @@ fun LoginScreen(
                                             onValueChange = { serverName = it },
                                             label = strings.serverNameHint,
                                             strings = strings,
-                                            isTargetActive = showOpenKeyboard && activeField == LoginFieldTarget.SERVER_NAME,
-                                            useOpenVirtualKeyboard = showOpenKeyboard,
-                                            onActivateField = { activeField = LoginFieldTarget.SERVER_NAME },
+                                            useOpenVirtualKeyboard = false,
                                         )
                                         TvOkTextField(
                                             value = serverUrl,
@@ -651,9 +538,7 @@ fun LoginScreen(
                                             strings = strings,
                                             leadingIcon = Icons.Default.Dns,
                                             keyboardType = KeyboardType.Uri,
-                                            isTargetActive = showOpenKeyboard && activeField == LoginFieldTarget.SERVER_URL,
-                                            useOpenVirtualKeyboard = showOpenKeyboard,
-                                            onActivateField = { activeField = LoginFieldTarget.SERVER_URL },
+                                            useOpenVirtualKeyboard = false,
                                         )
                                         TvOkTextField(
                                             value = username,
@@ -664,9 +549,7 @@ fun LoginScreen(
                                             label = strings.usernameHint,
                                             strings = strings,
                                             leadingIcon = Icons.Default.Person,
-                                            isTargetActive = showOpenKeyboard && activeField == LoginFieldTarget.USERNAME,
-                                            useOpenVirtualKeyboard = showOpenKeyboard,
-                                            onActivateField = { activeField = LoginFieldTarget.USERNAME },
+                                            useOpenVirtualKeyboard = false,
                                         )
                                         TvOkTextField(
                                             value = password,
@@ -678,9 +561,7 @@ fun LoginScreen(
                                             strings = strings,
                                             leadingIcon = Icons.Default.Lock,
                                             isPassword = true,
-                                            isTargetActive = showOpenKeyboard && activeField == LoginFieldTarget.PASSWORD,
-                                            useOpenVirtualKeyboard = showOpenKeyboard,
-                                            onActivateField = { activeField = LoginFieldTarget.PASSWORD },
+                                            useOpenVirtualKeyboard = false,
                                         )
                                     }
                                 }
@@ -767,66 +648,12 @@ fun LoginScreen(
                     }
                 }
 
-                if (useWideLayout) {
-                    Row(
-                        modifier = Modifier
-                            .widthIn(max = 1120.dp)
-                            .fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(18.dp),
-                        verticalAlignment = Alignment.Top,
-                    ) {
-                        formSection(Modifier.weight(1.05f))
-
-                        if (showOpenKeyboard) {
-                            Column(
-                                modifier = Modifier.weight(0.95f),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                ActiveFieldIndicatorChip(
-                                    strings = strings,
-                                    activeField = activeField,
-                                    activeSegment = activeCodeSegment,
-                                )
-                                OpenVirtualKeyboardPanel(
-                                    strings = strings,
-                                    numericOnly = selectedMethod == AuthMethod.ACTIVATION_CODE_12,
-                                    onCharInput = handleKeyboardChar,
-                                    onBackspace = handleKeyboardBackspace,
-                                    onClear = handleKeyboardClear,
-                                    onSubmitDone = submitCurrentForm,
-                                    onHideKeyboard = { showOpenKeyboard = false },
-                                )
-                            }
-                        }
-                    }
-                } else {
-                    Column(
-                        modifier = Modifier
-                            .widthIn(max = 600.dp)
-                            .fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
-                    ) {
-                        formSection(Modifier.fillMaxWidth())
-
-                        AnimatedVisibility(visible = showOpenKeyboard) {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                ActiveFieldIndicatorChip(
-                                    strings = strings,
-                                    activeField = activeField,
-                                    activeSegment = activeCodeSegment,
-                                )
-                                OpenVirtualKeyboardPanel(
-                                    strings = strings,
-                                    numericOnly = selectedMethod == AuthMethod.ACTIVATION_CODE_12,
-                                    onCharInput = handleKeyboardChar,
-                                    onBackspace = handleKeyboardBackspace,
-                                    onClear = handleKeyboardClear,
-                                    onSubmitDone = submitCurrentForm,
-                                    onHideKeyboard = { showOpenKeyboard = false },
-                                )
-                            }
-                        }
-                    }
+                Box(
+                    modifier = Modifier
+                        .widthIn(max = 600.dp)
+                        .fillMaxWidth(),
+                ) {
+                    formSection(Modifier.fillMaxWidth())
                 }
             }
 
@@ -1075,77 +902,6 @@ private fun EditSavedServerDialog(
             }
         },
     )
-}
-
-@Composable
-private fun ActiveFieldIndicatorChip(
-    strings: PlexoStrings,
-    activeField: LoginFieldTarget,
-    activeSegment: Int,
-) {
-    val label = when (activeField) {
-        LoginFieldTarget.USERNAME -> strings.usernameHint
-        LoginFieldTarget.PASSWORD -> strings.passwordHint
-        LoginFieldTarget.SERVER_NAME -> strings.serverNameHint
-        LoginFieldTarget.SERVER_URL -> strings.serverUrlHint
-        LoginFieldTarget.M3U_URL -> strings.m3uUrlHint
-        LoginFieldTarget.CODE_12 -> "${strings.tabCode12} (${activeSegment + 1}/4)"
-    }
-    Surface(
-        color = ElevatedSlate,
-        border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.55f)),
-        shape = RoundedCornerShape(10.dp),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(Icons.Default.Keyboard, contentDescription = null, tint = RoyalGold, modifier = Modifier.size(16.dp))
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                text = if (strings.isArabic) "الكتابة الآن في: $label" else "Typing into: $label",
-                style = MaterialTheme.typography.labelMedium,
-                color = RoyalGold,
-                fontWeight = FontWeight.Bold,
-            )
-        }
-    }
-}
-
-private fun appendDigitToSegmentedCode(
-    currentCode: String,
-    segmentIndex: Int,
-    digit: String,
-): Pair<String, Int> {
-    val clean = currentCode.filter { it.isDigit() }.take(12)
-    val start = segmentIndex.coerceIn(0, 3) * 3
-    if (clean.length <= start + 2) {
-        val next = (clean + digit).take(12)
-        val nextSeg = (next.length / 3).coerceIn(0, 3)
-        return next to nextSeg
-    }
-    val chars = clean.toMutableList()
-    val endIdx = minOf(start + 2, chars.lastIndex)
-    chars[endIdx] = digit.first()
-    val updated = chars.joinToString("").take(12)
-    return updated to minOf(segmentIndex + 1, 3)
-}
-
-private fun backspaceSegmentedCode(
-    currentCode: String,
-    segmentIndex: Int,
-): Pair<String, Int> {
-    val clean = currentCode.filter { it.isDigit() }.take(12)
-    if (clean.isEmpty()) return "" to 0
-    val start = segmentIndex.coerceIn(0, 3) * 3
-    val removeIdx = when {
-        clean.length > start + 2 -> start + 2
-        clean.length > start -> clean.lastIndex
-        else -> clean.lastIndex
-    }
-    val updated = clean.removeRange(removeIdx, removeIdx + 1)
-    val nextSeg = if (updated.length <= start && segmentIndex > 0) segmentIndex - 1 else (updated.length / 3).coerceIn(0, 3)
-    return updated to nextSeg
 }
 
 @Composable

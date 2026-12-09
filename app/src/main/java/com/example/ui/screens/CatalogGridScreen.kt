@@ -138,11 +138,13 @@ fun CatalogGridScreen(
     val sectionFavorites = remember(orderedItems, favoriteIds) {
         orderedItems.filter { it.id in favoriteIds }
     }
-    val latestAddedStrip = remember(orderedItems) {
-        orderedItems
-            .sortedByDescending { it.addedTimestamp }
-            .distinctBy { it.groupKey }
-            .take(15)
+    val latestAddedStrip = remember(orderedItems, selectedCategory, strings.allLabel) {
+        CategoryOrderHelper.latestAddedInCategory(
+            items = orderedItems,
+            selectedCategory = selectedCategory,
+            allLabel = strings.allLabel,
+            limit = 15,
+        )
     }
 
     val filtered = remember(
@@ -203,7 +205,7 @@ fun CatalogGridScreen(
             Surface(
                 color = LiveEmerald.copy(alpha = 0.14f),
                 border = BorderStroke(1.dp, LiveEmerald.copy(alpha = 0.55f)),
-                shape = RoundedCornerShape(14.dp),
+                shape = MaterialTheme.shapes.medium,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 4.dp),
@@ -230,7 +232,7 @@ fun CatalogGridScreen(
                 .padding(horizontal = 14.dp, vertical = 6.dp),
             colors = CardDefaults.cardColors(containerColor = MidnightSurface),
             border = BorderStroke(1.dp, accentColor.copy(alpha = 0.45f)),
-            shape = RoundedCornerShape(16.dp),
+            shape = MaterialTheme.shapes.large,
         ) {
             Row(
                 modifier = Modifier
@@ -251,7 +253,7 @@ fun CatalogGridScreen(
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                     Surface(
                         color = accentColor.copy(alpha = 0.22f),
-                        shape = RoundedCornerShape(10.dp),
+                        shape = MaterialTheme.shapes.small,
                         modifier = Modifier.size(38.dp),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -286,11 +288,11 @@ fun CatalogGridScreen(
                         contentColor = Color.White,
                     ),
                     border = BorderStroke(1.dp, if (activeFilterCount > 0) RoyalGold else BorderSubtle),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = MaterialTheme.shapes.medium,
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                     modifier = Modifier
                         .height(48.dp)
-                        .tvFocusHighlight(RoundedCornerShape(12.dp))
+                        .tvFocusHighlight(MaterialTheme.shapes.medium)
                         .testTag("catalog_unified_filter_button"),
                 ) {
                     Icon(Icons.Default.FilterList, contentDescription = strings.filterButtonLabel, tint = RoyalGold, modifier = Modifier.size(18.dp))
@@ -375,10 +377,10 @@ fun CatalogGridScreen(
                                         else -> BorderSubtle.copy(alpha = 0.6f)
                                     },
                                 ),
-                                shape = RoundedCornerShape(12.dp),
+                                shape = MaterialTheme.shapes.medium,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .tvFocusHighlight(RoundedCornerShape(12.dp)),
+                                    .tvFocusHighlight(MaterialTheme.shapes.medium),
                             ) {
                                 Column(
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
@@ -469,11 +471,15 @@ fun CatalogGridScreen(
                         }
                     }
 
-                    if (latestAddedStrip.isNotEmpty() && activeFilterCount == 0 && selectedCategory == strings.allLabel) {
+                    if (latestAddedStrip.isNotEmpty() && activeFilterCount == 0) {
                         item(span = { GridItemSpan(maxLineSpan) }, key = "inline_section_latest") {
+                            val displayCatHeader = remember(selectedCategory, strings.isArabic) {
+                                if (selectedCategory == strings.allLabel) sectionLatestTitle
+                                else "${strings.latestInCategoryLabel}: ${LocalMetadataTranslator.translateLabel(selectedCategory, strings.isArabic)}"
+                            }
                             Column {
                                 SectionHeader(
-                                    title = sectionLatestTitle,
+                                    title = displayCatHeader,
                                     actionLabel = strings.sortModeLatest,
                                     onAction = { sortMode = CatalogSortMode.LATEST_ADDED },
                                 )

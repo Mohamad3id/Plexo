@@ -1,56 +1,286 @@
 package com.example.ui.theme
 
+import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.example.model.PlexoAppTheme
 
-private val PlexoDarkColorScheme = darkColorScheme(
-    primary = PlexoCrimson,
-    onPrimary = TextPrimary,
-    primaryContainer = PlexoCrimsonDark,
-    onPrimaryContainer = TextPrimary,
-    secondary = RoyalGold,
-    onSecondary = ObsidianBlack,
-    secondaryContainer = ColorTokens.GoldMutedContainer,
-    onSecondaryContainer = RoyalGold,
-    tertiary = ElectricSky,
-    onTertiary = ObsidianBlack,
-    background = ObsidianBlack,
-    onBackground = TextPrimary,
-    surface = MidnightSurface,
-    onSurface = TextPrimary,
-    surfaceVariant = ElevatedSlate,
-    onSurfaceVariant = TextSecondary,
-    surfaceContainerLow = MidnightSurface,
-    surfaceContainer = ElevatedSlate,
-    surfaceContainerHigh = SurfaceHighlight,
-    outline = BorderSubtle,
-    error = ErrorRose,
-    onError = TextPrimary,
-)
-
-private object ColorTokens {
-    val GoldMutedContainer = androidx.compose.ui.graphics.Color(0xFF2E2312)
+@Immutable
+data class PlexoThemeSpec(
+    val id: PlexoAppTheme,
+    val titleAr: String,
+    val titleEn: String,
+    val shapeStyleAr: String,
+    val shapeStyleEn: String,
+    val obsidianBlack: Color,
+    val midnightSurface: Color,
+    val elevatedSlate: Color,
+    val surfaceHighlight: Color,
+    val primary: Color,
+    val primaryDark: Color,
+    val secondary: Color,
+    val tertiary: Color,
+    val emerald: Color,
+    val sky: Color,
+    val textPrimary: Color,
+    val textSecondary: Color,
+    val textMuted: Color,
+    val borderSubtle: Color,
+    val errorRose: Color,
+    val warningAmber: Color,
+    val shapes: Shapes,
+) {
+    fun toColorScheme(): ColorScheme = darkColorScheme(
+        primary = primary,
+        onPrimary = textPrimary,
+        primaryContainer = primaryDark,
+        onPrimaryContainer = textPrimary,
+        secondary = secondary,
+        onSecondary = obsidianBlack,
+        secondaryContainer = elevatedSlate,
+        onSecondaryContainer = secondary,
+        tertiary = sky,
+        onTertiary = obsidianBlack,
+        background = obsidianBlack,
+        onBackground = textPrimary,
+        surface = midnightSurface,
+        onSurface = textPrimary,
+        surfaceVariant = elevatedSlate,
+        onSurfaceVariant = textSecondary,
+        surfaceContainerLow = midnightSurface,
+        surfaceContainer = elevatedSlate,
+        surfaceContainerHigh = surfaceHighlight,
+        outline = borderSubtle,
+        error = errorRose,
+        onError = textPrimary,
+    )
 }
 
-val PlexoShapes = Shapes(
-    small = RoundedCornerShape(8.dp),
-    medium = RoundedCornerShape(14.dp),
-    large = RoundedCornerShape(20.dp),
-    extraLarge = RoundedCornerShape(28.dp),
-)
+object PlexoThemeCatalog {
+    val crimsonCinema = PlexoThemeSpec(
+        id = PlexoAppTheme.CRIMSON_CINEMA,
+        titleAr = "سينما كلاسيك (أحمر وذهبي)",
+        titleEn = "Crimson Cinema",
+        shapeStyleAr = "حواف دائرية كلاسيكية",
+        shapeStyleEn = "Classic Rounded",
+        obsidianBlack = Color(0xFF060815),
+        midnightSurface = Color(0xFF0E1426),
+        elevatedSlate = Color(0xFF161F38),
+        surfaceHighlight = Color(0xFF212E52),
+        primary = Color(0xFFFF2E55),
+        primaryDark = Color(0xFFD91642),
+        secondary = Color(0xFFFFB830),
+        tertiary = Color(0xFF8B5CF6),
+        emerald = Color(0xFF10E09A),
+        sky = Color(0xFF38BDF8),
+        textPrimary = Color(0xFFF8FAFC),
+        textSecondary = Color(0xFFA6B4CF),
+        textMuted = Color(0xFF6B7B9C),
+        borderSubtle = Color(0xFF293659),
+        errorRose = Color(0xFFFF4D6D),
+        warningAmber = Color(0xFFF59E0B),
+        shapes = Shapes(
+            small = RoundedCornerShape(8.dp),
+            medium = RoundedCornerShape(14.dp),
+            large = RoundedCornerShape(20.dp),
+            extraLarge = RoundedCornerShape(28.dp),
+        ),
+    )
+
+    val emeraldMatrix = PlexoThemeSpec(
+        id = PlexoAppTheme.EMERALD_MATRIX,
+        titleAr = "نيون زمردي (حواف حادة)",
+        titleEn = "Emerald Matrix",
+        shapeStyleAr = "زوايا هندسية حادة",
+        shapeStyleEn = "Sharp Geometric",
+        obsidianBlack = Color(0xFF040B08),
+        midnightSurface = Color(0xFF0A1914),
+        elevatedSlate = Color(0xFF102820),
+        surfaceHighlight = Color(0xFF183A2F),
+        primary = Color(0xFF10E09A),
+        primaryDark = Color(0xFF059669),
+        secondary = Color(0xFF22D3EE),
+        tertiary = Color(0xFF34D399),
+        emerald = Color(0xFF10E09A),
+        sky = Color(0xFF22D3EE),
+        textPrimary = Color(0xFFECFDF5),
+        textSecondary = Color(0xFF99C8B6),
+        textMuted = Color(0xFF5F8D7B),
+        borderSubtle = Color(0xFF1C4538),
+        errorRose = Color(0xFFFB7185),
+        warningAmber = Color(0xFFFBBF24),
+        shapes = Shapes(
+            small = RoundedCornerShape(3.dp),
+            medium = RoundedCornerShape(6.dp),
+            large = RoundedCornerShape(10.dp),
+            extraLarge = RoundedCornerShape(14.dp),
+        ),
+    )
+
+    val royalGoldLuxe = PlexoThemeSpec(
+        id = PlexoAppTheme.ROYAL_GOLD_LUXE,
+        titleAr = "فخامة ملكية (ذهبي ناعم)",
+        titleEn = "Royal Gold Luxe",
+        shapeStyleAr = "حواف ناعمة فاخرة",
+        shapeStyleEn = "Plush Soft Pill",
+        obsidianBlack = Color(0xFF0D0906),
+        midnightSurface = Color(0xFF1A120B),
+        elevatedSlate = Color(0xFF271C12),
+        surfaceHighlight = Color(0xFF3A291A),
+        primary = Color(0xFFF5B841),
+        primaryDark = Color(0xFFD97706),
+        secondary = Color(0xFFFFE082),
+        tertiary = Color(0xFFF97316),
+        emerald = Color(0xFF34D399),
+        sky = Color(0xFFFCD34D),
+        textPrimary = Color(0xFFFFFBF2),
+        textSecondary = Color(0xFFD6C2A5),
+        textMuted = Color(0xFF8C775C),
+        borderSubtle = Color(0xFF473522),
+        errorRose = Color(0xFFFB7185),
+        warningAmber = Color(0xFFF59E0B),
+        shapes = Shapes(
+            small = RoundedCornerShape(14.dp),
+            medium = RoundedCornerShape(22.dp),
+            large = RoundedCornerShape(28.dp),
+            extraLarge = RoundedCornerShape(34.dp),
+        ),
+    )
+
+    val oceanSapphire = PlexoThemeSpec(
+        id = PlexoAppTheme.OCEAN_SAPPHIRE,
+        titleAr = "أزرق ياقوتي (زوايا مقطوعة)",
+        titleEn = "Ocean Sapphire",
+        shapeStyleAr = "حواف كريستال مقطوعة",
+        shapeStyleEn = "Beveled Crystal Cut",
+        obsidianBlack = Color(0xFF040916),
+        midnightSurface = Color(0xFF0B162D),
+        elevatedSlate = Color(0xFF122347),
+        surfaceHighlight = Color(0xFF1B3363),
+        primary = Color(0xFF38BDF8),
+        primaryDark = Color(0xFF0284C7),
+        secondary = Color(0xFFFBBF24),
+        tertiary = Color(0xFF6366F1),
+        emerald = Color(0xFF10E09A),
+        sky = Color(0xFF7DD3FC),
+        textPrimary = Color(0xFFF0F9FF),
+        textSecondary = Color(0xFFA2BDD9),
+        textMuted = Color(0xFF647FA0),
+        borderSubtle = Color(0xFF223C6D),
+        errorRose = Color(0xFFF43F5E),
+        warningAmber = Color(0xFFF59E0B),
+        shapes = Shapes(
+            small = CutCornerShape(5.dp),
+            medium = CutCornerShape(11.dp),
+            large = CutCornerShape(16.dp),
+            extraLarge = CutCornerShape(22.dp),
+        ),
+    )
+
+    val amethystNeon = PlexoThemeSpec(
+        id = PlexoAppTheme.AMETHYST_NEON,
+        titleAr = "بنفسجي نيون (دائري بارز)",
+        titleEn = "Amethyst Neon",
+        shapeStyleAr = "إطار دائري عصري",
+        shapeStyleEn = "Ultra Pop Rounded",
+        obsidianBlack = Color(0xFF0A0514),
+        midnightSurface = Color(0xFF150B29),
+        elevatedSlate = Color(0xFF21133E),
+        surfaceHighlight = Color(0xFF311E59),
+        primary = Color(0xFFA855F7),
+        primaryDark = Color(0xFF7E22CE),
+        secondary = Color(0xFFEC4899),
+        tertiary = Color(0xFF38BDF8),
+        emerald = Color(0xFF2DD4BF),
+        sky = Color(0xFFC084FC),
+        textPrimary = Color(0xFFFAF5FF),
+        textSecondary = Color(0xFFC4B5DF),
+        textMuted = Color(0xFF7E6AA8),
+        borderSubtle = Color(0xFF3E266B),
+        errorRose = Color(0xFFFB7185),
+        warningAmber = Color(0xFFF59E0B),
+        shapes = Shapes(
+            small = RoundedCornerShape(12.dp),
+            medium = RoundedCornerShape(20.dp),
+            large = RoundedCornerShape(26.dp),
+            extraLarge = RoundedCornerShape(32.dp),
+        ),
+    )
+
+    val slateMono = PlexoThemeSpec(
+        id = PlexoAppTheme.SLATE_MONO,
+        titleAr = "تيتانيوم داكن (بسيط وحاد)",
+        titleEn = "Titanium Minimal",
+        shapeStyleAr = "حواف معمارية دقيقة",
+        shapeStyleEn = "Architectural Sharp",
+        obsidianBlack = Color(0xFF08090B),
+        midnightSurface = Color(0xFF121418),
+        elevatedSlate = Color(0xFF1B1E24),
+        surfaceHighlight = Color(0xFF272B33),
+        primary = Color(0xFFE11D48),
+        primaryDark = Color(0xFFBE123C),
+        secondary = Color(0xFFE2E8F0),
+        tertiary = Color(0xFF94A3B8),
+        emerald = Color(0xFF10E09A),
+        sky = Color(0xFF60A5FA),
+        textPrimary = Color(0xFFFFFFFF),
+        textSecondary = Color(0xFFB3B9C4),
+        textMuted = Color(0xFF707784),
+        borderSubtle = Color(0xFF323742),
+        errorRose = Color(0xFFFF4D6D),
+        warningAmber = Color(0xFFF59E0B),
+        shapes = Shapes(
+            small = RoundedCornerShape(2.dp),
+            medium = RoundedCornerShape(4.dp),
+            large = RoundedCornerShape(8.dp),
+            extraLarge = RoundedCornerShape(12.dp),
+        ),
+    )
+
+    val allThemes: List<PlexoThemeSpec> = listOf(
+        crimsonCinema,
+        emeraldMatrix,
+        royalGoldLuxe,
+        oceanSapphire,
+        amethystNeon,
+        slateMono,
+    )
+
+    fun resolve(theme: PlexoAppTheme): PlexoThemeSpec = when (theme) {
+        PlexoAppTheme.CRIMSON_CINEMA -> crimsonCinema
+        PlexoAppTheme.EMERALD_MATRIX -> emeraldMatrix
+        PlexoAppTheme.ROYAL_GOLD_LUXE -> royalGoldLuxe
+        PlexoAppTheme.OCEAN_SAPPHIRE -> oceanSapphire
+        PlexoAppTheme.AMETHYST_NEON -> amethystNeon
+        PlexoAppTheme.SLATE_MONO -> slateMono
+    }
+}
+
+val LocalPlexoPalette = staticCompositionLocalOf { PlexoThemeCatalog.crimsonCinema }
+
+val PlexoShapes = PlexoThemeCatalog.crimsonCinema.shapes
 
 @Composable
 fun PlexoTheme(
+    appTheme: PlexoAppTheme = PlexoAppTheme.CRIMSON_CINEMA,
     content: @Composable () -> Unit,
 ) {
-    MaterialTheme(
-        colorScheme = PlexoDarkColorScheme,
-        typography = PlexoTypography,
-        shapes = PlexoShapes,
-        content = content,
-    )
+    val spec = PlexoThemeCatalog.resolve(appTheme)
+    CompositionLocalProvider(LocalPlexoPalette provides spec) {
+        MaterialTheme(
+            colorScheme = spec.toColorScheme(),
+            typography = PlexoTypography,
+            shapes = spec.shapes,
+            content = content,
+        )
+    }
 }

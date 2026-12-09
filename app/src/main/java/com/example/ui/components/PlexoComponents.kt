@@ -33,12 +33,16 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
@@ -87,7 +91,9 @@ import com.example.localization.PlexoStrings
 import com.example.model.MediaItem
 import com.example.model.PersonCredits
 import com.example.ui.theme.BorderSubtle
+import com.example.ui.theme.ElectricSky
 import com.example.ui.theme.ElevatedSlate
+import com.example.ui.theme.ErrorRose
 import com.example.ui.theme.LiveEmerald
 import com.example.ui.theme.MidnightSurface
 import com.example.ui.theme.ObsidianBlack
@@ -137,17 +143,19 @@ fun rememberIsTvDevice(): Boolean {
 }
 
 fun Modifier.tvFocusHighlight(
-    shape: Shape = RoundedCornerShape(14.dp),
-    borderColor: Color = LiveEmerald,
+    shape: Shape? = null,
+    borderColor: Color? = null,
     focusedScale: Float = 1.03f,
 ): Modifier = composed {
     var isFocused by remember { mutableStateOf(false) }
+    val resolvedShape = shape ?: MaterialTheme.shapes.medium
+    val resolvedBorder = borderColor ?: LiveEmerald
     val scale by animateFloatAsState(targetValue = if (isFocused) focusedScale else 1.0f, label = "tv_focus_scale")
     this
         .scale(scale)
         .onFocusChanged { isFocused = it.isFocused || it.hasFocus }
         .then(
-            if (isFocused) Modifier.border(width = 3.dp, color = borderColor, shape = shape)
+            if (isFocused) Modifier.border(width = 3.dp, color = resolvedBorder, shape = resolvedShape)
             else Modifier
         )
 }
@@ -160,26 +168,30 @@ fun PlexoTopBar(
     navTabs: List<TopNavTabItem> = emptyList(),
     showNavTabs: Boolean = false,
     onOpenSearch: () -> Unit,
+    onVoiceSearch: (() -> Unit)? = null,
     onOpenQrPairing: () -> Unit,
+    onOpenShareAppQr: () -> Unit = {},
     onOpenNotifications: () -> Unit,
     onOpenDownloads: () -> Unit,
     onOpenProfileSwitcher: () -> Unit,
     onOpenSettings: () -> Unit,
+    onSwitchServer: () -> Unit = {},
+    onExitApp: () -> Unit = {},
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .background(MidnightSurface.copy(alpha = 0.72f))
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Surface(
-                shape = RoundedCornerShape(10.dp),
+                shape = MaterialTheme.shapes.small,
                 color = ObsidianBlack,
                 border = BorderStroke(1.2.dp, Brush.linearGradient(listOf(PlexoCrimson, RoyalGold))),
-                modifier = Modifier.size(36.dp),
+                modifier = Modifier.size(34.dp),
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.plexo_app_icon_fg),
@@ -200,7 +212,7 @@ fun PlexoTopBar(
             Surface(
                 color = PlexoCrimson.copy(alpha = 0.2f),
                 border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.55f)),
-                shape = RoundedCornerShape(6.dp),
+                shape = MaterialTheme.shapes.small,
             ) {
                 Text(
                     text = "4K",
@@ -215,7 +227,7 @@ fun PlexoTopBar(
             Row(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(horizontal = 12.dp)
+                    .padding(horizontal = 10.dp)
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -228,13 +240,13 @@ fun PlexoTopBar(
                             width = 1.dp,
                             color = if (tab.selected) RoyalGold.copy(alpha = 0.85f) else BorderSubtle,
                         ),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = MaterialTheme.shapes.medium,
                         modifier = Modifier
-                            .tvFocusHighlight(RoundedCornerShape(12.dp))
+                            .tvFocusHighlight(MaterialTheme.shapes.medium)
                             .testTag(tab.testTag),
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Icon(
@@ -257,10 +269,14 @@ fun PlexoTopBar(
             }
         }
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             IconButton(
                 onClick = onOpenSearch,
                 modifier = Modifier
+                    .size(48.dp)
                     .tvFocusHighlight(CircleShape)
                     .testTag("nav_search"),
             ) {
@@ -268,12 +284,31 @@ fun PlexoTopBar(
                     imageVector = Icons.Default.Search,
                     contentDescription = strings.navSearch,
                     tint = TextPrimary,
+                    modifier = Modifier.size(20.dp),
                 )
+            }
+
+            if (onVoiceSearch != null) {
+                IconButton(
+                    onClick = onVoiceSearch,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .tvFocusHighlight(CircleShape)
+                        .testTag("topbar_voice_search_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Mic,
+                        contentDescription = strings.voiceSearchLabel,
+                        tint = PlexoCrimson,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
             }
 
             IconButton(
                 onClick = onOpenQrPairing,
                 modifier = Modifier
+                    .size(48.dp)
                     .tvFocusHighlight(CircleShape)
                     .testTag("topbar_qr_button"),
             ) {
@@ -281,25 +316,44 @@ fun PlexoTopBar(
                     imageVector = Icons.Default.QrCode2,
                     contentDescription = strings.qrPairingTitle,
                     tint = TextPrimary,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+
+            IconButton(
+                onClick = onOpenShareAppQr,
+                modifier = Modifier
+                    .size(48.dp)
+                    .tvFocusHighlight(CircleShape)
+                    .testTag("topbar_share_qr_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Share,
+                    contentDescription = strings.shareLinkAction,
+                    tint = LiveEmerald,
+                    modifier = Modifier.size(19.dp),
                 )
             }
 
             IconButton(
                 onClick = onOpenDownloads,
                 modifier = Modifier
+                    .size(48.dp)
                     .tvFocusHighlight(CircleShape)
                     .testTag("topbar_downloads_button"),
             ) {
                 Icon(
                     imageVector = Icons.Default.Download,
                     contentDescription = strings.navDownloads,
-                    tint = TextPrimary,
+                    tint = ElectricSky,
+                    modifier = Modifier.size(20.dp),
                 )
             }
 
             IconButton(
                 onClick = onOpenNotifications,
                 modifier = Modifier
+                    .size(48.dp)
                     .tvFocusHighlight(CircleShape)
                     .testTag("notifications_button"),
             ) {
@@ -316,13 +370,30 @@ fun PlexoTopBar(
                         imageVector = Icons.Default.Notifications,
                         contentDescription = strings.notificationsTitle,
                         tint = TextPrimary,
+                        modifier = Modifier.size(20.dp),
                     )
                 }
             }
 
             IconButton(
+                onClick = onSwitchServer,
+                modifier = Modifier
+                    .size(48.dp)
+                    .tvFocusHighlight(CircleShape)
+                    .testTag("topbar_switch_server_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.SwapHoriz,
+                    contentDescription = strings.switchServerQuickLabel,
+                    tint = RoyalGold,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+
+            IconButton(
                 onClick = onOpenSettings,
                 modifier = Modifier
+                    .size(48.dp)
                     .tvFocusHighlight(CircleShape)
                     .testTag("app_settings_button"),
             ) {
@@ -330,6 +401,22 @@ fun PlexoTopBar(
                     imageVector = Icons.Default.Settings,
                     contentDescription = strings.appSettingsTitle,
                     tint = RoyalGold,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+
+            IconButton(
+                onClick = onExitApp,
+                modifier = Modifier
+                    .size(48.dp)
+                    .tvFocusHighlight(CircleShape)
+                    .testTag("topbar_exit_app_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.PowerSettingsNew,
+                    contentDescription = strings.exitAppButton,
+                    tint = ErrorRose,
+                    modifier = Modifier.size(20.dp),
                 )
             }
 
@@ -337,21 +424,21 @@ fun PlexoTopBar(
 
             Surface(
                 modifier = Modifier
-                    .tvFocusHighlight(RoundedCornerShape(24.dp))
-                    .clip(RoundedCornerShape(24.dp))
+                    .tvFocusHighlight(CircleShape)
+                    .clip(CircleShape)
                     .clickable(onClick = onOpenProfileSwitcher)
                     .testTag("profile_switcher_pill"),
                 color = ElevatedSlate,
                 border = BorderStroke(1.dp, BorderSubtle),
-                shape = RoundedCornerShape(24.dp),
+                shape = CircleShape,
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(26.dp)
+                            .size(28.dp)
                             .clip(CircleShape)
                             .background(Color(activeProfile?.avatarColorHex ?: 0xFFFF2E55)),
                         contentAlignment = Alignment.Center,
@@ -376,6 +463,7 @@ fun MediaPosterCard(
 ) {
     val sizedModifier = if (cardWidth != null) modifier.width(cardWidth) else modifier
     var isCardFocused by remember { mutableStateOf(false) }
+    val cardShape = MaterialTheme.shapes.medium
     Card(
         modifier = sizedModifier
             .onFocusChanged { focusState ->
@@ -385,10 +473,10 @@ fun MediaPosterCard(
                     onFocused?.invoke()
                 }
             }
-            .tvFocusHighlight(RoundedCornerShape(14.dp), borderColor = LiveEmerald, focusedScale = 1.04f)
+            .tvFocusHighlight(cardShape, borderColor = LiveEmerald, focusedScale = 1.04f)
             .clickable(onClick = onClick)
             .testTag("media_card_${item.id}"),
-        shape = RoundedCornerShape(14.dp),
+        shape = cardShape,
         colors = CardDefaults.cardColors(
             containerColor = if (isCardFocused) LiveEmerald.copy(alpha = 0.14f) else ElevatedSlate,
         ),

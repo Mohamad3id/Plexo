@@ -58,11 +58,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.translation.LocalMetadataTranslator
 import com.example.localization.PlexoStrings
 import com.example.model.CatalogQuickFilter
 import com.example.model.CatalogSortMode
@@ -74,11 +77,9 @@ import com.example.ui.components.MediaPosterCard
 import com.example.ui.components.OpenVirtualKeyboardPanel
 import com.example.ui.components.TvOkTextField
 import com.example.ui.components.UnifiedFilterModal
-import com.example.ui.components.rememberIsTvDevice
 import com.example.ui.components.tvFocusHighlight
 import com.example.ui.theme.BorderSubtle
 import com.example.ui.theme.ElevatedSlate
-import com.example.ui.theme.ErrorRose
 import com.example.ui.theme.ObsidianBlack
 import com.example.ui.theme.PlexoCrimson
 import com.example.ui.theme.RoyalGold
@@ -87,13 +88,13 @@ import com.example.ui.theme.TextSecondary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import java.util.Locale
 
 @Composable
 fun SmartSearchScreen(
     strings: PlexoStrings,
     catalog: List<MediaItem>,
     favoriteIds: Set<String>,
+    voiceSearchTriggerNonce: Int = 0,
     onSelectMedia: (String) -> Unit,
     onPlayLiveChannel: (MediaItem) -> Unit = {},
     onSelectPerson: (String, Boolean) -> Unit,
@@ -101,7 +102,7 @@ fun SmartSearchScreen(
     onRecordInterest: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
-    val isTvDevice = rememberIsTvDevice()
+    val searchFocusRequester = remember { FocusRequester() }
 
     var query by remember { mutableStateOf("") }
     var voiceStatusMessage by remember { mutableStateOf<String?>(null) }
@@ -112,7 +113,7 @@ fun SmartSearchScreen(
     var selectedYearFilter by remember { mutableStateOf("ALL") }
     var minRating by remember { mutableDoubleStateOf(0.0) }
     var showUnifiedFilterModal by remember { mutableStateOf(false) }
-    var showOpenKeyboard by remember(isTvDevice) { mutableStateOf(isTvDevice) }
+    var showOpenKeyboard by remember { mutableStateOf(false) }
 
     val voiceSearchLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
@@ -162,6 +163,12 @@ fun SmartSearchScreen(
         }
     }
 
+    LaunchedEffect(voiceSearchTriggerNonce) {
+        if (voiceSearchTriggerNonce > 0) {
+            launchVoiceSearch()
+        }
+    }
+
     LaunchedEffect(query) {
         val clean = query.trim()
         if (clean.length >= 2) {
@@ -173,7 +180,7 @@ fun SmartSearchScreen(
     var filteredItems by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
     var peopleList by remember { mutableStateOf<List<Triple<String, Boolean, Int>>>(emptyList()) }
 
-    // Offload search & filtering to Default dispatcher with lightweight debounce so typing never stalls UI
+    // Offload bilingual search & filtering to Default dispatcher so typing never stalls UI
     LaunchedEffect(
         catalog,
         query,
@@ -184,21 +191,14 @@ fun SmartSearchScreen(
         minRating,
         searchByPeople,
     ) {
-        if (query.isNotBlank()) delay(150)
+        if (query.isNotBlank()) delay(140)
+        val cleanQuery = query.trim()
         if (!searchByPeople) {
             val result = withContext(Dispatchers.Default) {
-                val q = query.trim().lowercase(Locale.ROOT)
                 catalog
                     .filter { item ->
                         val matchesType = selectedMediaTypeFilter == null || item.type == selectedMediaTypeFilter
-                        val matchesQuery = if (q.isBlank()) true else {
-                            item.title.lowercase(Locale.ROOT).contains(q) ||
-                                item.originalTitle.lowercase(Locale.ROOT).contains(q) ||
-                                item.categoryName.lowercase(Locale.ROOT).contains(q) ||
-                                item.director.lowercase(Locale.ROOT).contains(q) ||
-                                item.cast.any { it.lowercase(Locale.ROOT).contains(q) } ||
-                                item.genres.any { it.lowercase(Locale.ROOT).contains(q) }
-                        }
+                        val matchesQuery = LocalMetadataTranslator.matchesBilingualSearch(item, cleanQuery)
                         val matchesOrigin = CategoryOrderHelper.matchesOrigin(item, selectedOrigin)
                         val matchesGenre = CategoryOrderHelper.matchesGenre(item, selectedGenre)
 
@@ -218,17 +218,16 @@ fun SmartSearchScreen(
             filteredItems = result
         } else {
             val resultPeople = withContext(Dispatchers.Default) {
-                val q = query.trim().lowercase(Locale.ROOT)
                 val map = HashMap<String, Pair<Boolean, HashSet<String>>>()
                 for (item in catalog) {
                     val dir = item.director.trim()
-                    if (dir.isNotEmpty() && (q.isEmpty() || dir.lowercase(Locale.ROOT).contains(q))) {
+                    if (dir.isNotEmpty() && LocalMetadataTranslator.matchesBilingualPerson(dir, cleanQuery)) {
                         val existing = map.getOrPut(dir) { true to HashSet() }
                         map[dir] = true to existing.second.apply { add(item.groupKey) }
                     }
                     for (actorRaw in item.cast) {
                         val actor = actorRaw.trim()
-                        if (actor.isNotEmpty() && (q.isEmpty() || actor.lowercase(Locale.ROOT).contains(q))) {
+                        if (actor.isNotEmpty() && LocalMetadataTranslator.matchesBilingualPerson(actor, cleanQuery)) {
                             val existing = map.getOrPut(actor) { false to HashSet() }
                             map[actor] = existing.first to existing.second.apply { add(item.groupKey) }
                         }
@@ -258,7 +257,7 @@ fun SmartSearchScreen(
             .fillMaxSize()
             .background(ObsidianBlack),
     ) {
-        // Search Input Row: OK-first Input + Clear + Open Keyboard + Voice Search + ONE Unified Filter Button
+        // Search Input Row: OK-first Input + Clear + Voice Search (Remote Integrated)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -274,18 +273,23 @@ fun SmartSearchScreen(
                 leadingIcon = Icons.Default.Search,
                 isTargetActive = showOpenKeyboard,
                 useOpenVirtualKeyboard = showOpenKeyboard,
+                focusRequester = searchFocusRequester,
                 testTag = "smart_search_input",
                 modifier = Modifier.weight(1f),
             )
 
             if (query.isNotEmpty()) {
                 IconButton(
-                    onClick = { query = "" },
+                    onClick = {
+                        query = ""
+                        runCatching { searchFocusRequester.requestFocus() }
+                    },
                     modifier = Modifier
                         .size(48.dp)
                         .clip(CircleShape)
                         .background(ElevatedSlate)
-                        .tvFocusHighlight(CircleShape),
+                        .tvFocusHighlight(CircleShape)
+                        .testTag("smart_search_clear"),
                 ) {
                     Icon(Icons.Default.Close, contentDescription = "Clear", tint = TextSecondary)
                 }
@@ -322,6 +326,30 @@ fun SmartSearchScreen(
                     tint = PlexoCrimson,
                 )
             }
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = strings.bilingualSearchHint,
+                style = MaterialTheme.typography.labelSmall,
+                color = TextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = strings.voiceSearchRemoteHint,
+                style = MaterialTheme.typography.labelSmall,
+                color = RoyalGold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
 
         if (!voiceStatusMessage.isNullOrBlank()) {
@@ -472,15 +500,16 @@ fun SmartSearchScreen(
                 modifier = Modifier.weight(1f),
             ) {
                 items(peopleList, key = { it.first }) { (name, isDirector, count) ->
+                    val displayName = LocalMetadataTranslator.translateBilingualName(name, strings.isArabic)
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .tvFocusHighlight(RoundedCornerShape(14.dp))
+                            .tvFocusHighlight(MaterialTheme.shapes.medium)
                             .clickable { onSelectPerson(name, isDirector) }
                             .testTag("person_row_$name"),
                         colors = CardDefaults.cardColors(containerColor = ElevatedSlate),
                         border = BorderStroke(1.dp, BorderSubtle),
-                        shape = RoundedCornerShape(14.dp),
+                        shape = MaterialTheme.shapes.medium,
                     ) {
                         Row(
                             modifier = Modifier.padding(14.dp),
@@ -501,7 +530,7 @@ fun SmartSearchScreen(
                             }
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(name, style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                                Text(displayName, style = MaterialTheme.typography.titleMedium, color = TextPrimary)
                                 Text(
                                     text = if (isDirector) {
                                         if (strings.isArabic) "مخرج • $count أعمال في السيرفر" else "Director • $count titles on server"

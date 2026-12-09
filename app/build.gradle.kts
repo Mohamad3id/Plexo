@@ -79,9 +79,26 @@ android {
       signingConfig = signingConfigs.getByName("debugConfig")
     }
   }
+  androidResources {
+    localeFilters += listOf("en", "ar")
+  }
   packaging {
     jniLibs {
       useLegacyPackaging = true
+    }
+    resources {
+      excludes += setOf(
+        "/META-INF/{AL2.0,LGPL2.1}",
+        "META-INF/LICENSE*",
+        "META-INF/NOTICE*",
+        "META-INF/*.version",
+        "META-INF/*.SF",
+        "META-INF/*.DSA",
+        "META-INF/*.RSA",
+        "DebugProbesKt.bin",
+        "kotlin-tooling-metadata.json",
+        "/*.properties",
+      )
     }
   }
   compileOptions {

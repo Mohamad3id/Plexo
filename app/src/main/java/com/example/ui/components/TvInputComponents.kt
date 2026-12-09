@@ -95,23 +95,24 @@ fun TvOkTextField(
     isTargetActive: Boolean = false,
     useOpenVirtualKeyboard: Boolean = false,
     onActivateField: () -> Unit = {},
+    focusRequester: FocusRequester = remember { FocusRequester() },
     testTag: String = "",
     modifier: Modifier = Modifier,
 ) {
     var isEditingDirect by remember { mutableStateOf(false) }
+    var focusPulseNonce by remember { mutableIntStateOf(0) }
     val innerFocus = remember { FocusRequester() }
-    val outerFocus = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
 
     if (isEditingDirect) {
         BackHandler {
             isEditingDirect = false
             keyboardController?.hide()
-            runCatching { outerFocus.requestFocus() }
+            runCatching { focusRequester.requestFocus() }
         }
     }
 
-    LaunchedEffect(isEditingDirect) {
+    LaunchedEffect(isEditingDirect, focusPulseNonce) {
         if (isEditingDirect) {
             runCatching { innerFocus.requestFocus() }
             keyboardController?.show()
@@ -119,12 +120,16 @@ fun TvOkTextField(
     }
 
     val isHighlighted = isTargetActive || isEditingDirect
+    val fieldShape = MaterialTheme.shapes.medium
 
     Surface(
         onClick = {
             onActivateField()
             if (!useOpenVirtualKeyboard) {
                 isEditingDirect = true
+                focusPulseNonce++
+                runCatching { innerFocus.requestFocus() }
+                keyboardController?.show()
             }
         },
         color = ElevatedSlate,
@@ -136,12 +141,12 @@ fun TvOkTextField(
                 else -> BorderSubtle
             },
         ),
-        shape = RoundedCornerShape(12.dp),
+        shape = fieldShape,
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
-            .focusRequester(outerFocus)
-            .tvFocusHighlight(RoundedCornerShape(12.dp))
+            .focusRequester(focusRequester)
+            .tvFocusHighlight(fieldShape)
             .then(if (testTag.isNotBlank()) Modifier.testTag(testTag) else Modifier),
     ) {
         Row(
@@ -189,7 +194,7 @@ fun TvOkTextField(
                             onDone = {
                                 isEditingDirect = false
                                 keyboardController?.hide()
-                                runCatching { outerFocus.requestFocus() }
+                                runCatching { focusRequester.requestFocus() }
                             }
                         ),
                         modifier = Modifier
@@ -201,7 +206,7 @@ fun TvOkTextField(
                                 ) {
                                     isEditingDirect = false
                                     keyboardController?.hide()
-                                    runCatching { outerFocus.requestFocus() }
+                                    runCatching { focusRequester.requestFocus() }
                                     true
                                 } else false
                             },
@@ -226,7 +231,7 @@ fun TvOkTextField(
             if (isTargetActive && useOpenVirtualKeyboard) {
                 Surface(
                     color = RoyalGold.copy(alpha = 0.18f),
-                    shape = RoundedCornerShape(8.dp),
+                    shape = MaterialTheme.shapes.small,
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -240,17 +245,18 @@ fun TvOkTextField(
             } else if (isEditingDirect) {
                 Surface(
                     color = LiveEmerald.copy(alpha = 0.2f),
-                    shape = RoundedCornerShape(8.dp),
+                    shape = MaterialTheme.shapes.small,
                     modifier = Modifier.clickable {
                         isEditingDirect = false
                         keyboardController?.hide()
+                        runCatching { focusRequester.requestFocus() }
                     },
                 ) {
                     Icon(
                         imageVector = Icons.Default.Check,
                         contentDescription = "Done",
                         tint = LiveEmerald,
-                        modifier = Modifier.padding(4.dp).size(16.dp),
+                        modifier = Modifier.padding(6.dp).size(18.dp),
                     )
                 }
             }

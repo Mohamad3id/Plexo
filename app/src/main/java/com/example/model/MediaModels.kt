@@ -244,3 +244,13 @@ data class RemoteColorShortcutsConfig(
     }
 }
 
+enum class PlexoAppTheme {
+    CRIMSON_CINEMA,
+    EMERALD_MATRIX,
+    ROYAL_GOLD_LUXE,
+    OCEAN_SAPPHIRE,
+    AMETHYST_NEON,
+    SLATE_MONO,
+}
+
+

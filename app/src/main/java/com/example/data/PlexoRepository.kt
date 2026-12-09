@@ -34,15 +34,23 @@ import com.example.model.MediaItem
 import com.example.model.MediaType
 import com.example.model.PersonCredits
 import com.example.model.PicturePreset
+import com.example.model.PlexoAppTheme
 import com.example.model.ServerVersion
 import com.example.notifications.PlexoNotificationHelper
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicBoolean
 
 class PlexoRepository(private val context: Context) {
     private val db = PlexoDatabase.getInstance(context)
@@ -52,6 +60,9 @@ class PlexoRepository(private val context: Context) {
     val downloadManager = OfflineDownloadManager(context, dao)
     val translator: MetadataTranslationRepository = LocalMetadataTranslator()
     val notificationHelper = PlexoNotificationHelper(context)
+    private val repositoryScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val _isBackgroundSyncing = MutableStateFlow(false)
+    val isBackgroundSyncing: StateFlow<Boolean> = _isBackgroundSyncing.asStateFlow()
 
     fun observeServers(): Flow<List<ServerConnectionEntity>> = dao.observeServers()
 
@@ -317,11 +328,47 @@ class PlexoRepository(private val context: Context) {
 
             val serverId = dao.insertServer(entity)
             ensureDefaultProfiles(serverId, effectiveUsername, isArabic)
+            val savedEntity = entity.copy(id = serverId)
 
-            val syncResult = syncServerCatalog(serverId, entity.copy(id = serverId), localM3uUri, isArabic)
-            if (syncResult.isFailure) {
-                deleteSavedServer(serverId)
-                return@withContext Result.failure(syncResult.exceptionOrNull()!!)
+            val shouldProgressiveSync = !isDemo && method != AuthMethod.M3U_PLAYLIST
+            if (shouldProgressiveSync) {
+                val firstBatchDeferred = CompletableDeferred<Unit>()
+                val gotAnyBatch = AtomicBoolean(false)
+                val syncDeferred = repositoryScope.async {
+                    _isBackgroundSyncing.value = true
+                    try {
+                        syncServerCatalog(
+                            serverId = serverId,
+                            server = savedEntity,
+                            localM3uUri = localM3uUri,
+                            isArabic = isArabic,
+                            onFastBatchReady = {
+                                gotAnyBatch.set(true)
+                                firstBatchDeferred.complete(Unit)
+                            },
+                        )
+                    } finally {
+                        _isBackgroundSyncing.value = false
+                        if (!firstBatchDeferred.isCompleted) {
+                            firstBatchDeferred.complete(Unit)
+                        }
+                    }
+                }
+
+                firstBatchDeferred.await()
+                if (!gotAnyBatch.get()) {
+                    val finalRes = syncDeferred.await()
+                    if (finalRes.isFailure) {
+                        deleteSavedServer(serverId)
+                        return@withContext Result.failure(finalRes.exceptionOrNull()!!)
+                    }
+                }
+            } else {
+                val syncResult = syncServerCatalog(serverId, savedEntity, localM3uUri, isArabic)
+                if (syncResult.isFailure) {
+                    deleteSavedServer(serverId)
+                    return@withContext Result.failure(syncResult.exceptionOrNull()!!)
+                }
             }
 
             prefs.setActiveServer(serverId)
@@ -362,6 +409,7 @@ class PlexoRepository(private val context: Context) {
         server: ServerConnectionEntity,
         localM3uUri: Uri? = null,
         isArabic: Boolean = true,
+        onFastBatchReady: (() -> Unit)? = null,
     ): Result<Int> = withContext(Dispatchers.IO) {
         try {
             if (server.isDemo) {
@@ -386,6 +434,7 @@ class PlexoRepository(private val context: Context) {
                         ),
                     )
                 )
+                onFastBatchReady?.invoke()
                 return@withContext Result.success(items.size)
             }
 
@@ -401,7 +450,22 @@ class PlexoRepository(private val context: Context) {
                 val parsed = M3uParser.parse(rawText, serverId)
                 if (parsed.isEmpty()) throw IllegalStateException("No streams found in M3U playlist")
                 dao.replaceServerMedia(serverId, parsed)
+                onFastBatchReady?.invoke()
                 return@withContext Result.success(parsed.size)
+            }
+
+            val clearedForStream = AtomicBoolean(false)
+            val signaledFast = AtomicBoolean(false)
+            val progressiveBatchHandler: suspend (MediaType, List<MediaItemEntity>) -> Unit = { _, batch ->
+                if (batch.isNotEmpty()) {
+                    if (clearedForStream.compareAndSet(false, true)) {
+                        dao.clearMediaForServer(serverId)
+                    }
+                    dao.appendMediaItemsChunked(batch)
+                    if (signaledFast.compareAndSet(false, true)) {
+                        onFastBatchReady?.invoke()
+                    }
+                }
             }
 
             if (method == AuthMethod.USERNAME_PASSWORD) {
@@ -421,6 +485,7 @@ class PlexoRepository(private val context: Context) {
                     rawServerUrl = activeUrl,
                     username = server.username,
                     password = server.password,
+                    onBatchReady = progressiveBatchHandler,
                 )
                 if (catalogResult.isFailure) {
                     val reResolved = xtreamClient.resolveHiddenServerUrl(server.username, server.password, isArabic)
@@ -432,6 +497,7 @@ class PlexoRepository(private val context: Context) {
                             rawServerUrl = updatedUrl,
                             username = server.username,
                             password = server.password,
+                            onBatchReady = progressiveBatchHandler,
                         )
                     }
                 }
@@ -449,7 +515,10 @@ class PlexoRepository(private val context: Context) {
                         lastSyncedAt = System.currentTimeMillis(),
                     )
                 )
-                dao.replaceServerMedia(serverId, catalog.mediaItems)
+                if (!clearedForStream.get()) {
+                    dao.replaceServerMedia(serverId, catalog.mediaItems)
+                }
+                onFastBatchReady?.invoke()
                 return@withContext Result.success(catalog.mediaItems.size)
             }
 
@@ -470,6 +539,7 @@ class PlexoRepository(private val context: Context) {
                 rawServerUrl = targetUrl,
                 username = server.username,
                 password = server.password,
+                onBatchReady = progressiveBatchHandler,
             ).getOrThrow()
 
             dao.updateServer(
@@ -481,7 +551,10 @@ class PlexoRepository(private val context: Context) {
                     lastSyncedAt = System.currentTimeMillis(),
                 )
             )
-            dao.replaceServerMedia(serverId, catalog.mediaItems)
+            if (!clearedForStream.get()) {
+                dao.replaceServerMedia(serverId, catalog.mediaItems)
+            }
+            onFastBatchReady?.invoke()
             Result.success(catalog.mediaItems.size)
         } catch (e: Exception) {
             Result.failure(e)
@@ -758,6 +831,8 @@ class PlexoRepository(private val context: Context) {
     suspend fun markNotificationsRead(serverId: Long) = dao.markAllNotificationsRead(serverId)
 
     suspend fun setAppLanguage(language: AppLanguage) = prefs.setAppLanguage(language)
+
+    suspend fun setAppTheme(theme: PlexoAppTheme) = prefs.setAppTheme(theme)
 
     suspend fun setNotificationsEnabled(enabled: Boolean) = prefs.setNotificationsEnabled(enabled)
 

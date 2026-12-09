@@ -35,6 +35,7 @@ import com.example.model.PersonCredits
 import com.example.model.PicturePreset
 import com.example.model.PlaybackConfig
 import com.example.model.PlayerEngineMode
+import com.example.model.PlexoAppTheme
 import com.example.model.RemoteColorAction
 import com.example.model.RemoteColorButton
 import com.example.model.RemoteColorShortcutsConfig
@@ -45,6 +46,7 @@ import com.example.model.SubtitleStyleConfig
 import com.example.model.WeatherInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -88,6 +90,9 @@ class PlexoViewModel @JvmOverloads constructor(
 
     val appLanguage: StateFlow<AppLanguage> = repository.prefs.appLanguage
         .stateIn(viewModelScope, SharingStarted.Eagerly, AppLanguage.SYSTEM)
+
+    val appTheme: StateFlow<PlexoAppTheme> = repository.prefs.appTheme
+        .stateIn(viewModelScope, SharingStarted.Eagerly, PlexoAppTheme.CRIMSON_CINEMA)
 
     val strings: StateFlow<PlexoStrings> = appLanguage
         .map { resolveStrings(it) }
@@ -260,8 +265,19 @@ class PlexoViewModel @JvmOverloads constructor(
     private val _selectedPerson = MutableStateFlow<PersonCredits?>(null)
     val selectedPerson: StateFlow<PersonCredits?> = _selectedPerson.asStateFlow()
 
-    private val _isRefreshingCatalog = MutableStateFlow(false)
-    val isRefreshingCatalog: StateFlow<Boolean> = _isRefreshingCatalog.asStateFlow()
+    private val _isManualRefreshing = MutableStateFlow(false)
+    val isRefreshingCatalog: StateFlow<Boolean> = combine(_isManualRefreshing, repository.isBackgroundSyncing) { manual, bg ->
+        manual || bg
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    private val _isAppStartupReady = MutableStateFlow(false)
+    val isAppStartupReady: StateFlow<Boolean> = _isAppStartupReady.asStateFlow()
+
+    private val _startupProgress = MutableStateFlow(0.15f)
+    val startupProgress: StateFlow<Float> = _startupProgress.asStateFlow()
+
+    private val _startupStage = MutableStateFlow(0)
+    val startupStage: StateFlow<Int> = _startupStage.asStateFlow()
 
     private val _refreshMessage = MutableStateFlow<String?>(null)
     val refreshMessage: StateFlow<String?> = _refreshMessage.asStateFlow()
@@ -294,6 +310,19 @@ class PlexoViewModel @JvmOverloads constructor(
     val appUpdateStatusMessage: StateFlow<String?> = _appUpdateStatusMessage.asStateFlow()
 
     init {
+        viewModelScope.launch {
+            _startupProgress.value = 0.25f
+            _startupStage.value = 0
+            repository.prefs.appTheme.first()
+            appLanguage.first()
+            _startupProgress.value = 0.65f
+            _startupStage.value = 1
+            val sid = activeServerId.first()
+            delay(if (sid != null) 220L else 180L)
+            _startupProgress.value = 1f
+            delay(140L)
+            _isAppStartupReady.value = true
+        }
         refreshWeatherInfo()
         checkForAppUpdate(manual = false)
         viewModelScope.launch {
@@ -712,6 +741,12 @@ class PlexoViewModel @JvmOverloads constructor(
         }
     }
 
+    fun setAppTheme(theme: PlexoAppTheme) {
+        viewModelScope.launch {
+            repository.setAppTheme(theme)
+        }
+    }
+
     fun setNotificationsEnabled(enabled: Boolean) {
         viewModelScope.launch {
             repository.setNotificationsEnabled(enabled)
@@ -721,11 +756,11 @@ class PlexoViewModel @JvmOverloads constructor(
     fun refreshServerCatalog() {
         val sid = activeServerId.value ?: return
         viewModelScope.launch {
-            _isRefreshingCatalog.value = true
+            _isManualRefreshing.value = true
             _refreshMessage.value = null
             val isAr = strings.value.isArabic
             val res = repository.refreshActiveServer(sid, isAr)
-            _isRefreshingCatalog.value = false
+            _isManualRefreshing.value = false
             res.onSuccess { count ->
                 _refreshMessage.value = if (isAr) {
                     "تم تحديث $count عنصر من السيرفر بنجاح"

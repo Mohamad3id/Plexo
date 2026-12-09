@@ -23,13 +23,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AcUnit
@@ -44,11 +40,6 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.PowerSettingsNew
-import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Thunderstorm
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.WbSunny
@@ -151,25 +142,6 @@ fun HomeScreen(
     onSwitchServer: () -> Unit = {},
     onExitApp: () -> Unit = {},
 ) {
-    val scope = rememberCoroutineScope()
-    val serverVod = remember(catalog) {
-        catalog.filter { it.type != MediaType.LIVE }
-    }
-    val movies = remember(catalog) { catalog.filter { it.type == MediaType.MOVIE } }
-    val series = remember(catalog) { catalog.filter { it.type == MediaType.SERIES } }
-    val latestMovies = remember(movies) {
-        movies.sortedByDescending { it.addedTimestamp }.distinctBy { it.groupKey }.take(15)
-    }
-    val heroShowcaseList = remember(latestMovies, serverVod, catalog) {
-        when {
-            latestMovies.isNotEmpty() -> latestMovies.take(8)
-            serverVod.isNotEmpty() -> serverVod.take(6)
-            else -> catalog.take(4)
-        }
-    }
-    val latestSeries = remember(series) {
-        series.sortedByDescending { it.addedTimestamp }.distinctBy { it.groupKey }.take(15)
-    }
     val favoriteItems = remember(catalog, favoriteIds) {
         catalog.filter { it.id in favoriteIds }
     }
@@ -253,19 +225,8 @@ fun HomeScreen(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
                 modifier = Modifier.testTag("home_status_bar"),
             ) {
-                // Live Clock & Date
-                item(key = "status_clock") {
-                    HomeInfoChip(
-                        icon = Icons.Default.Schedule,
-                        title = timeStr,
-                        subtitle = dateStr,
-                        accent = RoyalGold,
-                        testTag = "home_clock_chip",
-                    )
-                }
-
-                // Location & Live Weather
-                item(key = "status_weather") {
+                // Merged Clock, Date, Location & Weather into ONE compact chip
+                item(key = "status_clock_weather") {
                     val weatherIcon = when (weatherInfo?.condition) {
                         WeatherCondition.CLEAR -> Icons.Default.WbSunny
                         WeatherCondition.CLOUDY -> Icons.Default.Cloud
@@ -284,18 +245,18 @@ fun HomeScreen(
                         WeatherCondition.SNOW -> strings.weatherSnowLabel
                         null -> if (strings.isArabic) "تحديث الموقع والطقس" else "Tap to load weather"
                     }
-                    val weatherTitle = if (weatherInfo != null) {
-                        "${weatherInfo.city} • ${weatherInfo.temperatureC}°C"
+                    val weatherSubtitle = if (weatherInfo != null) {
+                        "${weatherInfo.city} • ${weatherInfo.temperatureC}°C • $weatherLabel"
                     } else {
                         if (strings.isArabic) "الموقع والطقس" else "Location & Weather"
                     }
                     HomeInfoChip(
                         icon = weatherIcon,
-                        title = weatherTitle,
-                        subtitle = weatherLabel,
+                        title = "$timeStr • $dateStr",
+                        subtitle = weatherSubtitle,
                         accent = ElectricSky,
                         onClick = onRefreshWeather,
-                        testTag = "home_weather_chip",
+                        testTag = "home_clock_weather_chip",
                     )
                 }
 
@@ -339,46 +300,6 @@ fun HomeScreen(
             }
         }
 
-        // Compact Side-by-Side Unique Quick Actions (No duplicate Settings/QR buttons already in TopBar)
-        item(key = "quick_access_bar") {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp)
-                    .testTag("quick_access_bar"),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                QuickCategoryButton(
-                    title = strings.switchServerQuickLabel,
-                    countText = null,
-                    icon = Icons.Default.SwapHoriz,
-                    accent = RoyalGold,
-                    onClick = onSwitchServer,
-                    testTag = "quick_switch_server_button",
-                    modifier = Modifier.weight(1f),
-                )
-                QuickCategoryButton(
-                    title = strings.shareLinkAction,
-                    countText = null,
-                    icon = Icons.Default.Share,
-                    accent = LiveEmerald,
-                    onClick = onOpenShareAppQr,
-                    testTag = "quick_share_app_qr_button",
-                    modifier = Modifier.weight(1f),
-                )
-                QuickCategoryButton(
-                    title = strings.exitAppButton,
-                    countText = null,
-                    icon = Icons.Default.PowerSettingsNew,
-                    accent = ErrorRose,
-                    onClick = onExitApp,
-                    testTag = "quick_exit_app_button",
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-
         // Live Promo & Arabic Movie Info Spotlight (appears automatically on focusing any movie card)
         if (focusedPromoMovie != null) {
             item(key = "focused_movie_promo") {
@@ -392,309 +313,6 @@ fun HomeScreen(
                     onDismiss = { focusedPromoMovieId = null },
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                 )
-            }
-        }
-
-        // Netflix-Style Latest Added Movies Billboard Carousel (hidden in Kids Mode)
-        if (!isKidsMode && heroShowcaseList.isNotEmpty()) {
-            item(key = "netflix_hero_carousel") {
-                val pagerState = rememberPagerState(pageCount = { heroShowcaseList.size })
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    HorizontalPager(
-                        state = pagerState,
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        pageSpacing = 12.dp,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("home_hero_card"),
-                    ) { pageIndex ->
-                        val featured = heroShowcaseList[pageIndex]
-                        val translatedGenres = remember(featured.id, strings.isArabic) {
-                            LocalMetadataTranslator.translateGenres(featured.genres, strings.isArabic)
-                        }
-                        val synopsisText = remember(featured.id, strings.isArabic) {
-                            LocalMetadataTranslator.buildDisplaySynopsis(featured, strings.isArabic)
-                        }
-                        val isFav = featured.id in favoriteIds
-
-                        Surface(
-                            shape = RoundedCornerShape(22.dp),
-                            border = BorderStroke(1.dp, BorderSubtle.copy(alpha = 0.7f)),
-                            color = MidnightSurface,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(410.dp),
-                        ) {
-                            Box(modifier = Modifier.fillMaxSize()) {
-                                AsyncImage(
-                                    model = featured.backdropUrl.ifBlank { featured.posterUrl },
-                                    contentDescription = featured.title,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .background(
-                                            Brush.verticalGradient(
-                                                0.0f to ObsidianBlack.copy(alpha = 0.45f),
-                                                0.35f to Color.Transparent,
-                                                0.62f to ObsidianBlack.copy(alpha = 0.78f),
-                                                1.0f to ObsidianBlack.copy(alpha = 0.98f),
-                                            )
-                                        )
-                                )
-
-                                // Top Netflix-style New Release & Quality Pills
-                                Row(
-                                    modifier = Modifier
-                                        .align(Alignment.TopStart)
-                                        .padding(14.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Surface(
-                                        color = PlexoCrimson,
-                                        shape = RoundedCornerShape(6.dp),
-                                    ) {
-                                        Text(
-                                            text = "P • ${strings.netflixNewBadge}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = Color.White,
-                                            fontWeight = FontWeight.Bold,
-                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                                        )
-                                    }
-                                    Surface(
-                                        color = RoyalGold,
-                                        shape = RoundedCornerShape(6.dp),
-                                    ) {
-                                        Text(
-                                            text = featured.qualityLabel,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = ObsidianBlack,
-                                            fontWeight = FontWeight.Bold,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                        )
-                                    }
-                                    Surface(
-                                        color = ObsidianBlack.copy(alpha = 0.75f),
-                                        shape = RoundedCornerShape(6.dp),
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Icon(Icons.Default.Star, contentDescription = null, tint = RoyalGold, modifier = Modifier.size(13.dp))
-                                            Spacer(modifier = Modifier.width(3.dp))
-                                            Text(String.format("%.1f", featured.rating), style = MaterialTheme.typography.labelSmall, color = TextPrimary)
-                                        }
-                                    }
-                                }
-
-                                // TV-friendly Hero Carousel Prev/Next Controls
-                                if (heroShowcaseList.size > 1) {
-                                    Row(
-                                        modifier = Modifier
-                                            .align(Alignment.TopEnd)
-                                            .padding(12.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        IconButton(
-                                            onClick = {
-                                                val prev = (pagerState.currentPage - 1 + heroShowcaseList.size) % heroShowcaseList.size
-                                                scope.launch { pagerState.animateScrollToPage(prev) }
-                                            },
-                                            modifier = Modifier
-                                                .size(40.dp)
-                                                .clip(CircleShape)
-                                                .background(ObsidianBlack.copy(alpha = 0.7f))
-                                                .tvFocusHighlight(CircleShape),
-                                        ) {
-                                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Previous", tint = TextPrimary)
-                                        }
-                                        IconButton(
-                                            onClick = {
-                                                val next = (pagerState.currentPage + 1) % heroShowcaseList.size
-                                                scope.launch { pagerState.animateScrollToPage(next) }
-                                            },
-                                            modifier = Modifier
-                                                .size(40.dp)
-                                                .clip(CircleShape)
-                                                .background(ObsidianBlack.copy(alpha = 0.7f))
-                                                .tvFocusHighlight(CircleShape),
-                                        ) {
-                                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Next", tint = TextPrimary)
-                                        }
-                                    }
-                                }
-
-                                // Bottom Full Movie Metadata + Netflix Actions
-                                Column(
-                                    modifier = Modifier
-                                        .align(Alignment.BottomStart)
-                                        .fillMaxWidth()
-                                        .padding(18.dp),
-                                ) {
-                                    Text(
-                                        text = featured.title,
-                                        style = MaterialTheme.typography.headlineSmall,
-                                        color = TextPrimary,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Spacer(modifier = Modifier.height(6.dp))
-
-                                    FlowRow(
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                                    ) {
-                                        if (featured.year > 1900) {
-                                            Text(
-                                                text = featured.year.toString(),
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = RoyalGold,
-                                                fontWeight = FontWeight.Bold,
-                                            )
-                                        }
-                                        if (featured.durationMinutes > 0) {
-                                            val durUnit = if (strings.isArabic) "دقيقة" else "min"
-                                            Text(
-                                                text = "• ${featured.durationMinutes} $durUnit",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = TextPrimary,
-                                            )
-                                        }
-                                        val genreLine = translatedGenres.take(3).joinToString(" • ")
-                                        if (genreLine.isNotBlank()) {
-                                            Text(
-                                                text = "• $genreLine",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = ElectricSky,
-                                                fontWeight = FontWeight.Medium,
-                                            )
-                                        }
-                                    }
-
-                                    Spacer(modifier = Modifier.height(8.dp))
-                                    Text(
-                                        text = synopsisText,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = TextSecondary,
-                                        maxLines = 3,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-
-                                    if (featured.director.isNotBlank() || featured.cast.isNotEmpty()) {
-                                        Spacer(modifier = Modifier.height(5.dp))
-                                        val creditsSummary = buildString {
-                                            if (featured.director.isNotBlank()) {
-                                                append(if (strings.isArabic) "إخراج: ${featured.director}" else "Dir: ${featured.director}")
-                                            }
-                                            if (featured.cast.isNotEmpty()) {
-                                                if (isNotEmpty()) append(" • ")
-                                                append(featured.cast.take(2).joinToString("، "))
-                                            }
-                                        }
-                                        Text(
-                                            text = creditsSummary,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = RoyalGold.copy(alpha = 0.9f),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-
-                                    Spacer(modifier = Modifier.height(14.dp))
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Button(
-                                            onClick = {
-                                                if (featured.type == MediaType.SERIES) onSelectMedia(featured.id)
-                                                else onPlayNow(featured)
-                                            },
-                                            colors = ButtonDefaults.buttonColors(
-                                                containerColor = Color.White,
-                                                contentColor = ObsidianBlack,
-                                            ),
-                                            shape = RoundedCornerShape(10.dp),
-                                            modifier = Modifier
-                                                .weight(1.1f)
-                                                .height(48.dp)
-                                                .tvFocusHighlight(RoundedCornerShape(10.dp))
-                                                .testTag("hero_watch_now_button"),
-                                        ) {
-                                            Icon(Icons.Default.PlayArrow, contentDescription = null)
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            Text(strings.watchNow, fontWeight = FontWeight.Bold, maxLines = 1)
-                                        }
-                                        OutlinedButton(
-                                            onClick = { onSelectMedia(featured.id) },
-                                            border = BorderStroke(1.dp, BorderSubtle),
-                                            shape = RoundedCornerShape(10.dp),
-                                            colors = ButtonDefaults.outlinedButtonColors(
-                                                containerColor = ElevatedSlate.copy(alpha = 0.72f),
-                                                contentColor = TextPrimary,
-                                            ),
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .height(48.dp)
-                                                .tvFocusHighlight(RoundedCornerShape(10.dp))
-                                                .testTag("hero_more_info_button"),
-                                        ) {
-                                            Icon(Icons.Default.Info, contentDescription = null, modifier = Modifier.size(18.dp))
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            Text(strings.moreInfoLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        }
-                                        OutlinedButton(
-                                            onClick = { onToggleFavorite(featured.id) },
-                                            border = BorderStroke(1.dp, if (isFav) PlexoCrimson else BorderSubtle),
-                                            shape = RoundedCornerShape(10.dp),
-                                            modifier = Modifier
-                                                .height(48.dp)
-                                                .tvFocusHighlight(RoundedCornerShape(10.dp)),
-                                        ) {
-                                            Icon(
-                                                imageVector = if (isFav) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                                                contentDescription = strings.addToFavorites,
-                                                tint = if (isFav) PlexoCrimson else TextPrimary,
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // Carousel Pager Indicators
-                    if (heroShowcaseList.size > 1) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 10.dp, bottom = 4.dp),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            heroShowcaseList.forEachIndexed { idx, _ ->
-                                val selected = pagerState.currentPage == idx
-                                Box(
-                                    modifier = Modifier
-                                        .padding(horizontal = 3.dp)
-                                        .width(if (selected) 24.dp else 8.dp)
-                                        .height(6.dp)
-                                        .clip(CircleShape)
-                                        .background(if (selected) PlexoCrimson else BorderSubtle)
-                                        .clickable {
-                                            scope.launch { pagerState.animateScrollToPage(idx) }
-                                        }
-                                )
-                            }
-                        }
-                    }
-                }
             }
         }
 
@@ -815,61 +433,6 @@ fun HomeScreen(
                             isFavorite = pick.id in favoriteIds,
                             onClick = { onSelectMedia(pick.id) },
                             onToggleFavorite = { onToggleFavorite(pick.id) },
-                        )
-                    }
-                }
-            }
-        }
-
-        // Latest Added Movies — Hidden when Kids Mode is active
-        if (!isKidsMode && latestMovies.isNotEmpty()) {
-            item(key = "latest_movies_header") {
-                SectionHeader(
-                    title = strings.latestMoviesTitle,
-                    actionLabel = if (strings.isArabic) "عرض الكل" else "View All",
-                    onAction = onSeeAllMovies,
-                )
-            }
-            item(key = "latest_movies_row") {
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                ) {
-                    items(latestMovies, key = { "latest_m_${it.id}" }) { movie ->
-                        NetflixLatestMovieCard(
-                            strings = strings,
-                            movie = movie,
-                            isFavorite = movie.id in favoriteIds,
-                            onSelectMedia = { onSelectMedia(movie.id) },
-                            onPlayNow = { onPlayNow(movie) },
-                            onToggleFavorite = { onToggleFavorite(movie.id) },
-                            onFocused = { focusedPromoMovieId = movie.id },
-                        )
-                    }
-                }
-            }
-        }
-
-        // Latest Added Series — Hidden when Kids Mode is active
-        if (!isKidsMode && latestSeries.isNotEmpty()) {
-            item(key = "latest_series_header") {
-                SectionHeader(
-                    title = strings.latestSeriesTitle,
-                    actionLabel = if (strings.isArabic) "عرض الكل" else "View All",
-                    onAction = onSeeAllSeries,
-                )
-            }
-            item(key = "latest_series_row") {
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                ) {
-                    items(latestSeries, key = { "latest_s_${it.id}" }) { item ->
-                        MediaPosterCard(
-                            item = item,
-                            isFavorite = item.id in favoriteIds,
-                            onClick = { onSelectMedia(item.id) },
-                            onToggleFavorite = { onToggleFavorite(item.id) },
                         )
                     }
                 }
@@ -1257,14 +820,15 @@ private fun HomeInfoChip(
         }
     }
 
+    val shape = MaterialTheme.shapes.medium
     if (onClick != null) {
         Surface(
             onClick = onClick,
             color = MidnightSurface,
             border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
-            shape = RoundedCornerShape(14.dp),
+            shape = shape,
             modifier = Modifier
-                .tvFocusHighlight(RoundedCornerShape(14.dp))
+                .tvFocusHighlight(shape)
                 .testTag(testTag),
             content = content,
         )
@@ -1272,307 +836,9 @@ private fun HomeInfoChip(
         Surface(
             color = MidnightSurface,
             border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
-            shape = RoundedCornerShape(14.dp),
+            shape = shape,
             modifier = Modifier.testTag(testTag),
             content = content,
         )
-    }
-}
-
-@Composable
-private fun QuickCategoryButton(
-    title: String,
-    countText: String?,
-    icon: ImageVector,
-    accent: Color,
-    onClick: () -> Unit,
-    testTag: String,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        onClick = onClick,
-        color = ElevatedSlate,
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.55f)),
-        shape = RoundedCornerShape(14.dp),
-        modifier = modifier
-            .height(48.dp)
-            .tvFocusHighlight(RoundedCornerShape(14.dp))
-            .testTag(testTag),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.horizontalGradient(
-                        listOf(accent.copy(alpha = 0.22f), Color.Transparent)
-                    )
-                )
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-        ) {
-            Icon(imageVector = icon, contentDescription = title, tint = accent, modifier = Modifier.size(18.dp))
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                text = title,
-                style = MaterialTheme.typography.labelLarge,
-                color = TextPrimary,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (!countText.isNullOrBlank()) {
-                Spacer(modifier = Modifier.width(4.dp))
-                Surface(
-                    color = accent.copy(alpha = 0.2f),
-                    shape = RoundedCornerShape(8.dp),
-                ) {
-                    Text(
-                        text = countText,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = accent,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun NetflixLatestMovieCard(
-    strings: PlexoStrings,
-    movie: MediaItem,
-    isFavorite: Boolean,
-    onSelectMedia: () -> Unit,
-    onPlayNow: () -> Unit,
-    onToggleFavorite: () -> Unit,
-    onFocused: (() -> Unit)? = null,
-) {
-    val translatedGenres = remember(movie.id, strings.isArabic) {
-        LocalMetadataTranslator.translateGenres(movie.genres, strings.isArabic)
-    }
-    val synopsis = remember(movie.id, strings.isArabic) {
-        LocalMetadataTranslator.buildDisplaySynopsis(movie, strings.isArabic)
-    }
-
-    var isCardFocused by remember { mutableStateOf(false) }
-    Card(
-        modifier = Modifier
-            .width(292.dp)
-            .onFocusChanged { focusState ->
-                val focused = focusState.isFocused || focusState.hasFocus
-                isCardFocused = focused
-                if (focused) {
-                    onFocused?.invoke()
-                }
-            }
-            .tvFocusHighlight(RoundedCornerShape(16.dp), borderColor = LiveEmerald)
-            .testTag("latest_movie_card_${movie.id}"),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (isCardFocused) LiveEmerald.copy(alpha = 0.16f) else ElevatedSlate,
-        ),
-        border = BorderStroke(
-            width = if (isCardFocused) 2.5.dp else 1.dp,
-            color = if (isCardFocused) LiveEmerald else BorderSubtle.copy(alpha = 0.65f),
-        ),
-    ) {
-        Column {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(152.dp)
-                    .background(MidnightSurface),
-            ) {
-                AsyncImage(
-                    model = movie.backdropUrl.ifBlank { movie.posterUrl },
-                    contentDescription = movie.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(
-                                    Color.Transparent,
-                                    ObsidianBlack.copy(alpha = 0.88f),
-                                )
-                            )
-                        )
-                )
-
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Surface(color = PlexoCrimson, shape = RoundedCornerShape(6.dp)) {
-                        Text(
-                            text = strings.netflixNewBadge,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                        )
-                    }
-                    Surface(color = RoyalGold, shape = RoundedCornerShape(6.dp)) {
-                        Text(
-                            text = movie.qualityLabel,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = ObsidianBlack,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                        )
-                    }
-                }
-
-                IconButton(
-                    onClick = onToggleFavorite,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(4.dp)
-                        .size(36.dp)
-                        .tvFocusHighlight(CircleShape),
-                ) {
-                    Icon(
-                        imageVector = if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                        contentDescription = strings.addToFavorites,
-                        tint = if (isFavorite) PlexoCrimson else Color.White,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-
-                Surface(
-                    onClick = onPlayNow,
-                    shape = CircleShape,
-                    color = Color.White.copy(alpha = 0.92f),
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .size(44.dp)
-                        .tvFocusHighlight(CircleShape),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Default.PlayArrow,
-                            contentDescription = strings.watchNow,
-                            tint = ObsidianBlack,
-                            modifier = Modifier.size(26.dp),
-                        )
-                    }
-                }
-
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Star, contentDescription = null, tint = RoyalGold, modifier = Modifier.size(13.dp))
-                        Spacer(modifier = Modifier.width(3.dp))
-                        Text(
-                            text = String.format("%.1f", movie.rating),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = TextPrimary,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
-                    if (movie.year > 1900) {
-                        Text(
-                            text = movie.year.toString(),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = RoyalGold,
-                        )
-                    }
-                    if (movie.durationMinutes > 0) {
-                        val unit = if (strings.isArabic) "د" else "m"
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Schedule, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(12.dp))
-                            Spacer(modifier = Modifier.width(2.dp))
-                            Text(
-                                text = "${movie.durationMinutes}$unit",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = TextSecondary,
-                            )
-                        }
-                    }
-                }
-            }
-
-            Column(
-                modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Text(
-                    text = movie.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = TextPrimary,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                val genreLine = translatedGenres.take(3).joinToString(" • ").ifBlank {
-                    LocalMetadataTranslator.translateLabel(movie.categoryName, strings.isArabic)
-                }
-                Text(
-                    text = genreLine,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = ElectricSky,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = synopsis,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Button(
-                        onClick = onPlayNow,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = PlexoCrimson,
-                            contentColor = Color.White,
-                        ),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(44.dp)
-                            .tvFocusHighlight(RoundedCornerShape(10.dp))
-                            .testTag("latest_watch_${movie.id}"),
-                    ) {
-                        Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(strings.watchNow, style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                    }
-                    OutlinedButton(
-                        onClick = onSelectMedia,
-                        border = BorderStroke(1.dp, BorderSubtle),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(44.dp)
-                            .tvFocusHighlight(RoundedCornerShape(10.dp))
-                            .testTag("latest_info_${movie.id}"),
-                    ) {
-                        Icon(Icons.Default.Info, contentDescription = strings.moreInfoLabel, tint = RoyalGold, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(strings.moreInfoLabel, style = MaterialTheme.typography.labelSmall, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            }
-        }
     }
 }

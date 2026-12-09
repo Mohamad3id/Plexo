@@ -75,6 +75,14 @@ interface PlexoDao {
         }
     }
 
+    @Transaction
+    suspend fun appendMediaItemsChunked(items: List<MediaItemEntity>) {
+        if (items.isEmpty()) return
+        items.chunked(1000).forEach { chunk ->
+            insertMediaItems(chunk)
+        }
+    }
+
     // Episodes
     @Query("SELECT * FROM episodes WHERE serverId = :serverId AND seriesId = :seriesId ORDER BY seasonNumber ASC, episodeNumber ASC")
     fun observeEpisodesForSeries(serverId: Long, seriesId: String): Flow<List<EpisodeEntity>>

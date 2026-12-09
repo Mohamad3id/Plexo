@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.AppLanguage
 import com.example.model.PlayerEngineMode
+import com.example.model.PlexoAppTheme
 import com.example.model.RemoteColorAction
 import com.example.model.RemoteColorButton
 import com.example.model.RemoteColorShortcutsConfig
@@ -39,6 +40,7 @@ class PreferencesManager(private val context: Context) {
         val REMOTE_GREEN_ACTION = stringPreferencesKey("remote_green_action")
         val REMOTE_YELLOW_ACTION = stringPreferencesKey("remote_yellow_action")
         val REMOTE_BLUE_ACTION = stringPreferencesKey("remote_blue_action")
+        val APP_THEME = stringPreferencesKey("app_theme")
     }
 
     val activeServerId: Flow<Long?> = context.dataStore.data.map { prefs ->
@@ -114,6 +116,11 @@ class PreferencesManager(private val context: Context) {
             yellow = parse(prefs[Keys.REMOTE_YELLOW_ACTION], defaults.yellow),
             blue = parse(prefs[Keys.REMOTE_BLUE_ACTION], defaults.blue),
         )
+    }
+
+    val appTheme: Flow<PlexoAppTheme> = context.dataStore.data.map { prefs ->
+        val raw = prefs[Keys.APP_THEME] ?: PlexoAppTheme.CRIMSON_CINEMA.name
+        PlexoAppTheme.entries.firstOrNull { it.name == raw } ?: PlexoAppTheme.CRIMSON_CINEMA
     }
 
     suspend fun setActiveServer(serverId: Long?) {
@@ -227,6 +234,12 @@ class PreferencesManager(private val context: Context) {
             prefs[Keys.REMOTE_GREEN_ACTION] = defaults.green.name
             prefs[Keys.REMOTE_YELLOW_ACTION] = defaults.yellow.name
             prefs[Keys.REMOTE_BLUE_ACTION] = defaults.blue.name
+        }
+    }
+
+    suspend fun setAppTheme(theme: PlexoAppTheme) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.APP_THEME] = theme.name
         }
     }
 }

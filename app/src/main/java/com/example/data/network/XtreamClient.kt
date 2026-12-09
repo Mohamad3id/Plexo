@@ -1,6 +1,8 @@
 package com.example.data.network
 
 import android.util.Base64
+import android.util.JsonReader
+import android.util.JsonToken
 import com.example.data.local.EpisodeEntity
 import com.example.data.local.MediaItemEntity
 import com.example.model.EpgProgram
@@ -15,14 +17,17 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.BufferedReader
 import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.Collections
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 data class XtreamCatalogResult(
@@ -64,19 +69,35 @@ class XtreamClient {
         )
     }
 
+    private val sharedDispatcher = Dispatcher().apply {
+        maxRequests = 28
+        maxRequestsPerHost = 12
+    }
+
     val httpClient: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
+        .dispatcher(sharedDispatcher)
+        .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(25, TimeUnit.SECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
         .build()
 
     private val probeClient: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(3500, TimeUnit.MILLISECONDS)
-        .readTimeout(5000, TimeUnit.MILLISECONDS)
+        .dispatcher(Dispatcher().apply {
+            maxRequests = 32
+            maxRequestsPerHost = 12
+        })
+        .connectTimeout(2500, TimeUnit.MILLISECONDS)
+        .readTimeout(3500, TimeUnit.MILLISECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
         .build()
+
+    // Short-lived auth JSON cache avoids repeating player_api.php auth handshake right after mirror resolution
+    private val recentAuthCache = ConcurrentHashMap<String, Pair<Long, JSONObject>>()
+
+    private fun authCacheKey(baseUrl: String, username: String, password: String): String =
+        "${normalizeBaseUrl(baseUrl)}|${username.trim()}|${password.trim()}"
 
     private fun normalizeBaseUrl(rawUrl: String): String {
         val trimmed = rawUrl.trim().trimEnd('/')
@@ -144,7 +165,7 @@ class XtreamClient {
         try {
             firstSuccess.await()
             // Brief grace period to let even faster mirror nodes register before picking lowest latency
-            delay(250L)
+            delay(120L)
             val best = synchronized(candidates) {
                 candidates.minByOrNull { it.second }?.first
             }
@@ -311,7 +332,10 @@ class XtreamClient {
                 val isAuthed = authInt == 1 || authStr == "1"
                 val status = userInfo.optString("status")
                 val statusOk = status.equals("Active", ignoreCase = true) || (isAuthed && status.isBlank())
-                if (isAuthed && statusOk) (System.currentTimeMillis() - started).coerceAtLeast(1L) else null
+                if (isAuthed && statusOk) {
+                    recentAuthCache[authCacheKey(baseUrl, username, password)] = System.currentTimeMillis() to json
+                    (System.currentTimeMillis() - started).coerceAtLeast(1L)
+                } else null
             }
         } catch (_: Exception) {
             null
@@ -345,13 +369,19 @@ class XtreamClient {
         rawServerUrl: String,
         username: String,
         password: String,
+        onBatchReady: (suspend (MediaType, List<MediaItemEntity>) -> Unit)? = null,
     ): Result<XtreamCatalogResult> = withContext(Dispatchers.IO) {
         try {
             val baseUrl = normalizeBaseUrl(rawServerUrl)
             val encUser = encodeParam(username)
             val encPass = encodeParam(password)
-            val authJson = getJsonObject("$baseUrl/player_api.php?username=$encUser&password=$encPass")
-                ?: return@withContext Result.failure(IllegalStateException("Invalid server response"))
+            val cacheKey = authCacheKey(baseUrl, username, password)
+            val cached = recentAuthCache[cacheKey]
+            val authJson = if (cached != null && System.currentTimeMillis() - cached.first <= 90_000L) {
+                cached.second
+            } else {
+                getJsonObject("$baseUrl/player_api.php?username=$encUser&password=$encPass")
+            } ?: return@withContext Result.failure(IllegalStateException("Invalid server response"))
 
             val userInfo = authJson.optJSONObject("user_info")
             val authVal = userInfo?.optInt("auth", 1) ?: 0
@@ -360,6 +390,7 @@ class XtreamClient {
             if (authVal == 0 || !status.equals("Active", ignoreCase = true)) {
                 return@withContext Result.failure(IllegalStateException("Invalid credentials or inactive account"))
             }
+            recentAuthCache[cacheKey] = System.currentTimeMillis() to authJson
 
             val pathUser = encodePathSegment(username)
             val pathPass = encodePathSegment(password)
@@ -381,210 +412,213 @@ class XtreamClient {
             val serverInfo = authJson.optJSONObject("server_info")
             val serverTitle = serverInfo?.optString("url")?.takeIf { it.isNotBlank() } ?: baseUrl
 
-            val fetched = coroutineScope {
-                val liveCatsDeferred = async(Dispatchers.IO) {
-                    getCategoryMap("$baseUrl/player_api.php?username=$encUser&password=$encPass&action=get_live_categories")
-                }
-                val vodCatsDeferred = async(Dispatchers.IO) {
-                    getCategoryMap("$baseUrl/player_api.php?username=$encUser&password=$encPass&action=get_vod_categories")
-                }
-                val seriesCatsDeferred = async(Dispatchers.IO) {
-                    getCategoryMap("$baseUrl/player_api.php?username=$encUser&password=$encPass&action=get_series_categories")
-                }
-                val liveArrayDeferred = async(Dispatchers.IO) {
-                    getJsonArray("$baseUrl/player_api.php?username=$encUser&password=$encPass&action=get_live_streams")
-                }
-                val vodArrayDeferred = async(Dispatchers.IO) {
-                    getJsonArray("$baseUrl/player_api.php?username=$encUser&password=$encPass&action=get_vod_streams")
-                }
-                val seriesArrayDeferred = async(Dispatchers.IO) {
-                    getJsonArray("$baseUrl/player_api.php?username=$encUser&password=$encPass&action=get_series")
-                }
-
-                val liveCats = liveCatsDeferred.await()
-                val vodCats = vodCatsDeferred.await()
-                val seriesCats = seriesCatsDeferred.await()
-                val liveArray = liveArrayDeferred.await()
-                val vodArray = vodArrayDeferred.await()
-                val seriesArray = seriesArrayDeferred.await()
-
-                val liveParsed = async(Dispatchers.Default) {
-                    val out = if (liveArray != null) ArrayList<MediaItemEntity>(liveArray.length()) else ArrayList()
-                    if (liveArray != null) {
-                        for (i in 0 until liveArray.length()) {
-                            val obj = liveArray.optJSONObject(i) ?: continue
-                            val streamId = obj.optString("stream_id").ifBlank { obj.optInt("stream_id").toString() }
-                            val name = obj.optString("name", "Channel $streamId")
-                            val catId = obj.optString("category_id")
-                            val catName = liveCats[catId] ?: "Live TV"
-                            val icon = obj.optString("stream_icon")
-                            val directSource = obj.optString("direct_source").trim()
-                            val resolvedLiveUrl = if (directSource.startsWith("http://") || directSource.startsWith("https://")) {
-                                directSource
-                            } else {
-                                "$baseUrl/live/$pathUser/$pathPass/$streamId.$preferredLiveExt"
-                            }
-                            val quality = MediaGroupingUtils.extractQuality(name, catName)
-                            out.add(
-                                MediaItemEntity(
-                                    id = "xtream_live_${serverId}_$streamId",
-                                    serverId = serverId,
-                                    title = name,
-                                    originalTitle = name,
-                                    groupKey = MediaGroupingUtils.normalizeGroupKey(name),
-                                    categoryName = catName,
-                                    type = MediaType.LIVE.name,
-                                    streamUrl = resolvedLiveUrl,
-                                    posterUrl = icon,
-                                    backdropUrl = icon,
-                                    overview = "$catName • Live Broadcast ($quality)",
-                                    overviewAr = "$catName • بث مباشر ($quality)",
-                                    genresCsv = catName,
-                                    year = 2026,
-                                    rating = 8.0,
-                                    durationMinutes = 0,
-                                    qualityLabel = quality,
-                                    audioLanguagesCsv = "ar,en",
-                                    subtitleLanguagesCsv = "",
-                                    castCsv = "",
-                                    director = "",
-                                    addedTimestamp = parseAddedTimestamp(obj.optString("added"), streamId),
-                                    seriesId = "",
-                                    containerExtension = preferredLiveExt,
-                                    serverOrder = i,
-                                )
-                            )
+            val items = coroutineScope {
+                val liveDeferred = async(Dispatchers.IO) {
+                    val catsDeferred = async { getCategoryMap("$baseUrl/player_api.php?username=$encUser&password=$encPass&action=get_live_categories") }
+                    val cats = catsDeferred.await()
+                    val catRankMap = cats.keys.withIndex().associate { it.value to it.index }
+                    val out = ArrayList<MediaItemEntity>(512)
+                    val perCatCounter = HashMap<String, Int>()
+                    var rawIndex = 0
+                    streamJsonArrayObjects(
+                        "$baseUrl/player_api.php?username=$encUser&password=$encPass&action=get_live_streams"
+                    ) { fields ->
+                        val streamId = fields["stream_id"].orEmpty()
+                        if (streamId.isBlank()) return@streamJsonArrayObjects
+                        val name = fields["name"].orEmpty().ifBlank { "Channel $streamId" }
+                        val catId = fields["category_id"].orEmpty()
+                        val catName = cats[catId] ?: "Live TV"
+                        val icon = fields["stream_icon"].orEmpty()
+                        val directSource = fields["direct_source"].orEmpty().trim()
+                        val resolvedLiveUrl = if (directSource.startsWith("http://") || directSource.startsWith("https://")) {
+                            directSource
+                        } else {
+                            "$baseUrl/live/$pathUser/$pathPass/$streamId.$preferredLiveExt"
                         }
+                        val quality = MediaGroupingUtils.extractQuality(name, catName)
+                        val catRank = catRankMap[catId] ?: (cats.size + 1)
+                        val inCatIdx = (perCatCounter[catId] ?: 0).also { perCatCounter[catId] = it + 1 }
+                        val orderKey = (catRank * 100_000) + minOf(inCatIdx, 99_999) + if (inCatIdx >= 100_000) rawIndex else 0
+                        rawIndex++
+                        out.add(
+                            MediaItemEntity(
+                                id = "xtream_live_${serverId}_$streamId",
+                                serverId = serverId,
+                                title = name,
+                                originalTitle = name,
+                                groupKey = MediaGroupingUtils.normalizeGroupKey(name),
+                                categoryName = catName,
+                                type = MediaType.LIVE.name,
+                                streamUrl = resolvedLiveUrl,
+                                posterUrl = icon,
+                                backdropUrl = icon,
+                                overview = "$catName • Live Broadcast ($quality)",
+                                overviewAr = "$catName • بث مباشر ($quality)",
+                                genresCsv = catName,
+                                year = 2026,
+                                rating = 8.0,
+                                durationMinutes = 0,
+                                qualityLabel = quality,
+                                audioLanguagesCsv = "ar,en",
+                                subtitleLanguagesCsv = "",
+                                castCsv = "",
+                                director = "",
+                                addedTimestamp = parseAddedTimestamp(fields["added"], streamId),
+                                seriesId = "",
+                                containerExtension = preferredLiveExt,
+                                serverOrder = orderKey,
+                            )
+                        )
                     }
+                    onBatchReady?.invoke(MediaType.LIVE, out)
                     out
                 }
 
-                val vodParsed = async(Dispatchers.Default) {
-                    val out = if (vodArray != null) ArrayList<MediaItemEntity>(vodArray.length()) else ArrayList()
-                    if (vodArray != null) {
-                        for (i in 0 until vodArray.length()) {
-                            val obj = vodArray.optJSONObject(i) ?: continue
-                            val streamId = obj.optString("stream_id").ifBlank { obj.optInt("stream_id").toString() }
-                            val name = obj.optString("name", "Movie $streamId")
-                            val catId = obj.optString("category_id")
-                            val catName = vodCats[catId] ?: "Movies"
-                            val rawGenre = obj.optString("genre").trim()
-                            val genresCsv = listOf(rawGenre, catName)
-                                .flatMap { it.split(",", "/") }
-                                .map { it.trim() }
-                                .filter { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
-                                .distinct()
-                                .joinToString(",")
-                                .ifBlank { catName }
-                            val poster = obj.optString("stream_icon")
-                            val ext = obj.optString("container_extension", "mp4").ifBlank { "mp4" }
-                            val rating = obj.optString("rating").toDoubleOrNull()
-                                ?: (obj.optDouble("rating_5based", 3.8) * 2.0)
-                            val quality = MediaGroupingUtils.extractQuality(name, catName)
-                            val year = MediaGroupingUtils.extractYear(name)
-                            val directSource = obj.optString("direct_source").trim()
-                            val resolvedVodUrl = if (directSource.startsWith("http://") || directSource.startsWith("https://")) {
-                                directSource
-                            } else {
-                                "$baseUrl/movie/$pathUser/$pathPass/$streamId.$ext"
-                            }
-                            out.add(
-                                MediaItemEntity(
-                                    id = "xtream_vod_${serverId}_$streamId",
-                                    serverId = serverId,
-                                    title = name,
-                                    originalTitle = name,
-                                    groupKey = MediaGroupingUtils.normalizeGroupKey(name),
-                                    categoryName = catName,
-                                    type = MediaType.MOVIE.name,
-                                    streamUrl = resolvedVodUrl,
-                                    posterUrl = poster,
-                                    backdropUrl = poster,
-                                    overview = "$catName • $quality",
-                                    overviewAr = "$catName • الجودة: $quality",
-                                    genresCsv = genresCsv,
-                                    year = year,
-                                    rating = rating.coerceIn(1.0, 10.0),
-                                    durationMinutes = 115,
-                                    qualityLabel = quality,
-                                    audioLanguagesCsv = if (catName.contains("multi", true) || catName.contains("متعددة")) "ar,en" else "en",
-                                    subtitleLanguagesCsv = "ar,en",
-                                    castCsv = "",
-                                    director = "",
-                                    addedTimestamp = parseAddedTimestamp(obj.optString("added"), streamId),
-                                    seriesId = "",
-                                    containerExtension = ext,
-                                    serverOrder = i,
-                                )
-                            )
+                val vodDeferred = async(Dispatchers.IO) {
+                    val catsDeferred = async { getCategoryMap("$baseUrl/player_api.php?username=$encUser&password=$encPass&action=get_vod_categories") }
+                    val cats = catsDeferred.await()
+                    val catRankMap = cats.keys.withIndex().associate { it.value to it.index }
+                    val out = ArrayList<MediaItemEntity>(512)
+                    val perCatCounter = HashMap<String, Int>()
+                    var rawIndex = 0
+                    streamJsonArrayObjects(
+                        "$baseUrl/player_api.php?username=$encUser&password=$encPass&action=get_vod_streams"
+                    ) { fields ->
+                        val streamId = fields["stream_id"].orEmpty()
+                        if (streamId.isBlank()) return@streamJsonArrayObjects
+                        val name = fields["name"].orEmpty().ifBlank { "Movie $streamId" }
+                        val catId = fields["category_id"].orEmpty()
+                        val catName = cats[catId] ?: "Movies"
+                        val rawGenre = fields["genre"].orEmpty().trim()
+                        val genresCsv = listOf(rawGenre, catName)
+                            .flatMap { it.split(",", "/") }
+                            .map { it.trim() }
+                            .filter { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
+                            .distinct()
+                            .joinToString(",")
+                            .ifBlank { catName }
+                        val poster = fields["stream_icon"].orEmpty()
+                        val ext = fields["container_extension"].orEmpty().ifBlank { "mp4" }
+                        val rating = fields["rating"]?.toDoubleOrNull()
+                            ?: ((fields["rating_5based"]?.toDoubleOrNull() ?: 3.8) * 2.0)
+                        val quality = MediaGroupingUtils.extractQuality(name, catName)
+                        val year = MediaGroupingUtils.extractYear(name)
+                        val directSource = fields["direct_source"].orEmpty().trim()
+                        val resolvedVodUrl = if (directSource.startsWith("http://") || directSource.startsWith("https://")) {
+                            directSource
+                        } else {
+                            "$baseUrl/movie/$pathUser/$pathPass/$streamId.$ext"
                         }
+                        val catRank = catRankMap[catId] ?: (cats.size + 1)
+                        val inCatIdx = (perCatCounter[catId] ?: 0).also { perCatCounter[catId] = it + 1 }
+                        val orderKey = (catRank * 100_000) + minOf(inCatIdx, 99_999) + if (inCatIdx >= 100_000) rawIndex else 0
+                        rawIndex++
+                        out.add(
+                            MediaItemEntity(
+                                id = "xtream_vod_${serverId}_$streamId",
+                                serverId = serverId,
+                                title = name,
+                                originalTitle = name,
+                                groupKey = MediaGroupingUtils.normalizeGroupKey(name),
+                                categoryName = catName,
+                                type = MediaType.MOVIE.name,
+                                streamUrl = resolvedVodUrl,
+                                posterUrl = poster,
+                                backdropUrl = poster,
+                                overview = "$catName • $quality",
+                                overviewAr = "$catName • الجودة: $quality",
+                                genresCsv = genresCsv,
+                                year = year,
+                                rating = rating.coerceIn(1.0, 10.0),
+                                durationMinutes = 115,
+                                qualityLabel = quality,
+                                audioLanguagesCsv = if (catName.contains("multi", true) || catName.contains("متعددة")) "ar,en" else "en",
+                                subtitleLanguagesCsv = "ar,en",
+                                castCsv = "",
+                                director = "",
+                                addedTimestamp = parseAddedTimestamp(fields["added"], streamId),
+                                seriesId = "",
+                                containerExtension = ext,
+                                serverOrder = orderKey,
+                            )
+                        )
                     }
+                    onBatchReady?.invoke(MediaType.MOVIE, out)
                     out
                 }
 
-                val seriesParsed = async(Dispatchers.Default) {
-                    val out = if (seriesArray != null) ArrayList<MediaItemEntity>(seriesArray.length()) else ArrayList()
-                    if (seriesArray != null) {
-                        for (i in 0 until seriesArray.length()) {
-                            val obj = seriesArray.optJSONObject(i) ?: continue
-                            val seriesId = obj.optString("series_id").ifBlank { obj.optInt("series_id").toString() }
-                            val name = obj.optString("name", "Series $seriesId")
-                            val catId = obj.optString("category_id")
-                            val catName = seriesCats[catId] ?: "Series"
-                            val cover = obj.optString("cover")
-                            val plot = obj.optString("plot")
-                            val cast = obj.optString("cast")
-                            val director = obj.optString("director")
-                            val rawGenre = obj.optString("genre").trim()
-                            val genre = listOf(rawGenre, catName)
-                                .flatMap { it.split(",", "/") }
-                                .map { it.trim() }
-                                .filter { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
-                                .distinct()
-                                .joinToString(",")
-                                .ifBlank { catName }
-                            val releaseDate = obj.optString("releaseDate")
-                            val year = MediaGroupingUtils.extractYear("$name $releaseDate")
-                            val rating = obj.optString("rating").toDoubleOrNull()
-                                ?: (obj.optDouble("rating_5based", 4.0) * 2.0)
-                            val quality = MediaGroupingUtils.extractQuality(name, catName)
-                            out.add(
-                                MediaItemEntity(
-                                    id = "xtream_series_${serverId}_$seriesId",
-                                    serverId = serverId,
-                                    title = name,
-                                    originalTitle = name,
-                                    groupKey = MediaGroupingUtils.normalizeGroupKey(name),
-                                    categoryName = catName,
-                                    type = MediaType.SERIES.name,
-                                    streamUrl = "",
-                                    posterUrl = cover,
-                                    backdropUrl = cover,
-                                    overview = plot.ifBlank { "$catName • $quality" },
-                                    overviewAr = if (plot.any { ch -> ch in '\u0600'..'\u06FF' }) plot else "",
-                                    genresCsv = genre,
-                                    year = year,
-                                    rating = rating.coerceIn(1.0, 10.0),
-                                    durationMinutes = 45,
-                                    qualityLabel = quality,
-                                    audioLanguagesCsv = "ar,en",
-                                    subtitleLanguagesCsv = "ar,en",
-                                    castCsv = cast,
-                                    director = director,
-                                    addedTimestamp = parseAddedTimestamp(obj.optString("last_modified").ifBlank { obj.optString("added") }, seriesId),
-                                    seriesId = seriesId,
-                                    containerExtension = "mp4",
-                                    serverOrder = i,
-                                )
+                val seriesDeferred = async(Dispatchers.IO) {
+                    val catsDeferred = async { getCategoryMap("$baseUrl/player_api.php?username=$encUser&password=$encPass&action=get_series_categories") }
+                    val cats = catsDeferred.await()
+                    val catRankMap = cats.keys.withIndex().associate { it.value to it.index }
+                    val out = ArrayList<MediaItemEntity>(512)
+                    val perCatCounter = HashMap<String, Int>()
+                    var rawIndex = 0
+                    streamJsonArrayObjects(
+                        "$baseUrl/player_api.php?username=$encUser&password=$encPass&action=get_series"
+                    ) { fields ->
+                        val seriesId = fields["series_id"].orEmpty()
+                        if (seriesId.isBlank()) return@streamJsonArrayObjects
+                        val name = fields["name"].orEmpty().ifBlank { "Series $seriesId" }
+                        val catId = fields["category_id"].orEmpty()
+                        val catName = cats[catId] ?: "Series"
+                        val cover = fields["cover"].orEmpty()
+                        val plot = fields["plot"].orEmpty()
+                        val cast = fields["cast"].orEmpty()
+                        val director = fields["director"].orEmpty()
+                        val rawGenre = fields["genre"].orEmpty().trim()
+                        val genre = listOf(rawGenre, catName)
+                            .flatMap { it.split(",", "/") }
+                            .map { it.trim() }
+                            .filter { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
+                            .distinct()
+                            .joinToString(",")
+                            .ifBlank { catName }
+                        val releaseDate = fields["releaseDate"].orEmpty()
+                        val year = MediaGroupingUtils.extractYear("$name $releaseDate")
+                        val rating = fields["rating"]?.toDoubleOrNull()
+                            ?: ((fields["rating_5based"]?.toDoubleOrNull() ?: 4.0) * 2.0)
+                        val quality = MediaGroupingUtils.extractQuality(name, catName)
+                        val catRank = catRankMap[catId] ?: (cats.size + 1)
+                        val inCatIdx = (perCatCounter[catId] ?: 0).also { perCatCounter[catId] = it + 1 }
+                        val orderKey = (catRank * 100_000) + minOf(inCatIdx, 99_999) + if (inCatIdx >= 100_000) rawIndex else 0
+                        rawIndex++
+                        out.add(
+                            MediaItemEntity(
+                                id = "xtream_series_${serverId}_$seriesId",
+                                serverId = serverId,
+                                title = name,
+                                originalTitle = name,
+                                groupKey = MediaGroupingUtils.normalizeGroupKey(name),
+                                categoryName = catName,
+                                type = MediaType.SERIES.name,
+                                streamUrl = "",
+                                posterUrl = cover,
+                                backdropUrl = cover,
+                                overview = plot.ifBlank { "$catName • $quality" },
+                                overviewAr = if (plot.any { ch -> ch in '\u0600'..'\u06FF' }) plot else "",
+                                genresCsv = genre,
+                                year = year,
+                                rating = rating.coerceIn(1.0, 10.0),
+                                durationMinutes = 45,
+                                qualityLabel = quality,
+                                audioLanguagesCsv = "ar,en",
+                                subtitleLanguagesCsv = "ar,en",
+                                castCsv = cast,
+                                director = director,
+                                addedTimestamp = parseAddedTimestamp(fields["last_modified"].orEmpty().ifBlank { fields["added"] }, seriesId),
+                                seriesId = seriesId,
+                                containerExtension = "mp4",
+                                serverOrder = orderKey,
                             )
-                        }
+                        )
                     }
+                    onBatchReady?.invoke(MediaType.SERIES, out)
                     out
                 }
 
-                liveParsed.await() + vodParsed.await() + seriesParsed.await()
+                liveDeferred.await() + vodDeferred.await() + seriesDeferred.await()
             }
-            val items = fetched
 
             Result.success(
                 XtreamCatalogResult(
@@ -597,6 +631,49 @@ class XtreamClient {
             )
         } catch (e: Exception) {
             Result.failure(e)
+        }
+    }
+
+    private fun streamJsonArrayObjects(
+        url: String,
+        onObject: (Map<String, String>) -> Unit,
+    ) {
+        val req = Request.Builder()
+            .url(url)
+            .header("User-Agent", IPTV_USER_AGENT)
+            .build()
+        httpClient.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return
+            val body = resp.body ?: return
+            try {
+                JsonReader(BufferedReader(body.charStream(), 32 * 1024)).use { reader ->
+                    reader.isLenient = true
+                    if (reader.peek() != JsonToken.BEGIN_ARRAY) return
+                    reader.beginArray()
+                    val row = HashMap<String, String>(24)
+                    while (reader.hasNext()) {
+                        if (reader.peek() != JsonToken.BEGIN_OBJECT) {
+                            reader.skipValue()
+                            continue
+                        }
+                        row.clear()
+                        reader.beginObject()
+                        while (reader.hasNext()) {
+                            val key = reader.nextName()
+                            when (reader.peek()) {
+                                JsonToken.STRING, JsonToken.NUMBER -> row[key] = reader.nextString()
+                                JsonToken.BOOLEAN -> row[key] = reader.nextBoolean().toString()
+                                JsonToken.NULL -> reader.nextNull()
+                                else -> reader.skipValue()
+                            }
+                        }
+                        reader.endObject()
+                        onObject(row)
+                    }
+                    reader.endArray()
+                }
+            } catch (_: Exception) {
+            }
         }
     }
 
@@ -776,12 +853,10 @@ class XtreamClient {
     }
 
     private fun getCategoryMap(url: String): Map<String, String> {
-        val arr = getJsonArray(url) ?: return emptyMap()
-        val map = mutableMapOf<String, String>()
-        for (i in 0 until arr.length()) {
-            val obj = arr.optJSONObject(i) ?: continue
-            val id = obj.optString("category_id")
-            val name = obj.optString("category_name")
+        val map = LinkedHashMap<String, String>()
+        streamJsonArrayObjects(url) { fields ->
+            val id = fields["category_id"].orEmpty()
+            val name = fields["category_name"].orEmpty()
             if (id.isNotBlank() && name.isNotBlank()) map[id] = name
         }
         return map

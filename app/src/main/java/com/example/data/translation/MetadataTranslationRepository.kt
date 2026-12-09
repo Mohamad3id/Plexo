@@ -130,6 +130,401 @@ class LocalMetadataTranslator : MetadataTranslationRepository {
             "dubbed" to "مدبلج",
         )
 
+        private val bilingualPairs: List<Pair<String, String>> = listOf(
+            // Genres & Categories
+            "action" to "أكشن",
+            "drama" to "دراما",
+            "horror" to "رعب",
+            "comedy" to "كوميدي",
+            "comedy" to "كوميديا",
+            "romance" to "رومانسي",
+            "thriller" to "إثارة",
+            "mystery" to "غموض",
+            "adventure" to "مغامرة",
+            "fantasy" to "فانتازيا",
+            "sci-fi" to "خيال علمي",
+            "documentary" to "وثائقي",
+            "crime" to "جريمة",
+            "kids" to "أطفال",
+            "children" to "أطفال",
+            "anime" to "أنيمي",
+            "cartoon" to "كرتون",
+            "sports" to "رياضة",
+            "sport" to "رياضة",
+            "news" to "أخبار",
+            "movies" to "أفلام",
+            "movie" to "فيلم",
+            "series" to "مسلسلات",
+            "live" to "بث مباشر",
+            "family" to "عائلي",
+            "war" to "حرب",
+            "history" to "تاريخي",
+            "arabic" to "عربي",
+            "english" to "أجنبي",
+            "turkish" to "تركي",
+            "indian" to "هندي",
+            "bollywood" to "بوليوود",
+            "asian" to "آسيوي",
+            "korean" to "كوري",
+            "japanese" to "ياباني",
+            // Networks & Channels
+            "mbc" to "إم بي سي",
+            "mbc" to "ام بي سي",
+            "bein" to "بي إن",
+            "bein" to "بي ان",
+            "rotana" to "روتانا",
+            "osn" to "أو إس إن",
+            "shahid" to "شاهد",
+            "netflix" to "نتفليكس",
+            "spacetoon" to "سبيستون",
+            "spacetoon" to "سبيس تون",
+            "al jazeera" to "الجزيرة",
+            "al arabiya" to "العربية",
+            // Popular Movies, Franchises & Keywords
+            "batman" to "باتمان",
+            "spider-man" to "سبايدر مان",
+            "spider" to "سبايدر",
+            "superman" to "سوبرمان",
+            "avatar" to "أفاتار",
+            "joker" to "جوكر",
+            "matrix" to "ماتريكس",
+            "gladiator" to "جلادياتور",
+            "inception" to "إنسبشن",
+            "interstellar" to "إنترستيلر",
+            "titanic" to "تايتانيك",
+            "john wick" to "جون ويك",
+            "fast" to "سريع",
+            "furious" to "غاضب",
+            "avengers" to "أفنجرز",
+            "godzilla" to "جودزيلا",
+            "dune" to "كثيب",
+            "oppenheimer" to "أوبنهايمر",
+            "barbie" to "باربي",
+            "frozen" to "فروزن",
+            "lion king" to "الأسد الملك",
+            "king" to "ملك",
+            "love" to "حب",
+            "night" to "ليل",
+            "dark" to "مظلم",
+            "shadow" to "ظل",
+            "blood" to "دم",
+            "desert" to "صحراء",
+            "space" to "فضاء",
+            "world" to "عالم",
+            "star" to "نجم",
+            "mission" to "مهمة",
+            "mission impossible" to "مهمة مستحيلة",
+            // Popular Actors & Directors
+            "tom cruise" to "توم كروز",
+            "jason statham" to "جيسون ستاثام",
+            "jackie chan" to "جاكي شان",
+            "keanu reeves" to "كيانو ريفز",
+            "will smith" to "ويل سميث",
+            "brad pitt" to "براد بيت",
+            "leonardo dicaprio" to "ليوناردو دي كابريو",
+            "robert downey" to "روبرت داوني",
+            "johnny depp" to "جوني ديب",
+            "dwayne johnson" to "دواين جونسون",
+            "vin diesel" to "فين ديزل",
+            "denzel washington" to "دينزل واشنطن",
+            "al pacino" to "آل باتشينو",
+            "morgan freeman" to "مورغان فريمان",
+            "christopher nolan" to "كريستوفر نولان",
+            "quentin tarantino" to "كوينتن تارانتينو",
+            "scarlett johansson" to "سكارليت جوهانسون",
+            "angelina jolie" to "أنجلينا جولي",
+            "shah rukh khan" to "شاروخان",
+            "salman khan" to "سلمان خان",
+            "aamir khan" to "عامر خان",
+            "adel imam" to "عادل إمام",
+            "mohamed ramadan" to "محمد رمضان",
+            "ahmed helmy" to "أحمد حلمي",
+            "karim abdel aziz" to "كريم عبد العزيز",
+            "tamer hosny" to "تامر حسني",
+            "youssef el sherif" to "يوسف الشريف",
+            "ahmed ezz" to "أحمد عز",
+            "mona zaki" to "منى زكي",
+            "nabil shuail" to "نبيل شعيل",
+            "taim hasan" to "تيم حسن",
+            "kosai khauli" to "قصي خولي",
+            "burak ozcivit" to "بوراك أوزجيفيت",
+            "kivanc tatlitug" to "كيفانش تاتليتوغ",
+        )
+
+        private val enToArLookup: Map<String, List<String>> by lazy {
+            bilingualPairs.groupBy({ it.first }, { it.second })
+        }
+
+        private val arToEnLookup: Map<String, List<String>> by lazy {
+            bilingualPairs.groupBy({ normalizeArabic(it.second) }, { it.first })
+        }
+
+        fun normalizeArabic(text: String): String {
+            if (text.isEmpty()) return ""
+            val sb = StringBuilder(text.length)
+            for (ch in text.lowercase(Locale.ROOT)) {
+                when (ch) {
+                    in '\u064B'..'\u065F', '\u0670', '\u0640' -> Unit
+                    'أ', 'إ', 'آ', 'ٱ' -> sb.append('ا')
+                    'ى' -> sb.append('ي')
+                    'ة' -> sb.append('ه')
+                    'ؤ' -> sb.append('و')
+                    'ئ' -> sb.append('ي')
+                    else -> sb.append(ch)
+                }
+            }
+            return sb.toString().trim()
+        }
+
+        /**
+         * Maps both Arabic and Latin words into a shared consonant phonetic skeleton so names
+         * typed in either script match across Arabic and English catalogs.
+         */
+        fun canonicalPhoneticSkeleton(text: String): String {
+            val clean = normalizeArabic(text)
+                .replace(Regex("[^\\p{L}\\p{Nd}\\s]"), " ")
+                .trim()
+            if (clean.isEmpty()) return ""
+            val words = clean.split(Regex("\\s+")).filter { it.isNotEmpty() }
+            return words.joinToString(" ") { word ->
+                val out = StringBuilder(word.length)
+                var i = 0
+                while (i < word.length) {
+                    val ch = word[i]
+                    val next = word.getOrNull(i + 1)
+                    when {
+                        // English digraphs
+                        ch == 's' && next == 'h' -> { out.append('S'); i += 2 }
+                        ch == 'c' && next == 'h' -> { out.append('j'); i += 2 }
+                        ch == 't' && next == 'h' -> { out.append('t'); i += 2 }
+                        ch == 'p' && next == 'h' -> { out.append('f'); i += 2 }
+                        ch == 'k' && next == 'h' -> { out.append('k'); i += 2 }
+                        ch == 'g' && next == 'h' -> { i += 2 }
+                        ch == 'q' && next == 'u' -> { out.append('k'); i += 2 }
+                        // Arabic chars -> shared phonetic alphabet
+                        ch == 'ب' || ch == 'پ' -> { out.append('b'); i++ }
+                        ch == 'ت' || ch == 'ط' || ch == 'ث' -> { out.append('t'); i++ }
+                        ch == 'ج' -> { out.append('j'); i++ }
+                        ch == 'ح' || ch == 'ه' -> { if (i == 0) out.append('h'); i++ }
+                        ch == 'خ' -> { out.append('k'); i++ }
+                        ch == 'د' || ch == 'ض' -> { out.append('d'); i++ }
+                        ch == 'ر' -> { out.append('r'); i++ }
+                        ch == 'ز' || ch == 'ذ' || ch == 'ظ' -> { out.append('z'); i++ }
+                        ch == 'س' || ch == 'ص' -> { out.append('s'); i++ }
+                        ch == 'ش' -> { out.append('S'); i++ }
+                        ch == 'ع' -> { i++ }
+                        ch == 'غ' -> { out.append('g'); i++ }
+                        ch == 'ف' || ch == 'ڤ' -> { out.append('f'); i++ }
+                        ch == 'ق' || ch == 'ك' -> { out.append('k'); i++ }
+                        ch == 'ل' -> { out.append('l'); i++ }
+                        ch == 'م' -> { out.append('m'); i++ }
+                        ch == 'ن' -> { out.append('n'); i++ }
+                        ch == 'و' -> { if (i == 0) out.append('w'); i++ }
+                        ch == 'ي' -> { if (i == 0) out.append('y'); i++ }
+                        ch == 'ا' -> { i++ }
+                        // Latin chars -> shared phonetic alphabet
+                        ch == 'b' || ch == 'p' -> { out.append('b'); i++ }
+                        ch == 'c' -> {
+                            val soft = next == 'e' || next == 'i' || next == 'y'
+                            out.append(if (soft) 's' else 'k')
+                            i++
+                        }
+                        ch == 'd' -> { out.append('d'); i++ }
+                        ch == 'f' || ch == 'v' -> { out.append('f'); i++ }
+                        ch == 'g' || ch == 'j' -> { out.append('j'); i++ }
+                        ch == 'h' -> { if (i == 0) out.append('h'); i++ }
+                        ch == 'k' || ch == 'q' -> { out.append('k'); i++ }
+                        ch == 'l' -> { out.append('l'); i++ }
+                        ch == 'm' -> { out.append('m'); i++ }
+                        ch == 'n' -> { out.append('n'); i++ }
+                        ch == 'r' -> { out.append('r'); i++ }
+                        ch == 's' -> {
+                            // In English names like Cruise / Jason, post-vocalic s often sounds like s or z;
+                            // normalize single s to s (Arabic ز/س difference handled in token check too)
+                            out.append('s'); i++
+                        }
+                        ch == 't' -> { out.append('t'); i++ }
+                        ch == 'w' -> { if (i == 0) out.append('w'); i++ }
+                        ch == 'x' -> { out.append("ks"); i++ }
+                        ch == 'y' -> { if (i == 0) out.append('y'); i++ }
+                        ch == 'z' -> { out.append('s'); i++ }
+                        ch in '0'..'9' -> { out.append(ch); i++ }
+                        else -> i++
+                    }
+                }
+                // Collapse consecutive duplicate consonants and unify z/s inside skeleton
+                val dedup = StringBuilder(out.length)
+                for (c in out) {
+                    val normC = if (c == 'z') 's' else c
+                    if (dedup.isEmpty() || dedup.last() != normC) {
+                        dedup.append(normC)
+                    }
+                }
+                dedup.toString()
+            }.trim()
+        }
+
+        fun expandBilingualQueries(query: String): List<String> {
+            val clean = query.trim()
+            if (clean.isEmpty()) return emptyList()
+            val lower = clean.lowercase(Locale.ROOT)
+            val normAr = normalizeArabic(clean)
+            val variants = linkedSetOf(lower, normAr)
+
+            enToArLookup[lower]?.forEach { variants += normalizeArabic(it) }
+            arToEnLookup[normAr]?.forEach { variants += it.lowercase(Locale.ROOT) }
+
+            val tokens = normAr.split(Regex("\\s+")).filter { it.isNotBlank() }
+            if (tokens.size > 1) {
+                tokens.forEach { tok ->
+                    enToArLookup[tok]?.forEach { variants += normalizeArabic(it) }
+                    arToEnLookup[tok]?.forEach { variants += it.lowercase(Locale.ROOT) }
+                }
+            }
+            return variants.filter { it.isNotBlank() }.toList()
+        }
+
+        fun matchesBilingualText(candidate: String, query: String): Boolean {
+            if (query.isBlank()) return true
+            if (candidate.isBlank()) return false
+            val normCand = normalizeArabic(candidate)
+            val lowerCand = candidate.lowercase(Locale.ROOT)
+            val expanded = expandBilingualQueries(query)
+            if (expanded.any { q -> normCand.contains(q) || lowerCand.contains(q) }) {
+                return true
+            }
+            val qTokens = canonicalPhoneticSkeleton(query)
+                .split(' ')
+                .filter { it.length >= 3 }
+            if (qTokens.isEmpty()) return false
+            val candSkeleton = canonicalPhoneticSkeleton(candidate).replace(" ", "")
+            if (candSkeleton.length < 3) return false
+            return qTokens.all { tok -> candSkeleton.contains(tok) }
+        }
+
+        fun matchesBilingualSearch(item: MediaItem, query: String): Boolean {
+            if (query.isBlank()) return true
+            return matchesBilingualText(item.title, query) ||
+                matchesBilingualText(item.originalTitle, query) ||
+                matchesBilingualText(item.categoryName, query) ||
+                matchesBilingualText(item.director, query) ||
+                item.cast.any { matchesBilingualText(it, query) } ||
+                item.genres.any { matchesBilingualText(it, query) }
+        }
+
+        fun matchesBilingualPerson(personName: String, query: String): Boolean {
+            return matchesBilingualText(personName, query)
+        }
+
+        fun translateBilingualName(rawName: String, targetArabic: Boolean): String {
+            val clean = rawName.trim()
+            if (clean.isEmpty()) return clean
+            val isArInput = containsArabic(clean)
+            if (targetArabic) {
+                if (isArInput) return clean
+                val direct = enToArLookup[clean.lowercase(Locale.ROOT)]?.firstOrNull()
+                if (direct != null) return "$direct ($clean)"
+                val words = clean.split(Regex("\\s+"))
+                val translatedWords = words.map { w ->
+                    enToArLookup[w.lowercase(Locale.ROOT)]?.firstOrNull() ?: transliterateLatinWordToArabic(w)
+                }
+                val arGuess = translatedWords.joinToString(" ").trim()
+                return if (arGuess.isNotBlank() && arGuess != clean) "$arGuess ($clean)" else clean
+            } else {
+                if (!isArInput) return clean
+                val direct = arToEnLookup[normalizeArabic(clean)]?.firstOrNull()
+                if (direct != null) {
+                    val titled = direct.split(' ').joinToString(" ") { it.replaceFirstChar { c -> c.uppercase() } }
+                    return "$titled ($clean)"
+                }
+                val enGuess = clean.split(Regex("\\s+"))
+                    .joinToString(" ") { transliterateArabicWordToLatin(it) }
+                    .trim()
+                return if (enGuess.isNotBlank() && enGuess != clean) "$enGuess ($clean)" else clean
+            }
+        }
+
+        private fun transliterateLatinWordToArabic(word: String): String {
+            if (word.isEmpty() || containsArabic(word)) return word
+            val lower = word.lowercase(Locale.ROOT)
+            enToArLookup[lower]?.firstOrNull()?.let { return it }
+            val sb = StringBuilder(word.length)
+            var i = 0
+            while (i < lower.length) {
+                val ch = lower[i]
+                val next = lower.getOrNull(i + 1)
+                when {
+                    ch == 's' && next == 'h' -> { sb.append('ش'); i += 2 }
+                    ch == 'c' && next == 'h' -> { sb.append("تش"); i += 2 }
+                    ch == 't' && next == 'h' -> { sb.append('ث'); i += 2 }
+                    ch == 'k' && next == 'h' -> { sb.append('خ'); i += 2 }
+                    ch == 'p' && next == 'h' -> { sb.append('ف'); i += 2 }
+                    ch == 'o' && next == 'o' -> { sb.append('و'); i += 2 }
+                    ch == 'e' && next == 'e' -> { sb.append('ي'); i += 2 }
+                    ch == 'a' -> { if (i == 0) sb.append('أ') else sb.append('ا'); i++ }
+                    ch == 'b' || ch == 'p' -> { sb.append('ب'); i++ }
+                    ch == 'c' -> { sb.append(if (next in listOf('e', 'i', 'y')) 'س' else 'ك'); i++ }
+                    ch == 'd' -> { sb.append('د'); i++ }
+                    ch == 'e' -> { if (i == 0) sb.append('إ'); i++ }
+                    ch == 'f' || ch == 'v' -> { sb.append('ف'); i++ }
+                    ch == 'g' || ch == 'j' -> { sb.append('ج'); i++ }
+                    ch == 'h' -> { sb.append('ه'); i++ }
+                    ch == 'i' || ch == 'y' -> { sb.append(if (i == 0) 'إ' else 'ي'); i++ }
+                    ch == 'k' || ch == 'q' -> { sb.append('ك'); i++ }
+                    ch == 'l' -> { sb.append('ل'); i++ }
+                    ch == 'm' -> { sb.append('م'); i++ }
+                    ch == 'n' -> { sb.append('ن'); i++ }
+                    ch == 'o' || ch == 'u' -> { sb.append('و'); i++ }
+                    ch == 'r' -> { sb.append('ر'); i++ }
+                    ch == 's' -> { sb.append('س'); i++ }
+                    ch == 't' -> { sb.append('ت'); i++ }
+                    ch == 'w' -> { sb.append('و'); i++ }
+                    ch == 'x' -> { sb.append("كس"); i++ }
+                    ch == 'z' -> { sb.append('ز'); i++ }
+                    else -> i++
+                }
+            }
+            return sb.toString().ifBlank { word }
+        }
+
+        private fun transliterateArabicWordToLatin(word: String): String {
+            if (word.isEmpty() || !containsArabic(word)) return word
+            val norm = normalizeArabic(word)
+            arToEnLookup[norm]?.firstOrNull()?.let { matched ->
+                return matched.split(' ').joinToString(" ") { it.replaceFirstChar { c -> c.uppercase() } }
+            }
+            val sb = StringBuilder(word.length)
+            for (ch in norm) {
+                sb.append(
+                    when (ch) {
+                        'ا' -> "a"
+                        'ب' -> "b"
+                        'ت', 'ط' -> "t"
+                        'ث' -> "th"
+                        'ج' -> "j"
+                        'ح', 'ه' -> "h"
+                        'خ' -> "kh"
+                        'د', 'ض' -> "d"
+                        'ذ', 'ز', 'ظ' -> "z"
+                        'ر' -> "r"
+                        'س', 'ص' -> "s"
+                        'ش' -> "sh"
+                        'ع' -> "a"
+                        'غ' -> "gh"
+                        'ف' -> "f"
+                        'ق', 'ك' -> "k"
+                        'ل' -> "l"
+                        'م' -> "m"
+                        'ن' -> "n"
+                        'و' -> "o"
+                        'ي' -> "i"
+                        else -> if (ch.isLetterOrDigit()) ch.toString() else ""
+                    }
+                )
+            }
+            return sb.toString().replaceFirstChar { it.uppercase() }.ifBlank { word }
+        }
+
         fun translateGenres(genres: List<String>, targetArabic: Boolean): List<String> {
             return genres.map { g ->
                 if (!targetArabic) return@map g

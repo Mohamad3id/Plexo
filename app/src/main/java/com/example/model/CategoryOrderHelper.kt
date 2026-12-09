@@ -29,14 +29,17 @@ object CategoryOrderHelper {
     private val kidsAnimeStrongKeywords = listOf(
         "أطفال", "اطفال", "طفل", "انيمي", "أنيمي", "انمي", "أنمي",
         "كرتون", "رسوم متحركة", "رسوم", "ديزني", "بيكسار", "سبيستون",
-        "براعم", "توم وجيري", "نيكلوديون", "ماجد", "كراميش", "طيور الجنة",
+        "براعم", "توم وجيري", "نيكلوديون", "ماجد", "كراميش", "طيور الجنة", "سمسم",
+        "mbc3", "mbc 3", "cn arabic", "jeem", "baraem", "nick jr", "baby tv",
         "kids", "kid", "children", "child", "anime", "animation", "animated",
         "cartoon", "toon", "disney", "pixar", "spacetoon", "nickelodeon",
         "cartoon network", "junior", "baby",
     )
 
-    private val familyCategoryOrGenreKeywords = listOf(
-        "عائلي", "عائلة", "family",
+    private val kidsBlockedKeywords = listOf(
+        "رعب", "horror", "جريمة", "crime", "إثارة", "اثارة", "thriller",
+        "18+", "+18", "adults", "adult", "للكبار", "سياس", "أخبار", "اخبار",
+        "news", "حرب", "war", "مصارع", "wwe", "ufc", "كازينو", "casino",
     )
 
     fun isKidsAndAnimeItem(item: MediaItem): Boolean {
@@ -44,18 +47,19 @@ object CategoryOrderHelper {
         val genresLower = item.genres.joinToString(" ").lowercase(Locale.ROOT)
         val titleLower = "${item.title} ${item.originalTitle}".lowercase(Locale.ROOT)
         val overviewLower = "${item.overview} ${item.overviewAr}".lowercase(Locale.ROOT)
+        val combinedStrict = "$catLower | $genresLower | $titleLower"
 
-        if (kidsAnimeStrongKeywords.any { kw ->
-                catLower.contains(kw) ||
-                    genresLower.contains(kw) ||
-                    titleLower.contains(kw) ||
-                    overviewLower.contains(kw)
-            }
-        ) {
-            return true
+        if (kidsBlockedKeywords.any { combinedStrict.contains(it) }) {
+            return false
         }
-        return familyCategoryOrGenreKeywords.any { kw ->
-            catLower.contains(kw) || genresLower.contains(kw)
+
+        return when (item.type) {
+            MediaType.LIVE -> kidsAnimeStrongKeywords.any { kw ->
+                catLower.contains(kw) || titleLower.contains(kw) || genresLower.contains(kw)
+            }
+            MediaType.MOVIE, MediaType.SERIES -> kidsAnimeStrongKeywords.any { kw ->
+                catLower.contains(kw) || genresLower.contains(kw) || titleLower.contains(kw) || overviewLower.contains(kw)
+            }
         }
     }
 
@@ -272,17 +276,34 @@ object CategoryOrderHelper {
         limit = limit,
     )
 
+    fun latestAddedInCategory(
+        items: List<MediaItem>,
+        selectedCategory: String,
+        allLabel: String,
+        limit: Int = 15,
+    ): List<MediaItem> {
+        val scoped = if (selectedCategory == allLabel) {
+            items
+        } else {
+            items.filter { it.categoryName.trim() == selectedCategory.trim() }
+        }
+        return scoped
+            .sortedWith(compareByDescending<MediaItem> { it.addedTimestamp }.thenBy { it.serverOrder })
+            .distinctBy { it.groupKey }
+            .take(limit)
+    }
+
     fun extractServerCategories(
         catalog: List<MediaItem>,
         mediaType: MediaType,
     ): List<String> {
         return catalog
             .asSequence()
-            .filter { it.type == mediaType }
-            .map { it.categoryName.trim() }
-            .filter { it.isNotBlank() }
-            .distinct()
-            .toList()
+            .filter { it.type == mediaType && it.categoryName.isNotBlank() }
+            .groupBy { it.categoryName.trim() }
+            .entries
+            .sortedBy { (_, list) -> list.minOfOrNull { it.serverOrder } ?: Int.MAX_VALUE }
+            .map { it.key }
     }
 
     fun mergeCategoryConfigs(
@@ -290,14 +311,13 @@ object CategoryOrderHelper {
         configs: List<ProfileCategoryConfigEntity>,
         mediaType: MediaType,
     ): List<CategoryDisplayConfig> {
-        val itemsOfType = catalog.filter { it.type == mediaType }
-        val countsByCat = itemsOfType
-            .map { it.categoryName.trim() }
-            .filter { it.isNotBlank() }
-            .groupingBy { it }
-            .eachCount()
-
-        val serverCategories = countsByCat.keys.toList()
+        val groupedByCat = catalog
+            .filter { it.type == mediaType && it.categoryName.isNotBlank() }
+            .groupBy { it.categoryName.trim() }
+        val countsByCat = groupedByCat.mapValues { it.value.size }
+        val serverCategories = groupedByCat.entries
+            .sortedBy { (_, list) -> list.minOfOrNull { it.serverOrder } ?: Int.MAX_VALUE }
+            .map { it.key }
         val configMap = configs
             .filter { it.mediaType == mediaType.name }
             .associateBy { it.categoryName }

@@ -196,6 +196,15 @@ data class PlexoStrings(
     val remoteShortcutsSubtitle: String,
     val playerSettingsLabel: String,
     val selectedEpisodeBadge: String,
+    val appThemesTitle: String,
+    val appThemesSubtitle: String,
+    val startingAppTitle: String,
+    val startingAppLoadingPrefs: String,
+    val startingAppLoadingLibrary: String,
+    val connectingFastNote: String,
+    val latestInCategoryLabel: String,
+    val bilingualSearchHint: String,
+    val voiceSearchRemoteHint: String,
 )
 
 fun resolveStrings(appLanguage: AppLanguage): PlexoStrings {
@@ -399,6 +408,15 @@ fun resolveStrings(appLanguage: AppLanguage): PlexoStrings {
             remoteShortcutsSubtitle = "خصّص وظائف الأزرار الملونة (الأحمر، الأخضر، الأصفر، الأزرق) للعمل في كل أنحاء التطبيق",
             playerSettingsLabel = "إعدادات المشغل",
             selectedEpisodeBadge = "محدد",
+            appThemesTitle = "ثيمات وأشكال التطبيق",
+            appThemesSubtitle = "اختر ألوان التطبيق وشكل البطاقات والأزرار التي تناسب ذوقك",
+            startingAppTitle = "يتم تشغيل التطبيق...",
+            startingAppLoadingPrefs = "جاري تجهيز المظهر والإعدادات...",
+            startingAppLoadingLibrary = "جاري فتح المكتبة والقنوات...",
+            connectingFastNote = "جاري الاتصال السريع وجلب قوائم السيرفر...",
+            latestInCategoryLabel = "أحدث ما أضيف في هذا التصنيف",
+            bilingualSearchHint = "بحث ثنائي اللغة (العربية والإنكليزية)",
+            voiceSearchRemoteHint = "مدمج مع زر البحث الصوتي في الريموت",
         )
     } else {
         PlexoStrings(
@@ -594,6 +612,15 @@ fun resolveStrings(appLanguage: AppLanguage): PlexoStrings {
             remoteShortcutsSubtitle = "Customize Red, Green, Yellow, and Blue remote buttons across the entire app",
             playerSettingsLabel = "Player Settings",
             selectedEpisodeBadge = "Selected",
+            appThemesTitle = "App Themes & Shapes",
+            appThemesSubtitle = "Customize color palette and card/button shape style",
+            startingAppTitle = "Starting Plexo...",
+            startingAppLoadingPrefs = "Loading theme & preferences...",
+            startingAppLoadingLibrary = "Preparing channels & library...",
+            connectingFastNote = "Fast connecting & loading server lists...",
+            latestInCategoryLabel = "Recently Added in This Category",
+            bilingualSearchHint = "Bilingual Arabic & English Search",
+            voiceSearchRemoteHint = "Synced with TV Remote Search Key",
         )
     }
 }

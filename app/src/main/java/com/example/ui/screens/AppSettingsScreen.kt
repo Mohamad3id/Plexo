@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PowerSettingsNew
@@ -54,6 +55,7 @@ import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -98,6 +100,7 @@ import com.example.model.MediaItem
 import com.example.model.MediaType
 import com.example.model.PicturePreset
 import com.example.model.PlayerEngineMode
+import com.example.model.PlexoAppTheme
 import com.example.model.RemoteColorAction
 import com.example.model.RemoteColorButton
 import com.example.model.RemoteColorShortcutsConfig
@@ -112,6 +115,7 @@ import com.example.ui.theme.LiveEmerald
 import com.example.ui.theme.MidnightSurface
 import com.example.ui.theme.ObsidianBlack
 import com.example.ui.theme.PlexoCrimson
+import com.example.ui.theme.PlexoThemeCatalog
 import com.example.ui.theme.RoyalGold
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
@@ -122,6 +126,7 @@ import com.example.ui.theme.VibrantViolet
 fun AppSettingsScreen(
     strings: PlexoStrings,
     appLanguage: AppLanguage,
+    selectedTheme: PlexoAppTheme = PlexoAppTheme.CRIMSON_CINEMA,
     activeProfile: UserProfileEntity?,
     profiles: List<UserProfileEntity>,
     fullCatalog: List<MediaItem>,
@@ -148,6 +153,7 @@ fun AppSettingsScreen(
     onSaveCategoryConfigs: (MediaType, List<Pair<String, Boolean>>) -> Unit,
     onResetCategoryConfigs: (MediaType) -> Unit,
     onSetLanguage: (AppLanguage) -> Unit,
+    onSetAppTheme: (PlexoAppTheme) -> Unit = {},
     onSetPlayerEngine: (PlayerEngineMode) -> Unit = {},
     onSetRemoteShortcut: (RemoteColorButton, RemoteColorAction) -> Unit = { _, _ -> },
     onResetRemoteShortcuts: () -> Unit = {},
@@ -336,6 +342,117 @@ fun AppSettingsScreen(
                             Icon(Icons.Default.Share, contentDescription = null, tint = LiveEmerald)
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(strings.qrShareAppTitle, color = LiveEmerald, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+
+            // 1A. App Themes & Shapes Selector Card
+            item(key = "settings_app_themes") {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MidnightSurface),
+                    border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.45f)),
+                    shape = MaterialTheme.shapes.large,
+                    modifier = Modifier.testTag("settings_app_themes_card"),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Palette, contentDescription = strings.appThemesTitle, tint = RoyalGold)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = strings.appThemesTitle,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = TextPrimary,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Text(
+                                    text = strings.appThemesSubtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextSecondary,
+                                )
+                            }
+                        }
+
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            PlexoThemeCatalog.allThemes.forEach { spec ->
+                                val isSelected = selectedTheme == spec.id
+                                Surface(
+                                    onClick = { onSetAppTheme(spec.id) },
+                                    color = spec.elevatedSlate,
+                                    border = BorderStroke(
+                                        width = if (isSelected) 2.5.dp else 1.dp,
+                                        color = if (isSelected) spec.emerald else spec.borderSubtle,
+                                    ),
+                                    shape = spec.shapes.medium,
+                                    modifier = Modifier
+                                        .width(164.dp)
+                                        .tvFocusHighlight(spec.shapes.medium, borderColor = spec.emerald)
+                                        .testTag("theme_option_${spec.id.name}"),
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(16.dp)
+                                                        .clip(spec.shapes.small)
+                                                        .background(spec.primary),
+                                                )
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(16.dp)
+                                                        .clip(spec.shapes.small)
+                                                        .background(spec.secondary),
+                                                )
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(16.dp)
+                                                        .clip(spec.shapes.small)
+                                                        .background(spec.emerald),
+                                                )
+                                            }
+                                            if (isSelected) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Verified,
+                                                    contentDescription = "Selected",
+                                                    tint = spec.emerald,
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                            }
+                                        }
+                                        Text(
+                                            text = if (strings.isArabic) spec.titleAr else spec.titleEn,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = spec.textPrimary,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = if (strings.isArabic) spec.shapeStyleAr else spec.shapeStyleEn,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = spec.secondary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }

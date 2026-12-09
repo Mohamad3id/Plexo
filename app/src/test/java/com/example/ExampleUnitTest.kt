@@ -18,6 +18,7 @@ import com.example.model.MediaItem
 import com.example.model.MediaType
 import com.example.model.OriginRegion
 import com.example.model.PlayerEngineMode
+import com.example.model.PlexoAppTheme
 import com.example.model.RemoteColorAction
 import com.example.model.RemoteColorButton
 import com.example.model.RemoteColorShortcutsConfig
@@ -25,6 +26,7 @@ import com.example.model.SubtitleColorOption
 import com.example.model.SubtitleStyleConfig
 import com.example.model.WeatherCondition
 import com.example.player.PlexoPlayerFactory
+import com.example.ui.theme.PlexoThemeCatalog
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -450,5 +452,76 @@ class ExampleUnitTest {
         assertEquals(RemoteColorAction.TOGGLE_LANGUAGE, updated.actionFor(RemoteColorButton.YELLOW))
         assertEquals(RemoteColorAction.NONE, updated.actionFor(RemoteColorButton.BLUE))
         assertEquals(13, RemoteColorAction.entries.size)
+    }
+
+    @Test
+    fun appThemesCatalog_providesSixDistinctPalettesAndShapes() {
+        assertEquals(6, PlexoAppTheme.entries.size)
+        assertEquals(PlexoAppTheme.entries.toSet(), PlexoThemeCatalog.allThemes.map { it.id }.toSet())
+        val primaries = PlexoThemeCatalog.allThemes.map { it.primary }.toSet()
+        val shapesSet = PlexoThemeCatalog.allThemes.map { it.shapes.medium }.toSet()
+        assertTrue(primaries.size >= 5)
+        assertTrue(shapesSet.size >= 4)
+    }
+
+    @Test
+    fun strictKidsMode_blocksHorrorAndGenericFamilyLeaks_whilePreservingServerOrderAndCategoryLatest() {
+        val catalog = listOf(
+            sampleItem("leak_fam", "Family Drama", "أفلام عائلي", MediaType.MOVIE, listOf("Drama"), addedTs = 900L, serverOrder = 100),
+            sampleItem("leak_horror", "Cartoon Scary", "أفلام كرتون ورعب", MediaType.MOVIE, listOf("Kids", "Horror"), addedTs = 950L, serverOrder = 200),
+            sampleItem("kids_mov_1", "Toy Adventure", "أفلام أطفال", MediaType.MOVIE, listOf("Kids", "Animation"), addedTs = 300L, serverOrder = 20_005),
+            sampleItem("kids_mov_2", "Toy Sequel", "أفلام أطفال", MediaType.MOVIE, listOf("Kids", "Animation"), addedTs = 800L, serverOrder = 20_006),
+            sampleItem("anime_1", "Sky Ninja", "أنيمي", MediaType.MOVIE, listOf("Anime"), addedTs = 400L, serverOrder = 5_001),
+            sampleItem("kids_tv", "MBC3", "قنوات أطفال", MediaType.LIVE, listOf("Kids"), addedTs = 200L, serverOrder = 1_001),
+        )
+
+        val kidsOnly = CategoryOrderHelper.filterForKidsProfile(catalog, isKidsMode = true)
+        assertEquals(listOf("kids_mov_1", "kids_mov_2", "anime_1", "kids_tv"), kidsOnly.map { it.id })
+
+        // Server category order follows lowest serverOrder even if alphabetical or timestamp differs
+        val cats = CategoryOrderHelper.extractServerCategories(kidsOnly, MediaType.MOVIE)
+        assertEquals(listOf("أنيمي", "أفلام أطفال"), cats)
+
+        val latestKidsMovies = CategoryOrderHelper.latestAddedInCategory(kidsOnly, "أفلام أطفال", "الكل", limit = 10)
+        assertEquals(listOf("kids_mov_2", "kids_mov_1"), latestKidsMovies.map { it.id })
+    }
+
+    @Test
+    fun bilingualSearchAndNameTranslation_matchesArabicQueriesToEnglishTitlesAndActors() {
+        val matrix = sampleItem(
+            id = "m_matrix",
+            title = "The Matrix",
+            category = "Action Movies",
+            type = MediaType.MOVIE,
+            genres = listOf("Sci-Fi", "Action"),
+        ).copy(
+            cast = listOf("Keanu Reeves", "Laurence Fishburne"),
+            director = "Christopher Nolan",
+        )
+        val batman = sampleItem(
+            id = "m_batman",
+            title = "The Batman",
+            category = "Action",
+            type = MediaType.MOVIE,
+            genres = listOf("Action"),
+        )
+        val arabicFilm = sampleItem(
+            id = "m_ar",
+            title = "الفيل الأزرق",
+            category = "أفلام عربية",
+            type = MediaType.MOVIE,
+            genres = listOf("دراما"),
+        ).copy(cast = listOf("كريم عبد العزيز"))
+
+        assertTrue(LocalMetadataTranslator.matchesBilingualSearch(matrix, "ماتريكس"))
+        assertTrue(LocalMetadataTranslator.matchesBilingualSearch(matrix, "كيانو ريفز"))
+        assertTrue(LocalMetadataTranslator.matchesBilingualSearch(batman, "باتمان"))
+        assertTrue(LocalMetadataTranslator.matchesBilingualSearch(arabicFilm, "Karim Abdel Aziz"))
+        assertTrue(LocalMetadataTranslator.matchesBilingualPerson("Tom Cruise", "توم كروز"))
+        assertTrue(LocalMetadataTranslator.matchesBilingualPerson("عادل إمام", "Adel Imam"))
+        assertFalse(LocalMetadataTranslator.matchesBilingualSearch(batman, "كوميدي"))
+
+        val translatedEnActor = LocalMetadataTranslator.translateBilingualName("Tom Cruise", targetArabic = true)
+        assertTrue(translatedEnActor.contains("توم كروز") && translatedEnActor.contains("Tom Cruise"))
     }
 }

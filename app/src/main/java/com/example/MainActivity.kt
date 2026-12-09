@@ -12,7 +12,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,8 +29,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
@@ -39,29 +44,37 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.nativeKeyCode
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -127,15 +140,13 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         extractSyncUri(intent)?.let { incomingSyncLink = it }
         setContent {
-            PlexoTheme {
-                PlexoRootApp(
-                    incomingSyncUri = incomingSyncLink,
-                    onConsumeSyncUri = { incomingSyncLink = null },
-                    isInPipMode = isInPipMode,
-                    onPlayerActiveChanged = { active -> isPlayerActiveFlag = active },
-                    onEnterPipRequest = { enterPipSafely() },
-                )
-            }
+            PlexoRootApp(
+                incomingSyncUri = incomingSyncLink,
+                onConsumeSyncUri = { incomingSyncLink = null },
+                isInPipMode = isInPipMode,
+                onPlayerActiveChanged = { active -> isPlayerActiveFlag = active },
+                onEnterPipRequest = { enterPipSafely() },
+            )
         }
     }
 
@@ -190,6 +201,10 @@ fun PlexoRootApp(
     val isTvDevice = rememberIsTvDevice()
     val strings by viewModel.strings.collectAsStateWithLifecycle()
     val appLanguage by viewModel.appLanguage.collectAsStateWithLifecycle()
+    val appTheme by viewModel.appTheme.collectAsStateWithLifecycle()
+    val isAppStartupReady by viewModel.isAppStartupReady.collectAsStateWithLifecycle()
+    val startupProgress by viewModel.startupProgress.collectAsStateWithLifecycle()
+    val startupStage by viewModel.startupStage.collectAsStateWithLifecycle()
     val notificationsEnabled by viewModel.notificationsEnabled.collectAsStateWithLifecycle()
     val activeServerId by viewModel.activeServerId.collectAsStateWithLifecycle()
     val savedServers by viewModel.savedServers.collectAsStateWithLifecycle()
@@ -239,6 +254,7 @@ fun PlexoRootApp(
 
     var currentTab by remember { mutableStateOf(PlexoTab.HOME) }
     var showSearchScreen by remember { mutableStateOf(false) }
+    var voiceSearchTriggerNonce by remember { mutableIntStateOf(0) }
     var showDetailScreen by remember { mutableStateOf(false) }
     var showSettingsScreen by remember { mutableStateOf(false) }
     var showDownloadsScreen by remember { mutableStateOf(false) }
@@ -471,13 +487,32 @@ fun PlexoRootApp(
 
     val canEnterPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !isTvDevice
 
+    PlexoTheme(appTheme = appTheme) {
     CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .onPreviewKeyEvent { keyEvent ->
                     if (activePlayback == null && keyEvent.type == KeyEventType.KeyDown) {
-                        val colorBtn = when (keyEvent.nativeKeyEvent.keyCode) {
+                        val nativeCode = keyEvent.nativeKeyEvent.keyCode
+                        if (activeServerId != null && (
+                                nativeCode == android.view.KeyEvent.KEYCODE_SEARCH ||
+                                    nativeCode == android.view.KeyEvent.KEYCODE_VOICE_ASSIST ||
+                                    nativeCode == android.view.KeyEvent.KEYCODE_ASSIST
+                                )
+                        ) {
+                            showDetailScreen = false
+                            showSettingsScreen = false
+                            showDownloadsScreen = false
+                            showProfileDetailsScreen = false
+                            showProfileSheet = false
+                            showNotificationsSheet = false
+                            showQrPairingSheet = false
+                            showSearchScreen = true
+                            voiceSearchTriggerNonce++
+                            return@onPreviewKeyEvent true
+                        }
+                        val colorBtn = when (nativeCode) {
                             android.view.KeyEvent.KEYCODE_PROG_RED -> RemoteColorButton.RED
                             android.view.KeyEvent.KEYCODE_PROG_GREEN -> RemoteColorButton.GREEN
                             android.view.KeyEvent.KEYCODE_PROG_YELLOW -> RemoteColorButton.YELLOW
@@ -600,6 +635,7 @@ fun PlexoRootApp(
                     AppSettingsScreen(
                         strings = strings,
                         appLanguage = appLanguage,
+                        selectedTheme = appTheme,
                         activeProfile = activeProfile,
                         profiles = profiles,
                         fullCatalog = fullCatalog,
@@ -632,6 +668,7 @@ fun PlexoRootApp(
                         onSaveCategoryConfigs = viewModel::saveCategoryConfigs,
                         onResetCategoryConfigs = viewModel::resetCategoryConfigs,
                         onSetLanguage = viewModel::setAppLanguage,
+                        onSetAppTheme = viewModel::setAppTheme,
                         onSetPlayerEngine = viewModel::setPlayerEngine,
                         onSetRemoteShortcut = viewModel::setRemoteShortcut,
                         onResetRemoteShortcuts = viewModel::resetRemoteShortcuts,
@@ -785,7 +822,12 @@ fun PlexoRootApp(
                             navTabs = topNavItems,
                             showNavTabs = showTopNavTabs,
                             onOpenSearch = { showSearchScreen = !showSearchScreen },
+                            onVoiceSearch = {
+                                showSearchScreen = true
+                                voiceSearchTriggerNonce++
+                            },
                             onOpenQrPairing = { openQrModal(QrSheetTab.PAIR_SHOW) },
+                            onOpenShareAppQr = { openQrModal(QrSheetTab.SHARE_APP) },
                             onOpenNotifications = {
                                 viewModel.markNotificationsRead()
                                 showNotificationsSheet = true
@@ -793,6 +835,8 @@ fun PlexoRootApp(
                             onOpenDownloads = { showDownloadsScreen = true },
                             onOpenProfileSwitcher = { showProfileSheet = true },
                             onOpenSettings = { showSettingsScreen = true },
+                            onSwitchServer = performLogout,
+                            onExitApp = performExitApp,
                         )
 
                         Box(modifier = Modifier.weight(1f)) {
@@ -801,6 +845,7 @@ fun PlexoRootApp(
                                         strings = strings,
                                         catalog = unlockedVisibleCatalog,
                                         favoriteIds = favoriteIds,
+                                        voiceSearchTriggerNonce = voiceSearchTriggerNonce,
                                         onSelectMedia = { id ->
                                             viewModel.openMediaDetail(id)
                                             showDetailScreen = true
@@ -1054,7 +1099,7 @@ fun PlexoRootApp(
                 containerColor = ElevatedSlate,
                 titleContentColor = TextPrimary,
                 textContentColor = TextSecondary,
-                shape = RoundedCornerShape(20.dp),
+                shape = MaterialTheme.shapes.large,
                 title = {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Icon(Icons.Default.Download, contentDescription = null, tint = LiveEmerald)
@@ -1096,9 +1141,10 @@ fun PlexoRootApp(
                                 openQrModal(QrSheetTab.SHARE_APP)
                             },
                             border = BorderStroke(1.dp, BorderSubtle),
+                            shape = MaterialTheme.shapes.medium,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .tvFocusHighlight(RoundedCornerShape(12.dp))
+                                .tvFocusHighlight(MaterialTheme.shapes.medium)
                                 .testTag("app_update_qr_button"),
                         ) {
                             Icon(Icons.Default.QrCode2, contentDescription = null, tint = RoyalGold)
@@ -1109,7 +1155,7 @@ fun PlexoRootApp(
                             onClick = viewModel::skipCurrentAppUpdate,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .tvFocusHighlight(RoundedCornerShape(12.dp))
+                                .tvFocusHighlight(MaterialTheme.shapes.medium)
                                 .testTag("app_update_skip_button"),
                         ) {
                             Text(strings.skipVersionAction, color = TextSecondary)
@@ -1128,8 +1174,9 @@ fun PlexoRootApp(
                             viewModel.dismissAppUpdateDialog()
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = LiveEmerald),
+                        shape = MaterialTheme.shapes.medium,
                         modifier = Modifier
-                            .tvFocusHighlight(RoundedCornerShape(12.dp))
+                            .tvFocusHighlight(MaterialTheme.shapes.medium)
                             .testTag("app_update_download_button"),
                     ) {
                         Icon(Icons.Default.Download, contentDescription = null, tint = ObsidianBlack)
@@ -1141,7 +1188,7 @@ fun PlexoRootApp(
                     TextButton(
                         onClick = viewModel::dismissAppUpdateDialog,
                         modifier = Modifier
-                            .tvFocusHighlight(RoundedCornerShape(12.dp))
+                            .tvFocusHighlight(MaterialTheme.shapes.medium)
                             .testTag("app_update_later_button"),
                     ) {
                         Text(strings.remindLaterAction, color = TextPrimary)
@@ -1149,6 +1196,115 @@ fun PlexoRootApp(
                 },
             )
         }
+
+        AnimatedVisibility(
+            visible = !isAppStartupReady,
+            exit = fadeOut(),
+        ) {
+            PlexoStartupSplashOverlay(
+                strings = strings,
+                progress = startupProgress,
+                stageIndex = startupStage,
+            )
+        }
+        }
+    }
+    }
+}
+
+@Composable
+private fun PlexoStartupSplashOverlay(
+    strings: com.example.localization.PlexoStrings,
+    progress: Float,
+    stageIndex: Int,
+) {
+    val animatedProgress by animateFloatAsState(
+        targetValue = progress.coerceIn(0.05f, 1f),
+        label = "startup_splash_progress",
+    )
+    val stageLabel = when (stageIndex) {
+        0 -> strings.startingAppLoadingPrefs
+        else -> strings.startingAppLoadingLibrary
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    listOf(ObsidianBlack, MidnightSurface, ObsidianBlack)
+                )
+            )
+            .testTag("startup_splash_overlay"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            color = ElevatedSlate.copy(alpha = 0.92f),
+            border = BorderStroke(1.dp, BorderSubtle),
+            shape = MaterialTheme.shapes.extraLarge,
+            modifier = Modifier
+                .widthIn(max = 420.dp)
+                .padding(24.dp),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 28.dp, vertical = 26.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Surface(
+                    shape = MaterialTheme.shapes.large,
+                    color = ObsidianBlack,
+                    border = BorderStroke(1.5.dp, Brush.linearGradient(listOf(PlexoCrimson, RoyalGold))),
+                    modifier = Modifier.size(72.dp),
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.plexo_app_icon_fg),
+                        contentDescription = "Plexo",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+
+                Text(
+                    text = "PLEXO 4K",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = PlexoCrimson,
+                )
+
+                Text(
+                    text = strings.startingAppTitle,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = TextPrimary,
+                )
+
+                Text(
+                    text = stageLabel,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary,
+                )
+
+                LinearProgressIndicator(
+                    progress = { animatedProgress },
+                    color = LiveEmerald,
+                    trackColor = ObsidianBlack,
+                    strokeCap = StrokeCap.Round,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(8.dp)
+                        .testTag("startup_splash_progress_bar"),
+                )
+
+                Text(
+                    text = "${(animatedProgress * 100).toInt()}%",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = RoyalGold,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
         }
     }
 }

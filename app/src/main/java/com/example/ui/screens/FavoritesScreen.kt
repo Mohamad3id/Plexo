@@ -177,29 +177,30 @@ fun FavoritesScreen(
         }
 
         // Filter Chips (All / Channels / Movies / Series)
+        val favFilters = listOf(
+            Triple(FavoriteFilter.ALL, "${strings.allLabel} (${favoriteItems.size})", PlexoCrimson),
+            Triple(FavoriteFilter.LIVE, "${strings.navLive} (${liveFavs.size})", LiveEmerald),
+            Triple(FavoriteFilter.MOVIE, "${strings.navMovies} (${movieFavs.size})", PlexoCrimson),
+            Triple(FavoriteFilter.SERIES, "${strings.navSeries} (${seriesFavs.size})", VibrantViolet),
+        )
+        val emeraldColor = LiveEmerald
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
         ) {
-            val filters = listOf(
-                Triple(FavoriteFilter.ALL, "${strings.allLabel} (${favoriteItems.size})", PlexoCrimson),
-                Triple(FavoriteFilter.LIVE, "${strings.navLive} (${liveFavs.size})", LiveEmerald),
-                Triple(FavoriteFilter.MOVIE, "${strings.navMovies} (${movieFavs.size})", PlexoCrimson),
-                Triple(FavoriteFilter.SERIES, "${strings.navSeries} (${seriesFavs.size})", VibrantViolet),
-            )
-            items(filters) { (filter, label, accent) ->
+            items(favFilters) { (filter, label, accent) ->
                 FilterChip(
                     selected = selectedFilter == filter,
                     onClick = { selectedFilter = filter },
                     label = { Text(label) },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = accent,
-                        selectedLabelColor = if (accent == LiveEmerald) ObsidianBlack else Color.White,
+                        selectedLabelColor = if (accent == emeraldColor) ObsidianBlack else Color.White,
                         containerColor = ElevatedSlate,
                         labelColor = TextSecondary,
                     ),
                     modifier = Modifier
-                        .tvFocusHighlight(RoundedCornerShape(10.dp))
+                        .tvFocusHighlight(MaterialTheme.shapes.small)
                         .testTag("fav_filter_${filter.name}"),
                 )
             }
