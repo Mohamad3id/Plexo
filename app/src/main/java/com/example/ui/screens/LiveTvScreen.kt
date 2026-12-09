@@ -336,9 +336,8 @@ fun LiveTvScreen(
                 )
         )
 
-        // Layer 2: Full-Screen Transparent Overlays (Back Header + Horizontal Bouquets + Bouquets + Channels + Preview EPG)
+        // Layer 2: Full-Screen Transparent Overlays (Compact Back Header + Vertical Bouquets + Channels + Preview EPG)
         Column(modifier = Modifier.fillMaxSize()) {
-            // Compact Top Dedicated Header with Back + Horizontal Bouquet Strip
             if (showListsOverlay) {
                 Row(
                     modifier = Modifier
@@ -346,7 +345,7 @@ fun LiveTvScreen(
                         .background(ObsidianBlack.copy(alpha = 0.50f))
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     IconButton(
                         onClick = onBack,
@@ -363,44 +362,12 @@ fun LiveTvScreen(
                             tint = TextPrimary,
                         )
                     }
-
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("live_horizontal_bouquet_strip"),
-                    ) {
-                        itemsIndexed(bouquetEntries, key = { idx, entry -> "hbouquet_${entry.first}_$idx" }) { _, (key, label, count) ->
-                            val selected = selectedCategory == key
-                            val isLockedBouquet = key in lockedCategories && key !in unlockedCategories
-                            val localizedLabel = remember(label, strings.isArabic) {
-                                if (key == favFilterKey || key == strings.allLabel) label
-                                else LocalMetadataTranslator.translateLabel(label, strings.isArabic)
-                            }
-                            Surface(
-                                onClick = {
-                                    if (isLockedBouquet) onRequestUnlockCategory(key)
-                                    else selectedCategory = key
-                                },
-                                color = if (selected) LiveEmerald else MidnightSurface.copy(alpha = 0.65f),
-                                border = BorderStroke(
-                                    width = if (selected) 1.5.dp else 1.dp,
-                                    color = if (selected) LiveEmerald else BorderSubtle.copy(alpha = 0.55f),
-                                ),
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp), borderColor = LiveEmerald),
-                            ) {
-                                Text(
-                                    text = "$localizedLabel ($count)",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = if (selected) ObsidianBlack else TextPrimary,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    maxLines = 1,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                                )
-                            }
-                        }
-                    }
+                    Text(
+                        text = strings.navLive,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = RoyalGold,
+                        fontWeight = FontWeight.Bold,
+                    )
                 }
             }
 

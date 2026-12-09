@@ -1,6 +1,8 @@
 package com.example.viewmodel
 
 import android.app.Application
+import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -16,6 +18,7 @@ import com.example.data.local.WatchHistoryEntity
 import com.example.data.local.WatchlistEntity
 import com.example.data.local.WatchlistItemEntity
 import com.example.data.network.AppUpdateChecker
+import com.example.data.network.MediaGroupingUtils
 import com.example.data.network.WeatherLocationService
 import com.example.data.sync.QrMatrixData
 import com.example.data.sync.QrSyncManager
@@ -666,13 +669,82 @@ class PlexoViewModel @JvmOverloads constructor(
         )
     }
 
+    fun updateMeasuredMediaResolution(mediaId: String, width: Int, height: Int) {
+        if (mediaId.isBlank() || width <= 0 || height <= 0) return
+        val label = MediaGroupingUtils.formatResolutionLabel(width, height)
+        if (label.isBlank()) return
+        viewModelScope.launch {
+            repository.updateMeasuredQuality(mediaId, label)
+        }
+    }
+
+    fun watchTrailer(item: MediaItem, context: Context) {
+        viewModelScope.launch {
+            val latest = if (item.trailerUrl.isNotBlank()) item else repository.enrichMediaDetailsIfNeeded(item)
+            val raw = latest.trailerUrl.trim()
+            val ar = strings.value.isArabic
+            val directExtensions = listOf(".mp4", ".m3u8", ".mkv", ".webm", ".ts")
+            val isDirectMedia = directExtensions.any { raw.lowercase().contains(it) }
+            if (isDirectMedia && raw.startsWith("http", ignoreCase = true)) {
+                _activePlayback.value = PlaybackConfig(
+                    mediaId = latest.id,
+                    title = "${latest.title} • ${strings.value.watchTrailerLabel}",
+                    subtitle = strings.value.moviePromoBadge,
+                    streamUrl = raw,
+                    isLive = false,
+                    posterUrl = latest.posterUrl,
+                    resumePositionMs = 0L,
+                    mediaType = latest.type,
+                    isOffline = false,
+                    isTrailerPreview = true,
+                )
+                return@launch
+            }
+            if (raw.isNotBlank()) {
+                val url = when {
+                    raw.startsWith("http://", ignoreCase = true) || raw.startsWith("https://", ignoreCase = true) -> raw
+                    else -> "https://www.youtube.com/watch?v=${Uri.encode(raw)}"
+                }
+                val opened = runCatching {
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    context.startActivity(intent)
+                }.isSuccess
+                if (opened) return@launch
+            }
+            if (latest.streamUrl.isNotBlank()) {
+                _activePlayback.value = PlaybackConfig(
+                    mediaId = latest.id,
+                    title = "${latest.title} • ${strings.value.watchTrailerLabel}",
+                    subtitle = if (ar) "معاينة البرومو" else "Trailer Preview",
+                    streamUrl = latest.streamUrl,
+                    isLive = false,
+                    posterUrl = latest.posterUrl,
+                    resumePositionMs = 0L,
+                    mediaType = latest.type,
+                    isOffline = false,
+                    isTrailerPreview = true,
+                )
+            } else {
+                val queryUrl = "https://www.youtube.com/results?search_query=${Uri.encode("${latest.title} official trailer")}"
+                runCatching {
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(queryUrl)).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    context.startActivity(intent)
+                }
+            }
+        }
+    }
+
     fun closePlayer() {
         _activePlayback.value = null
     }
 
     fun savePlaybackProgress(config: PlaybackConfig, positionMs: Long, durationMs: Long) {
         val pid = activeProfile.value?.id ?: return
-        if (config.isLive || durationMs <= 0L) return
+        if (config.isLive || config.isTrailerPreview || durationMs <= 0L) return
         viewModelScope.launch {
             repository.saveWatchProgress(
                 profileId = pid,

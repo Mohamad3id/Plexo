@@ -28,7 +28,7 @@ object CategoryOrderHelper {
 
     private val kidsAnimeStrongKeywords = listOf(
         "أطفال", "اطفال", "طفل", "انيمي", "أنيمي", "انمي", "أنمي",
-        "كرتون", "رسوم متحركة", "رسوم", "ديزني", "بيكسار", "سبيستون",
+        "انميشن", "أنميشن", "كارتون", "كرتون", "رسوم متحركة", "رسوم", "ديزني", "بيكسار", "سبيستون",
         "براعم", "توم وجيري", "نيكلوديون", "ماجد", "كراميش", "طيور الجنة", "سمسم",
         "mbc3", "mbc 3", "cn arabic", "jeem", "baraem", "nick jr", "baby tv",
         "kids", "kid", "children", "child", "anime", "animation", "animated",
@@ -43,24 +43,22 @@ object CategoryOrderHelper {
     )
 
     fun isKidsAndAnimeItem(item: MediaItem): Boolean {
-        val catLower = item.categoryName.lowercase(Locale.ROOT)
+        val catLower = item.categoryName.lowercase(Locale.ROOT).trim()
         val genresLower = item.genres.joinToString(" ").lowercase(Locale.ROOT)
         val titleLower = "${item.title} ${item.originalTitle}".lowercase(Locale.ROOT)
-        val overviewLower = "${item.overview} ${item.overviewAr}".lowercase(Locale.ROOT)
         val combinedStrict = "$catLower | $genresLower | $titleLower"
 
         if (kidsBlockedKeywords.any { combinedStrict.contains(it) }) {
             return false
         }
 
-        return when (item.type) {
-            MediaType.LIVE -> kidsAnimeStrongKeywords.any { kw ->
-                catLower.contains(kw) || titleLower.contains(kw) || genresLower.contains(kw)
-            }
-            MediaType.MOVIE, MediaType.SERIES -> kidsAnimeStrongKeywords.any { kw ->
-                catLower.contains(kw) || genresLower.contains(kw) || titleLower.contains(kw) || overviewLower.contains(kw)
-            }
+        // Strict bouquet/category check: show ONLY bouquets & categories named for Kids / Anime / Animation / Cartoon.
+        if (catLower.isNotEmpty()) {
+            return kidsAnimeStrongKeywords.any { kw -> catLower.contains(kw) }
         }
+
+        // Only if server returned no category name at all, fall back to item genres
+        return kidsAnimeStrongKeywords.any { kw -> genresLower.contains(kw) }
     }
 
     fun filterForKidsProfile(

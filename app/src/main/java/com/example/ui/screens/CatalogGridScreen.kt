@@ -108,6 +108,7 @@ fun CatalogGridScreen(
     onRequestUnlockCategory: (String) -> Unit = {},
     onSelectMedia: (String) -> Unit,
     onPlayNow: (MediaItem) -> Unit = {},
+    onWatchTrailer: (MediaItem) -> Unit = {},
     onEnrichFocusedMovie: (MediaItem) -> Unit = {},
     onToggleFavorite: (String) -> Unit,
 ) {
@@ -189,7 +190,10 @@ fun CatalogGridScreen(
         )
         val trimmedQuery = scopedSearchQuery.trim()
         if (trimmedQuery.isEmpty()) base
-        else base.filter { LocalMetadataTranslator.matchesBilingualSearch(it, trimmedQuery) }
+        else {
+            val compiled = LocalMetadataTranslator.compileSearchQuery(trimmedQuery)
+            base.filter { compiled.matchesItem(it) }
+        }
     }
 
     val activeFilterCount = remember(quickFilter, originFilter, genreFilter, yearFilter, minRating, sortMode, scopedSearchQuery) {
@@ -376,65 +380,7 @@ fun CatalogGridScreen(
             }
         }
 
-        // Clear Horizontal Category Names Strip
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("catalog_horizontal_categories"),
-        ) {
-            itemsIndexed(categories, key = { idx, cat -> "hcat_${cat}_$idx" }) { _, category ->
-                val isAll = category == strings.allLabel
-                val isCatLocked = !isAll && category in lockedCategories && category !in unlockedCategories
-                val selected = selectedCategory == category
-                val count = if (isAll) orderedItems.size else (categoryCounts[category.trim()] ?: 0)
-                val displayCat = remember(category, strings.isArabic) {
-                    if (isAll) category
-                    else LocalMetadataTranslator.translateLabel(category, strings.isArabic)
-                }
-                Surface(
-                    onClick = {
-                        if (isCatLocked) {
-                            onRequestUnlockCategory(category)
-                        } else {
-                            selectedCategory = category
-                            onCategoryChanged(category)
-                        }
-                    },
-                    color = if (selected) LiveEmerald else ElevatedSlate,
-                    border = BorderStroke(
-                        width = if (selected) 1.5.dp else 1.dp,
-                        color = when {
-                            isCatLocked -> ErrorRose.copy(alpha = 0.7f)
-                            selected -> LiveEmerald
-                            else -> BorderSubtle.copy(alpha = 0.7f)
-                        },
-                    ),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.tvFocusHighlight(RoundedCornerShape(12.dp), borderColor = LiveEmerald),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        if (isCatLocked) {
-                            Icon(Icons.Default.Lock, contentDescription = strings.lockedBadge, tint = RoyalGold, modifier = Modifier.size(14.dp))
-                        }
-                        Text(
-                            text = "$displayCat ($count)",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (selected) ObsidianBlack else TextPrimary,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            maxLines = 1,
-                        )
-                    }
-                }
-            }
-        }
-
-        // Sideways Layout: Side Vertical Categories Panel + Main Poster Grid beside it
+        // Vertical Sideways Layout: Side Vertical Categories Panel + Main Poster Grid beside it
         BoxWithConstraints(
             modifier = Modifier
                 .weight(1f)
@@ -567,6 +513,7 @@ fun CatalogGridScreen(
                                 movie = focusedPromoMovie,
                                 isFavorite = focusedPromoMovie.id in favoriteIds,
                                 onWatchNow = { onPlayNow(focusedPromoMovie) },
+                                onWatchTrailer = { onWatchTrailer(focusedPromoMovie) },
                                 onMoreInfo = { onSelectMedia(focusedPromoMovie.id) },
                                 onToggleFavorite = { onToggleFavorite(focusedPromoMovie.id) },
                                 onDismiss = { focusedPromoMovieId = null },

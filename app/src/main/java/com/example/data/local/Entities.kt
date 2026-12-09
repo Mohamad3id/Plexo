@@ -83,6 +83,7 @@ data class MediaItemEntity(
     val seriesId: String,
     val containerExtension: String,
     val serverOrder: Int = 0,
+    val trailerUrl: String = "",
 )
 
 @Entity(tableName = "episodes")

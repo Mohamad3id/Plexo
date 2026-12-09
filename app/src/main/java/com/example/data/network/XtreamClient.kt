@@ -47,6 +47,7 @@ data class XtreamVodRichDetails(
     val rating: Double,
     val durationMinutes: Int,
     val backdropUrl: String,
+    val trailerUrl: String = "",
 )
 
 class XtreamClient {
@@ -692,6 +693,12 @@ class XtreamClient {
             val cast = info.optString("cast").split(",").map { it.trim() }.filter { it.isNotEmpty() }
             val genres = info.optString("genre").split(",", "/").map { it.trim() }.filter { it.isNotEmpty() }
             val durationSecs = info.optInt("duration_secs", 0)
+            val rawTrailer = info.optString("youtube_trailer").ifBlank { info.optString("trailer") }.trim()
+            val normalizedTrailer = when {
+                rawTrailer.isBlank() -> ""
+                rawTrailer.startsWith("http://") || rawTrailer.startsWith("https://") -> rawTrailer
+                else -> "https://www.youtube.com/watch?v=$rawTrailer"
+            }
             XtreamVodRichDetails(
                 overview = info.optString("plot"),
                 cast = cast,
@@ -701,6 +708,7 @@ class XtreamClient {
                 rating = info.optString("rating").toDoubleOrNull() ?: 7.5,
                 durationMinutes = if (durationSecs > 0) durationSecs / 60 else 110,
                 backdropUrl = backdrop,
+                trailerUrl = normalizedTrailer,
             )
         } catch (_: Exception) {
             null
@@ -754,7 +762,7 @@ class XtreamClient {
                             durationMinutes = (epInfo?.optInt("duration_secs", 2700) ?: 2700) / 60,
                             streamUrl = resolvedEpUrl,
                             stillUrl = epInfo?.optString("movie_image").orEmpty(),
-                            qualityLabel = "FHD 1080p",
+                            qualityLabel = MediaGroupingUtils.extractQuality(title, ""),
                         )
                     )
                 }

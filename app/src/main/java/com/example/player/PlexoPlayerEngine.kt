@@ -2,6 +2,7 @@ package com.example.player
 
 import android.content.Context
 import android.net.Uri
+import com.example.data.network.MediaGroupingUtils
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -363,7 +364,9 @@ object PlexoPlayerFactory {
 
     fun readTelemetry(player: Player): PlayerTelemetry {
         val format = (player as? ExoPlayer)?.videoFormat ?: return PlayerTelemetry()
-        val res = if (format.width > 0 && format.height > 0) "${format.width}x${format.height}" else ""
+        val res = if (format.width > 0 && format.height > 0) {
+            "${format.width}x${format.height} • ${MediaGroupingUtils.formatResolutionLabel(format.width, format.height)}"
+        } else ""
         val bitrate = if (format.bitrate > 0) String.format("%.1f Mbps", format.bitrate / 1_000_000f) else ""
         val codec = format.sampleMimeType?.substringAfter('/')?.uppercase().orEmpty()
         return PlayerTelemetry(res, bitrate, codec)

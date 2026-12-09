@@ -50,6 +50,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicBoolean
@@ -456,6 +457,7 @@ class PlexoRepository(private val context: Context) {
                 return@withContext Result.success(parsed.size)
             }
 
+            val previousIds = dao.getMediaIdsForServer(serverId).toHashSet()
             val clearedForStream = AtomicBoolean(false)
             val signaledFast = AtomicBoolean(false)
             val progressiveBatchHandler: suspend (MediaType, List<MediaItemEntity>) -> Unit = { _, batch ->
@@ -520,6 +522,7 @@ class PlexoRepository(private val context: Context) {
                 if (!clearedForStream.get()) {
                     dao.replaceServerMedia(serverId, catalog.mediaItems)
                 }
+                emitNewAdditionNotifications(serverId, previousIds, catalog.mediaItems, isArabic)
                 onFastBatchReady?.invoke()
                 return@withContext Result.success(catalog.mediaItems.size)
             }
@@ -556,6 +559,7 @@ class PlexoRepository(private val context: Context) {
             if (!clearedForStream.get()) {
                 dao.replaceServerMedia(serverId, catalog.mediaItems)
             }
+            emitNewAdditionNotifications(serverId, previousIds, catalog.mediaItems, isArabic)
             onFastBatchReady?.invoke()
             Result.success(catalog.mediaItems.size)
         } catch (e: Exception) {
@@ -702,6 +706,7 @@ class PlexoRepository(private val context: Context) {
                     rating = if (rich.rating > 0) rich.rating else item.rating,
                     durationMinutes = rich.durationMinutes,
                     backdropUrl = rich.backdropUrl.ifBlank { item.backdropUrl },
+                    trailerUrl = rich.trailerUrl.ifBlank { item.trailerUrl },
                 )
                 dao.insertMediaItems(listOf(updated.toEntity()))
                 return@withContext updated
@@ -850,12 +855,62 @@ class PlexoRepository(private val context: Context) {
     suspend fun deleteHistoryItem(profileId: Long, mediaId: String) =
         dao.deleteHistoryItem(profileId, mediaId)
 
+    suspend fun updateMeasuredQuality(mediaId: String, qualityLabel: String) = withContext(Dispatchers.IO) {
+        if (mediaId.isBlank() || qualityLabel.isBlank()) return@withContext
+        dao.updateMediaQuality(mediaId, qualityLabel)
+        dao.updateEpisodeQuality(mediaId, qualityLabel)
+    }
+
+    private suspend fun emitNewAdditionNotifications(
+        serverId: Long,
+        previousIds: Set<String>,
+        syncedItems: List<MediaItemEntity>,
+        isArabic: Boolean,
+    ) {
+        val newestSorted = syncedItems
+            .filter { it.type != MediaType.LIVE.name }
+            .sortedByDescending { it.addedTimestamp }
+        val newItems = if (previousIds.isNotEmpty()) {
+            newestSorted.filter { it.id !in previousIds }.take(6)
+        } else {
+            newestSorted.take(2)
+        }
+        if (newItems.isEmpty()) return
+
+        val sampleTitles = newItems.take(3).joinToString(" • ") { it.title }
+        val count = if (previousIds.isNotEmpty()) newestSorted.count { it.id !in previousIds } else newItems.size
+        val title = if (isArabic) {
+            if (previousIds.isNotEmpty()) "إضافات جديدة على السيرفر ($count)" else "أحدث الإضافات المتوفرة"
+        } else {
+            if (previousIds.isNotEmpty()) "New Server Additions ($count)" else "Latest Additions Ready"
+        }
+        val lead = newItems.first()
+        val body = if (isArabic) {
+            "تمت إضافة: $sampleTitles"
+        } else {
+            "Newly added: $sampleTitles"
+        }
+        dao.insertNotifications(
+            listOf(
+                ReleaseNotificationEntity(
+                    serverId = serverId,
+                    title = title,
+                    body = body,
+                    mediaId = lead.id,
+                )
+            )
+        )
+        if (prefs.notificationsEnabled.first()) {
+            notificationHelper.postNewReleaseNotification(title, body, (serverId.toInt() * 31) + count)
+        }
+    }
+
     suspend fun checkAndNotifyNewReleases(serverId: Long, isArabic: Boolean) {
         val notifTitle = if (isArabic) "تحديث مكتبة Plexo" else "Plexo Library Update"
         val notifBody = if (isArabic) {
-            "تتوفر أفلام وحلقات جديدة بدقة 4K الآن على السيرفر."
+            "تتوفر أفلام وحلقات جديدة بدقة عالية الآن على السيرفر."
         } else {
-            "New 4K movies and episodes are ready on your server."
+            "New movies and episodes are ready on your server."
         }
         dao.insertNotifications(
             listOf(
@@ -953,6 +1008,7 @@ private fun MediaItemEntity.toDomain(): MediaItem = MediaItem(
     seriesId = seriesId,
     containerExtension = containerExtension,
     serverOrder = serverOrder,
+    trailerUrl = trailerUrl,
 )
 
 private fun MediaItem.toEntity(): MediaItemEntity = MediaItemEntity(
@@ -981,6 +1037,7 @@ private fun MediaItem.toEntity(): MediaItemEntity = MediaItemEntity(
     seriesId = seriesId,
     containerExtension = containerExtension,
     serverOrder = serverOrder,
+    trailerUrl = trailerUrl,
 )
 
 private fun EpisodeEntity.toDomain(): EpisodeItem = EpisodeItem(

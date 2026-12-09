@@ -30,6 +30,9 @@ import com.example.model.WeatherCondition
 import com.example.player.PlexoPlayerFactory
 import com.example.player.QualityCap
 import com.example.ui.theme.PlexoThemeCatalog
+import com.example.ui.theme.ThemeHomeLayout
+import com.example.ui.theme.ThemeIconStyle
+import com.example.ui.theme.ThemeNavPlacement
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -546,5 +549,46 @@ class ExampleUnitTest {
         assertTrue(LocalMetadataTranslator.matchesBilingualSearch(foreignAction, "جاكي شان"))
         assertTrue(LocalMetadataTranslator.matchesBilingualSearch(foreignAction, "2024"))
         assertTrue(LocalMetadataTranslator.matchesBilingualSearch(foreignAction, "8.5"))
+    }
+
+    @Test
+    fun resolutionLabelFormatting_mapsActualDimensionsAccurately() {
+        assertEquals("8K UHD", MediaGroupingUtils.formatResolutionLabel(7680, 4320))
+        assertEquals("4K UHD", MediaGroupingUtils.formatResolutionLabel(3840, 2160))
+        assertEquals("2K QHD", MediaGroupingUtils.formatResolutionLabel(2560, 1440))
+        assertEquals("1080p FHD", MediaGroupingUtils.formatResolutionLabel(1920, 1080))
+        assertEquals("720p HD", MediaGroupingUtils.formatResolutionLabel(1280, 720))
+        assertEquals("480p SD", MediaGroupingUtils.formatResolutionLabel(854, 480))
+        assertEquals("HD 720p", MediaGroupingUtils.formatResolutionLabel(0, 0))
+    }
+
+    @Test
+    fun preparedSearchIndex_andStrictKidsBouquetFilter_workQuicklyAndAccurately() {
+        val items = listOf(
+            sampleItem("m_wick", "John Wick", "English Movies", MediaType.MOVIE, listOf("Action"))
+                .copy(cast = listOf("Keanu Reeves"), director = "Chad Stahelski"),
+            sampleItem("m_cartoon_in_action", "Dark Knight", "أفلام أكشن", MediaType.MOVIE, listOf("Action", "Cartoon")),
+            sampleItem("m_kids_cat", "Toy Story", "باقة كرتون وانميشن", MediaType.MOVIE, listOf("Family")),
+            sampleItem("c_anime", "Anime Live", "Anime & Animation Channels", MediaType.LIVE, listOf("Entertainment")),
+        )
+
+        val index = LocalMetadataTranslator.prepareSearchIndex(items)
+        val compiledKeanu = LocalMetadataTranslator.compileSearchQuery("كيانو ريفز")
+        val compiledMatched = index.filter { compiledKeanu.matchesPrepared(it) }.map { it.item.id }
+        assertEquals(listOf("m_wick"), compiledMatched)
+
+        val kidsFiltered = CategoryOrderHelper.filterForKidsProfile(items, isKidsMode = true)
+        assertEquals(listOf("m_kids_cat", "c_anime"), kidsFiltered.map { it.id })
+    }
+
+    @Test
+    fun themesCatalog_differentiatesNavPlacementsIconStylesAndHomeLayouts() {
+        val navPlacements = PlexoThemeCatalog.allThemes.map { it.navPlacement }.toSet()
+        val iconStyles = PlexoThemeCatalog.allThemes.map { it.iconStyle }.toSet()
+        val homeLayouts = PlexoThemeCatalog.allThemes.map { it.homeLayout }.toSet()
+
+        assertEquals(ThemeNavPlacement.entries.toSet(), navPlacements)
+        assertTrue(iconStyles.size >= 3)
+        assertEquals(ThemeHomeLayout.entries.toSet(), homeLayouts)
     }
 }

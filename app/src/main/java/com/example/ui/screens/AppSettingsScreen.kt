@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -30,6 +31,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
@@ -57,6 +59,7 @@ import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -121,6 +124,17 @@ import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.VibrantViolet
 
+private enum class SettingsSection {
+    ACCOUNT,
+    PICTURE,
+    AUDIO,
+    PLAYER,
+    THEMES,
+    REMOTE,
+    CHANNELS,
+    NETWORK,
+}
+
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun AppSettingsScreen(
@@ -169,7 +183,11 @@ fun AppSettingsScreen(
     onLogout: () -> Unit,
     onExitApp: () -> Unit,
 ) {
-    BackHandler { onBack() }
+    var activeSection by remember { mutableStateOf<SettingsSection?>(null) }
+
+    BackHandler {
+        if (activeSection != null) activeSection = null else onBack()
+    }
 
     val notifPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -197,6 +215,20 @@ fun AppSettingsScreen(
             .distinct()
     }
 
+    val sectionTitle: (SettingsSection?) -> String = { sec ->
+        when (sec) {
+            null -> strings.appSettingsTitle
+            SettingsSection.ACCOUNT -> strings.settingsCategoryAccount
+            SettingsSection.PICTURE -> strings.settingsCategoryPicture
+            SettingsSection.AUDIO -> strings.settingsCategoryAudio
+            SettingsSection.PLAYER -> strings.settingsCategoryPlayer
+            SettingsSection.THEMES -> strings.settingsCategoryThemes
+            SettingsSection.REMOTE -> strings.settingsCategoryRemote
+            SettingsSection.CHANNELS -> strings.settingsCategoryChannels
+            SettingsSection.NETWORK -> strings.settingsCategoryNetwork
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -219,7 +251,9 @@ fun AppSettingsScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(
-                onClick = onBack,
+                onClick = {
+                    if (activeSection != null) activeSection = null else onBack()
+                },
                 modifier = Modifier
                     .tvFocusHighlight(CircleShape)
                     .testTag("settings_back_button"),
@@ -232,10 +266,12 @@ fun AppSettingsScreen(
             }
             Spacer(modifier = Modifier.width(6.dp))
             Text(
-                text = strings.appSettingsTitle,
+                text = sectionTitle(activeSection),
                 style = MaterialTheme.typography.titleLarge,
                 color = TextPrimary,
                 fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
             IconButton(
@@ -253,12 +289,235 @@ fun AppSettingsScreen(
             }
         }
 
+        if (activeSection == null) {
+            val activeThemeSpec = remember(selectedTheme) { PlexoThemeCatalog.resolve(selectedTheme) }
+            val crimsonAccent = PlexoCrimson
+            val goldAccent = RoyalGold
+            val emeraldAccent = LiveEmerald
+            val skyAccent = ElectricSky
+            val violetAccent = VibrantViolet
+            val sectionGroups = remember(
+                strings,
+                activeProfile,
+                playerEngine,
+                activeThemeSpec,
+                lockedCategories,
+                appUpdateInfo,
+                crimsonAccent,
+                goldAccent,
+                emeraldAccent,
+                skyAccent,
+                violetAccent,
+            ) {
+                listOf(
+                    Triple(
+                        SettingsSection.ACCOUNT,
+                        Icons.Default.Person,
+                        Triple(
+                            strings.settingsCategoryAccount,
+                            activeProfile?.name ?: "Plexo Viewer",
+                            crimsonAccent,
+                        ),
+                    ),
+                    Triple(
+                        SettingsSection.PICTURE,
+                        Icons.Default.AutoAwesome,
+                        Triple(
+                            strings.settingsCategoryPicture,
+                            activeProfile?.picturePreset ?: PicturePreset.ULTRA_HDR.name,
+                            goldAccent,
+                        ),
+                    ),
+                    Triple(
+                        SettingsSection.AUDIO,
+                        Icons.Default.Audiotrack,
+                        Triple(
+                            strings.settingsCategoryAudio,
+                            "${activeProfile?.defaultAudioLang ?: "ar"} • ${activeProfile?.defaultSubtitleLang ?: "ar"}",
+                            emeraldAccent,
+                        ),
+                    ),
+                    Triple(
+                        SettingsSection.PLAYER,
+                        Icons.Default.PlayArrow,
+                        Triple(
+                            strings.settingsCategoryPlayer,
+                            "${playerEngine.name} • ${activeProfile?.defaultQuality ?: "Auto"}",
+                            skyAccent,
+                        ),
+                    ),
+                    Triple(
+                        SettingsSection.THEMES,
+                        Icons.Default.Palette,
+                        Triple(
+                            strings.settingsCategoryThemes,
+                            if (strings.isArabic) activeThemeSpec.titleAr else activeThemeSpec.titleEn,
+                            violetAccent,
+                        ),
+                    ),
+                    Triple(
+                        SettingsSection.REMOTE,
+                        Icons.Default.SettingsRemote,
+                        Triple(
+                            strings.settingsCategoryRemote,
+                            if (strings.isArabic) "أزرار الألوان 4" else "4 Color Keys",
+                            emeraldAccent,
+                        ),
+                    ),
+                    Triple(
+                        SettingsSection.CHANNELS,
+                        Icons.Default.LiveTv,
+                        Triple(
+                            strings.settingsCategoryChannels,
+                            if (lockedCategories.isNotEmpty()) "${lockedCategories.size} PIN" else strings.editChannelsTitle,
+                            goldAccent,
+                        ),
+                    ),
+                    Triple(
+                        SettingsSection.NETWORK,
+                        Icons.Default.Speed,
+                        Triple(
+                            strings.settingsCategoryNetwork,
+                            if (appUpdateInfo?.isUpdateAvailable == true) "v${appUpdateInfo.latestVersionName}" else "v${BuildConfig.VERSION_NAME}",
+                            skyAccent,
+                        ),
+                    ),
+                )
+            }
+
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .testTag("settings_icon_dashboard"),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                item(key = "settings_category_grid") {
+                    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                        val cols = when {
+                            maxWidth >= 780.dp -> 4
+                            maxWidth >= 480.dp -> 3
+                            else -> 2
+                        }
+                        val chunkedRows = sectionGroups.chunked(cols)
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            chunkedRows.forEach { rowItems ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    rowItems.forEach { (sec, icon, meta) ->
+                                        val (title, subtitle, accent) = meta
+                                        Surface(
+                                            onClick = { activeSection = sec },
+                                            color = MidnightSurface,
+                                            border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
+                                            shape = MaterialTheme.shapes.large,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(128.dp)
+                                                .tvFocusHighlight(MaterialTheme.shapes.large, borderColor = accent)
+                                                .testTag("settings_group_${sec.name}"),
+                                        ) {
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .padding(14.dp),
+                                                verticalArrangement = Arrangement.SpaceBetween,
+                                                horizontalAlignment = Alignment.Start,
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(44.dp)
+                                                        .clip(MaterialTheme.shapes.medium)
+                                                        .background(accent.copy(alpha = 0.16f)),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    Icon(
+                                                        imageVector = icon,
+                                                        contentDescription = title,
+                                                        tint = accent,
+                                                        modifier = Modifier.size(24.dp),
+                                                    )
+                                                }
+                                                Column {
+                                                    Text(
+                                                        text = title,
+                                                        style = MaterialTheme.typography.titleSmall,
+                                                        color = TextPrimary,
+                                                        fontWeight = FontWeight.Bold,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                    Text(
+                                                        text = subtitle,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = accent,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                    repeat(cols - rowItems.size) {
+                                        Spacer(modifier = Modifier.weight(1f))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Quick Logout & Exit Actions right on Dashboard
+                item(key = "settings_dashboard_session_actions") {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MidnightSurface),
+                        border = BorderStroke(1.dp, ErrorRose.copy(alpha = 0.45f)),
+                        shape = RoundedCornerShape(18.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            OutlinedButton(
+                                onClick = onLogout,
+                                border = BorderStroke(1.dp, RoyalGold),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("logout_button"),
+                            ) {
+                                Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, tint = RoyalGold)
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(strings.logoutButton, color = RoyalGold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            Button(
+                                onClick = onExitApp,
+                                colors = ButtonDefaults.buttonColors(containerColor = ErrorRose),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("exit_app_button"),
+                            ) {
+                                Icon(Icons.Default.PowerSettingsNew, contentDescription = null, tint = Color.White)
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(strings.exitAppButton, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             // 1. Account & Profiles + Phone QR Pairing
+            if (activeSection == SettingsSection.ACCOUNT) {
             item(key = "settings_profiles") {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MidnightSurface),
@@ -346,8 +605,10 @@ fun AppSettingsScreen(
                     }
                 }
             }
+            }
 
             // 1A. App Themes & Shapes Selector Card
+            if (activeSection == SettingsSection.THEMES) {
             item(key = "settings_app_themes") {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MidnightSurface),
@@ -457,8 +718,10 @@ fun AppSettingsScreen(
                     }
                 }
             }
+            }
 
             // 1B. Edit Channels & Lists Icon Card (opens ModalBottomSheet on tap)
+            if (activeSection == SettingsSection.CHANNELS) {
             item(key = "settings_category_manager") {
                 Surface(
                     onClick = { showChannelEditorSheet = true },
@@ -589,8 +852,10 @@ fun AppSettingsScreen(
                     }
                 }
             }
+            }
 
             // 2. Language Settings
+            if (activeSection == SettingsSection.THEMES) {
             item(key = "settings_language") {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MidnightSurface),
@@ -626,14 +891,13 @@ fun AppSettingsScreen(
                     }
                 }
             }
+            }
 
-            // 3. Playback, Quality, Picture Enhancement, Speed, Audio & Subtitles Defaults
-            item(key = "settings_player_defaults") {
+            // 3A. Player Engine, Default Quality & Playback Speed
+            if (activeSection == SettingsSection.PLAYER) {
+            item(key = "settings_player_engine_quality") {
                 val currentQuality = activeProfile?.defaultQuality ?: "Auto"
-                val currentPreset = PicturePreset.entries.firstOrNull { it.name == activeProfile?.picturePreset } ?: PicturePreset.ULTRA_SHARP_LIVE
                 val currentSpeed = activeProfile?.defaultPlaybackSpeed ?: 1.0f
-                val currentSub = activeProfile?.defaultSubtitleLang ?: "ar"
-                val currentAudio = activeProfile?.defaultAudioLang ?: "ar"
 
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MidnightSurface),
@@ -677,43 +941,13 @@ fun AppSettingsScreen(
                             Text(strings.defaultQualityLabel, style = MaterialTheme.typography.titleSmall, color = TextPrimary, fontWeight = FontWeight.Bold)
                         }
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            listOf("Auto", "4K UHD", "FHD 1080p", "HD 720p").forEach { q ->
+                            listOf("Auto", "8K UHD", "4K UHD", "FHD 1080p", "HD 720p").forEach { q ->
                                 FilterChip(
                                     selected = currentQuality == q,
                                     onClick = { onUpdatePlayerDefaults(q, null, null, null, null) },
                                     label = { Text(q) },
                                     colors = FilterChipDefaults.filterChipColors(
                                         selectedContainerColor = ElectricSky,
-                                        selectedLabelColor = ObsidianBlack,
-                                        containerColor = ElevatedSlate,
-                                        labelColor = TextSecondary,
-                                    ),
-                                )
-                            }
-                        }
-
-                        HorizontalDivider(color = BorderSubtle)
-
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = RoyalGold)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(strings.pictureEnhanceLabel, style = MaterialTheme.typography.titleSmall, color = TextPrimary, fontWeight = FontWeight.Bold)
-                        }
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            PicturePreset.entries.forEach { preset ->
-                                val label = when (preset) {
-                                    PicturePreset.ULTRA_HDR -> strings.ultraHdrPresetLabel
-                                    PicturePreset.ULTRA_SHARP_LIVE -> if (strings.isArabic) "فائق الوضوح" else "Ultra Crisp"
-                                    PicturePreset.VIVID_CINEMA -> if (strings.isArabic) "سينمائي HDR" else "Vivid Cinema"
-                                    PicturePreset.SPORT_MOTION -> if (strings.isArabic) "رياضي حيوي" else "Sport Motion"
-                                    PicturePreset.STANDARD -> if (strings.isArabic) "قياسي" else "Standard"
-                                }
-                                FilterChip(
-                                    selected = currentPreset == preset,
-                                    onClick = { onUpdatePlayerDefaults(null, preset, null, null, null) },
-                                    label = { Text(label) },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = RoyalGold,
                                         selectedLabelColor = ObsidianBlack,
                                         containerColor = ElevatedSlate,
                                         labelColor = TextSecondary,
@@ -744,9 +978,64 @@ fun AppSettingsScreen(
                                 )
                             }
                         }
+                    }
+                }
+            }
+            }
 
-                        HorizontalDivider(color = BorderSubtle)
+            // 3B. Picture & HDR Enhancement Section
+            if (activeSection == SettingsSection.PICTURE) {
+            item(key = "settings_picture_hdr") {
+                val currentPreset = PicturePreset.entries.firstOrNull { it.name == activeProfile?.picturePreset } ?: PicturePreset.ULTRA_HDR
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MidnightSurface),
+                    border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.45f)),
+                    shape = RoundedCornerShape(18.dp),
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = RoyalGold)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(strings.pictureEnhanceLabel, style = MaterialTheme.typography.titleSmall, color = TextPrimary, fontWeight = FontWeight.Bold)
+                        }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            PicturePreset.entries.forEach { preset ->
+                                val label = when (preset) {
+                                    PicturePreset.ULTRA_HDR -> strings.ultraHdrPresetLabel
+                                    PicturePreset.ULTRA_SHARP_LIVE -> if (strings.isArabic) "فائق الوضوح" else "Ultra Crisp"
+                                    PicturePreset.VIVID_CINEMA -> if (strings.isArabic) "سينمائي HDR" else "Vivid Cinema"
+                                    PicturePreset.SPORT_MOTION -> if (strings.isArabic) "رياضي حيوي" else "Sport Motion"
+                                    PicturePreset.STANDARD -> if (strings.isArabic) "قياسي" else "Standard"
+                                }
+                                FilterChip(
+                                    selected = currentPreset == preset,
+                                    onClick = { onUpdatePlayerDefaults(null, preset, null, null, null) },
+                                    label = { Text(label) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = RoyalGold,
+                                        selectedLabelColor = ObsidianBlack,
+                                        containerColor = ElevatedSlate,
+                                        labelColor = TextSecondary,
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            }
 
+            // 3C. Audio & Subtitles Defaults Section
+            if (activeSection == SettingsSection.AUDIO) {
+            item(key = "settings_audio_subtitles") {
+                val currentSub = activeProfile?.defaultSubtitleLang ?: "ar"
+                val currentAudio = activeProfile?.defaultAudioLang ?: "ar"
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MidnightSurface),
+                    border = BorderStroke(1.dp, LiveEmerald.copy(alpha = 0.45f)),
+                    shape = RoundedCornerShape(18.dp),
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Default.Subtitles, contentDescription = null, tint = LiveEmerald)
                             Spacer(modifier = Modifier.width(8.dp))
@@ -772,7 +1061,13 @@ fun AppSettingsScreen(
                             }
                         }
 
-                        Text(strings.defaultAudioLabel, style = MaterialTheme.typography.titleSmall, color = TextPrimary, fontWeight = FontWeight.Bold)
+                        HorizontalDivider(color = BorderSubtle)
+
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Audiotrack, contentDescription = null, tint = PlexoCrimson)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(strings.defaultAudioLabel, style = MaterialTheme.typography.titleSmall, color = TextPrimary, fontWeight = FontWeight.Bold)
+                        }
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             listOf(
                                 "ar" to (if (strings.isArabic) "العربية" else "Arabic"),
@@ -795,8 +1090,10 @@ fun AppSettingsScreen(
                     }
                 }
             }
+            }
 
             // 4. Server Sync, Notifications & History Cleanup
+            if (activeSection == SettingsSection.NETWORK || activeSection == SettingsSection.CHANNELS) {
             item(key = "settings_sync_notifs") {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MidnightSurface),
@@ -931,8 +1228,10 @@ fun AppSettingsScreen(
                     }
                 }
             }
+            }
 
             // 5. Technical Digital Signature Card
+            if (activeSection == SettingsSection.NETWORK) {
             item(key = "settings_signature") {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = ElevatedSlate),
@@ -1004,8 +1303,10 @@ fun AppSettingsScreen(
                     }
                 }
             }
+            }
 
             // 5B. TV Remote Color Button Shortcuts (Red, Green, Yellow, Blue)
+            if (activeSection == SettingsSection.REMOTE) {
             item(key = "settings_remote_shortcuts") {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MidnightSurface),
@@ -1186,8 +1487,10 @@ fun AppSettingsScreen(
                     }
                 }
             }
+            }
 
             // 6. Logout & Exit App Actions
+            if (activeSection == SettingsSection.ACCOUNT) {
             item(key = "settings_session_actions") {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MidnightSurface),
@@ -1223,6 +1526,8 @@ fun AppSettingsScreen(
                     }
                 }
             }
+            }
+        }
         }
     }
 

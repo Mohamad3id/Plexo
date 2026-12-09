@@ -1,8 +1,10 @@
 package com.example
 
+import android.Manifest
 import android.app.Activity
 import android.app.PictureInPictureParams
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
@@ -10,14 +12,18 @@ import android.os.Bundle
 import android.util.Rational
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -25,6 +31,7 @@ import android.widget.Toast
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -34,6 +41,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
@@ -51,6 +60,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -117,6 +129,7 @@ import com.example.ui.screens.SmartSearchScreen
 import com.example.ui.theme.BorderSubtle
 import com.example.ui.theme.ElevatedSlate
 import com.example.ui.theme.LiveEmerald
+import com.example.ui.theme.LocalPlexoPalette
 import com.example.ui.theme.MidnightSurface
 import com.example.ui.theme.ObsidianBlack
 import com.example.ui.theme.PlexoCrimson
@@ -124,6 +137,7 @@ import com.example.ui.theme.PlexoTheme
 import com.example.ui.theme.RoyalGold
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.ThemeNavPlacement
 import com.example.viewmodel.PlexoViewModel
 
 enum class PlexoTab(val icon: ImageVector, val testTag: String) {
@@ -290,6 +304,26 @@ fun PlexoRootApp(
             visibleCatalog.filter { item ->
                 val cat = item.categoryName.trim()
                 cat !in lockedCategories || cat in unlockedCategories
+            }
+        }
+    }
+
+    val postNotificationLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { _ -> }
+    var askedNotificationPerm by remember { mutableStateOf(false) }
+
+    LaunchedEffect(activeServerId, notificationsEnabled) {
+        if (activeServerId != null && notificationsEnabled && !askedNotificationPerm &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+        ) {
+            askedNotificationPerm = true
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                postNotificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
         }
     }
@@ -580,6 +614,7 @@ fun PlexoRootApp(
                 onPersistPreferences = { p, sp, q ->
                     viewModel.updateProfilePlayerPrefs(preset = p, speed = sp, quality = q)
                 },
+                onResolutionMeasured = viewModel::updateMeasuredMediaResolution,
                 onRefreshServer = { viewModel.refreshServerCatalog() },
                 onClose = { viewModel.closePlayer() },
             )
@@ -643,6 +678,9 @@ fun PlexoRootApp(
                         onBack = { showDetailScreen = false },
                         onPlayMedia = { media, urlOverride, sub ->
                             viewModel.startPlayback(media, overrideStreamUrl = urlOverride, overrideSubtitle = sub)
+                        },
+                        onWatchTrailer = { media ->
+                            viewModel.watchTrailer(media, context)
                         },
                         onPlayEpisode = { media, ep, nextEp ->
                             viewModel.startPlayback(media, episodeItem = ep, nextEpisode = nextEp)
@@ -796,7 +834,14 @@ fun PlexoRootApp(
             )
 
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                val showTopNavTabs = isTvDevice || maxWidth >= 600.dp
+                val activeThemeSpec = LocalPlexoPalette.current
+                val navPlacement = activeThemeSpec.navPlacement
+                val isWideScreen = isTvDevice || maxWidth >= 600.dp
+                val showInlineTopNavTabs = navPlacement == ThemeNavPlacement.TOP_PILL && isWideScreen
+                val showCompactTopNavStrip = navPlacement == ThemeNavPlacement.TOP_PILL && !isWideScreen
+                val showBottomFloatNav = navPlacement == ThemeNavPlacement.BOTTOM_FLOAT_BAR
+                val showSideRailNav = navPlacement == ThemeNavPlacement.SIDE_RAIL
+
                 val topNavItems = PlexoTab.entries.map { tab ->
                     TopNavTabItem(
                         label = tabLabels[tab].orEmpty(),
@@ -813,26 +858,39 @@ fun PlexoRootApp(
                 Scaffold(
                     containerColor = ObsidianBlack,
                     bottomBar = {
-                        if (!showTopNavTabs) {
-                            NavigationBar(containerColor = MidnightSurface) {
-                                PlexoTab.entries.forEach { tab ->
-                                    NavigationBarItem(
-                                        selected = !showSearchScreen && currentTab == tab,
-                                        onClick = {
-                                            showSearchScreen = false
-                                            currentTab = tab
-                                        },
-                                        icon = { Icon(tab.icon, contentDescription = tabLabels[tab]) },
-                                        label = { Text(tabLabels[tab].orEmpty(), maxLines = 1) },
-                                        colors = NavigationBarItemDefaults.colors(
-                                            selectedIconColor = Color.White,
-                                            selectedTextColor = TextPrimary,
-                                            indicatorColor = PlexoCrimson,
-                                            unselectedIconColor = TextSecondary,
-                                            unselectedTextColor = TextSecondary,
-                                        ),
-                                        modifier = Modifier.testTag(tab.testTag),
-                                    )
+                        if (showBottomFloatNav) {
+                            Surface(
+                                color = MidnightSurface.copy(alpha = 0.96f),
+                                border = BorderStroke(1.2.dp, RoyalGold.copy(alpha = 0.55f)),
+                                shape = MaterialTheme.shapes.extraLarge,
+                                shadowElevation = 10.dp,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                            ) {
+                                NavigationBar(
+                                    containerColor = Color.Transparent,
+                                    tonalElevation = 0.dp,
+                                ) {
+                                    PlexoTab.entries.forEach { tab ->
+                                        NavigationBarItem(
+                                            selected = !showSearchScreen && currentTab == tab,
+                                            onClick = {
+                                                showSearchScreen = false
+                                                currentTab = tab
+                                            },
+                                            icon = { Icon(tab.icon, contentDescription = tabLabels[tab]) },
+                                            label = { Text(tabLabels[tab].orEmpty(), maxLines = 1) },
+                                            colors = NavigationBarItemDefaults.colors(
+                                                selectedIconColor = Color.White,
+                                                selectedTextColor = TextPrimary,
+                                                indicatorColor = PlexoCrimson,
+                                                unselectedIconColor = TextSecondary,
+                                                unselectedTextColor = TextSecondary,
+                                            ),
+                                            modifier = Modifier.testTag(tab.testTag),
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -849,7 +907,7 @@ fun PlexoRootApp(
                             activeProfile = activeProfile,
                             unreadNotifications = unreadCount,
                             navTabs = topNavItems,
-                            showNavTabs = showTopNavTabs,
+                            showNavTabs = showInlineTopNavTabs,
                             onOpenSearch = { showSearchScreen = !showSearchScreen },
                             onVoiceSearch = {
                                 showSearchScreen = true
@@ -869,7 +927,91 @@ fun PlexoRootApp(
                             onExitApp = performExitApp,
                         )
 
-                        Box(modifier = Modifier.weight(1f)) {
+                        if (showCompactTopNavStrip) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(MidnightSurface.copy(alpha = 0.7f))
+                                    .horizontalScroll(rememberScrollState())
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                topNavItems.forEach { tab ->
+                                    Surface(
+                                        onClick = tab.onClick,
+                                        color = if (tab.selected) PlexoCrimson else ElevatedSlate,
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (tab.selected) RoyalGold else BorderSubtle,
+                                        ),
+                                        shape = MaterialTheme.shapes.large,
+                                        modifier = Modifier
+                                            .tvFocusHighlight(MaterialTheme.shapes.large)
+                                            .testTag(tab.testTag),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = tab.icon,
+                                                contentDescription = tab.label,
+                                                tint = if (tab.selected) Color.White else RoyalGold,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                            Text(
+                                                text = tab.label,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = if (tab.selected) Color.White else TextPrimary,
+                                                fontWeight = if (tab.selected) FontWeight.Bold else FontWeight.Medium,
+                                                maxLines = 1,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                            if (showSideRailNav) {
+                                NavigationRail(
+                                    containerColor = MidnightSurface.copy(alpha = 0.94f),
+                                    modifier = Modifier
+                                        .fillMaxHeight()
+                                        .widthIn(max = 76.dp),
+                                ) {
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    PlexoTab.entries.forEach { tab ->
+                                        NavigationRailItem(
+                                            selected = !showSearchScreen && currentTab == tab,
+                                            onClick = {
+                                                showSearchScreen = false
+                                                currentTab = tab
+                                            },
+                                            icon = { Icon(tab.icon, contentDescription = tabLabels[tab]) },
+                                            label = {
+                                                Text(
+                                                    text = tabLabels[tab].orEmpty(),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    maxLines = 1,
+                                                )
+                                            },
+                                            colors = NavigationRailItemDefaults.colors(
+                                                selectedIconColor = Color.White,
+                                                selectedTextColor = RoyalGold,
+                                                indicatorColor = PlexoCrimson,
+                                                unselectedIconColor = TextSecondary,
+                                                unselectedTextColor = TextSecondary,
+                                            ),
+                                            modifier = Modifier.testTag(tab.testTag),
+                                        )
+                                    }
+                                }
+                            }
+
+                            Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
                                 if (showSearchScreen) {
                                     SmartSearchScreen(
                                         strings = strings,
@@ -912,6 +1054,7 @@ fun PlexoRootApp(
                                                 showDetailScreen = true
                                             },
                                             onPlayNow = { media -> viewModel.startPlayback(media) },
+                                            onWatchTrailer = { media -> viewModel.watchTrailer(media, context) },
                                             onEnrichFocusedMovie = { movie -> viewModel.enrichMoviePromoMetadata(movie) },
                                             onResumeHistory = { entry -> viewModel.playFromHistory(entry) },
                                             onToggleFavorite = viewModel::toggleFavorite,
@@ -978,6 +1121,7 @@ fun PlexoRootApp(
                                                 showDetailScreen = true
                                             },
                                             onPlayNow = { media -> viewModel.startPlayback(media) },
+                                            onWatchTrailer = { media -> viewModel.watchTrailer(media, context) },
                                             onEnrichFocusedMovie = { movie -> viewModel.enrichMoviePromoMetadata(movie) },
                                             onToggleFavorite = viewModel::toggleFavorite,
                                         )
@@ -1003,6 +1147,7 @@ fun PlexoRootApp(
                                                 viewModel.openMediaDetail(id)
                                                 showDetailScreen = true
                                             },
+                                            onWatchTrailer = { media -> viewModel.watchTrailer(media, context) },
                                             onToggleFavorite = viewModel::toggleFavorite,
                                         )
 
@@ -1020,6 +1165,7 @@ fun PlexoRootApp(
                                     }
                                 }
                             }
+                        }
                     }
                 }
             }

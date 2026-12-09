@@ -98,6 +98,7 @@ data class MediaItem(
     val seriesId: String = "",
     val containerExtension: String = "mp4",
     val serverOrder: Int = 0,
+    val trailerUrl: String = "",
 )
 
 data class ServerVersion(
@@ -144,6 +145,7 @@ data class PlaybackConfig(
     val nextEpisodeTitle: String? = null,
     val nextEpisodeUrl: String? = null,
     val nextEpisodeId: String? = null,
+    val isTrailerPreview: Boolean = false,
 )
 
 data class EpgProgram(

@@ -14,6 +14,25 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.example.model.PlexoAppTheme
 
+enum class ThemeNavPlacement {
+    TOP_PILL,
+    BOTTOM_FLOAT_BAR,
+    SIDE_RAIL,
+}
+
+enum class ThemeIconStyle {
+    FILLED_CIRCLE,
+    OUTLINED_FRAME,
+    PILL_BADGE,
+    SHARP_TILE,
+}
+
+enum class ThemeHomeLayout {
+    CINEMA_BANNER_ROWS,
+    COMPACT_TILES_GRID,
+    SPOTLIGHT_SPLIT,
+}
+
 @Immutable
 data class PlexoThemeSpec(
     val id: PlexoAppTheme,
@@ -21,6 +40,9 @@ data class PlexoThemeSpec(
     val titleEn: String,
     val shapeStyleAr: String,
     val shapeStyleEn: String,
+    val navPlacement: ThemeNavPlacement,
+    val iconStyle: ThemeIconStyle,
+    val homeLayout: ThemeHomeLayout,
     val obsidianBlack: Color,
     val midnightSurface: Color,
     val elevatedSlate: Color,
@@ -70,8 +92,11 @@ object PlexoThemeCatalog {
         id = PlexoAppTheme.CRIMSON_CINEMA,
         titleAr = "سينما كلاسيك (أحمر وذهبي)",
         titleEn = "Crimson Cinema",
-        shapeStyleAr = "حواف دائرية كلاسيكية",
-        shapeStyleEn = "Classic Rounded",
+        shapeStyleAr = "شريط علوي • أيقونات دائرية",
+        shapeStyleEn = "Top Bar • Circle Icons",
+        navPlacement = ThemeNavPlacement.TOP_PILL,
+        iconStyle = ThemeIconStyle.FILLED_CIRCLE,
+        homeLayout = ThemeHomeLayout.CINEMA_BANNER_ROWS,
         obsidianBlack = Color(0xFF060815),
         midnightSurface = Color(0xFF0E1426),
         elevatedSlate = Color(0xFF161F38),
@@ -98,10 +123,13 @@ object PlexoThemeCatalog {
 
     val emeraldMatrix = PlexoThemeSpec(
         id = PlexoAppTheme.EMERALD_MATRIX,
-        titleAr = "نيون زمردي (حواف حادة)",
+        titleAr = "نيون زمردي (قائمة جانبية)",
         titleEn = "Emerald Matrix",
-        shapeStyleAr = "زوايا هندسية حادة",
-        shapeStyleEn = "Sharp Geometric",
+        shapeStyleAr = "شريط جانبي • شبكة مكثفة",
+        shapeStyleEn = "Side Rail • Dense Grid",
+        navPlacement = ThemeNavPlacement.SIDE_RAIL,
+        iconStyle = ThemeIconStyle.SHARP_TILE,
+        homeLayout = ThemeHomeLayout.COMPACT_TILES_GRID,
         obsidianBlack = Color(0xFF040B08),
         midnightSurface = Color(0xFF0A1914),
         elevatedSlate = Color(0xFF102820),
@@ -128,10 +156,13 @@ object PlexoThemeCatalog {
 
     val royalGoldLuxe = PlexoThemeSpec(
         id = PlexoAppTheme.ROYAL_GOLD_LUXE,
-        titleAr = "فخامة ملكية (ذهبي ناعم)",
+        titleAr = "فخامة ملكية (شريط سفلي عائم)",
         titleEn = "Royal Gold Luxe",
-        shapeStyleAr = "حواف ناعمة فاخرة",
-        shapeStyleEn = "Plush Soft Pill",
+        shapeStyleAr = "شريط سفلي عائم • واجهة بارزة",
+        shapeStyleEn = "Floating Bottom • Spotlight",
+        navPlacement = ThemeNavPlacement.BOTTOM_FLOAT_BAR,
+        iconStyle = ThemeIconStyle.OUTLINED_FRAME,
+        homeLayout = ThemeHomeLayout.SPOTLIGHT_SPLIT,
         obsidianBlack = Color(0xFF0D0906),
         midnightSurface = Color(0xFF1A120B),
         elevatedSlate = Color(0xFF271C12),
@@ -158,10 +189,13 @@ object PlexoThemeCatalog {
 
     val oceanSapphire = PlexoThemeSpec(
         id = PlexoAppTheme.OCEAN_SAPPHIRE,
-        titleAr = "أزرق ياقوتي (زوايا مقطوعة)",
+        titleAr = "أزرق ياقوتي (جانبي كريستال)",
         titleEn = "Ocean Sapphire",
-        shapeStyleAr = "حواف كريستال مقطوعة",
-        shapeStyleEn = "Beveled Crystal Cut",
+        shapeStyleAr = "شريط جانبي • شارات كريستال",
+        shapeStyleEn = "Side Rail • Crystal Badges",
+        navPlacement = ThemeNavPlacement.SIDE_RAIL,
+        iconStyle = ThemeIconStyle.PILL_BADGE,
+        homeLayout = ThemeHomeLayout.CINEMA_BANNER_ROWS,
         obsidianBlack = Color(0xFF040916),
         midnightSurface = Color(0xFF0B162D),
         elevatedSlate = Color(0xFF122347),
@@ -188,10 +222,13 @@ object PlexoThemeCatalog {
 
     val amethystNeon = PlexoThemeSpec(
         id = PlexoAppTheme.AMETHYST_NEON,
-        titleAr = "بنفسجي نيون (دائري بارز)",
+        titleAr = "بنفسجي نيون (كبسولة سفلية)",
         titleEn = "Amethyst Neon",
-        shapeStyleAr = "إطار دائري عصري",
-        shapeStyleEn = "Ultra Pop Rounded",
+        shapeStyleAr = "شريط سفلي • بطاقات نيون",
+        shapeStyleEn = "Bottom Capsule • Neon Tiles",
+        navPlacement = ThemeNavPlacement.BOTTOM_FLOAT_BAR,
+        iconStyle = ThemeIconStyle.FILLED_CIRCLE,
+        homeLayout = ThemeHomeLayout.COMPACT_TILES_GRID,
         obsidianBlack = Color(0xFF0A0514),
         midnightSurface = Color(0xFF150B29),
         elevatedSlate = Color(0xFF21133E),
@@ -218,10 +255,13 @@ object PlexoThemeCatalog {
 
     val slateMono = PlexoThemeSpec(
         id = PlexoAppTheme.SLATE_MONO,
-        titleAr = "تيتانيوم داكن (بسيط وحاد)",
+        titleAr = "تيتانيوم داكن (معماري علوي)",
         titleEn = "Titanium Minimal",
-        shapeStyleAr = "حواف معمارية دقيقة",
-        shapeStyleEn = "Architectural Sharp",
+        shapeStyleAr = "شريط علوي • زوايا حادة بارزة",
+        shapeStyleEn = "Top Pill • Architectural Split",
+        navPlacement = ThemeNavPlacement.TOP_PILL,
+        iconStyle = ThemeIconStyle.SHARP_TILE,
+        homeLayout = ThemeHomeLayout.SPOTLIGHT_SPLIT,
         obsidianBlack = Color(0xFF08090B),
         midnightSurface = Color(0xFF121418),
         elevatedSlate = Color(0xFF1B1E24),

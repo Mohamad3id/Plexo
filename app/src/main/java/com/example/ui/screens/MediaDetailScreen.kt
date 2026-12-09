@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
@@ -107,6 +108,7 @@ fun MediaDetailScreen(
     favoriteIds: Set<String>,
     onBack: () -> Unit,
     onPlayMedia: (MediaItem, String?, String) -> Unit,
+    onWatchTrailer: (MediaItem) -> Unit = {},
     onPlayEpisode: (MediaItem, EpisodeItem, EpisodeItem?) -> Unit,
     onToggleFavorite: (String) -> Unit,
     onDownload: (String, String, String, String, String) -> Unit,
@@ -284,7 +286,11 @@ fun MediaDetailScreen(
         // Actions Row
         item(key = "detail_actions") {
             Column(modifier = Modifier.padding(horizontal = 16.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
                     Button(
                         onClick = {
                             if (item.type == MediaType.SERIES && episodes.isNotEmpty()) {
@@ -296,7 +302,6 @@ fun MediaDetailScreen(
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = PlexoCrimson),
                         modifier = Modifier
-                            .weight(1f)
                             .height(48.dp)
                             .tvFocusHighlight(RoundedCornerShape(12.dp), borderColor = LiveEmerald)
                             .testTag("detail_play_button"),
@@ -314,6 +319,20 @@ fun MediaDetailScreen(
                             },
                             maxLines = 1,
                         )
+                    }
+                    if (item.type != MediaType.LIVE) {
+                        OutlinedButton(
+                            onClick = { onWatchTrailer(item) },
+                            border = BorderStroke(1.2.dp, LiveEmerald.copy(alpha = 0.8f)),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .tvFocusHighlight(RoundedCornerShape(12.dp), borderColor = LiveEmerald)
+                                .testTag("detail_watch_trailer_button"),
+                        ) {
+                            Icon(Icons.Default.Movie, contentDescription = strings.watchTrailerLabel, tint = LiveEmerald, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(strings.watchTrailerLabel, color = LiveEmerald, fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
                     }
                     OutlinedButton(
                         onClick = { onToggleFavorite(item.id) },

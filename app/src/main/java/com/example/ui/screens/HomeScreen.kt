@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -106,12 +107,14 @@ import com.example.ui.theme.ElectricSky
 import com.example.ui.theme.ElevatedSlate
 import com.example.ui.theme.ErrorRose
 import com.example.ui.theme.LiveEmerald
+import com.example.ui.theme.LocalPlexoPalette
 import com.example.ui.theme.MidnightSurface
 import com.example.ui.theme.ObsidianBlack
 import com.example.ui.theme.PlexoCrimson
 import com.example.ui.theme.RoyalGold
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.ThemeHomeLayout
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -134,6 +137,7 @@ fun HomeScreen(
     onOpenAppUpdateDialog: () -> Unit = {},
     onSelectMedia: (String) -> Unit,
     onPlayNow: (MediaItem) -> Unit,
+    onWatchTrailer: (MediaItem) -> Unit = {},
     onEnrichFocusedMovie: (MediaItem) -> Unit = {},
     onResumeHistory: (WatchHistoryEntity) -> Unit,
     onToggleFavorite: (String) -> Unit,
@@ -149,6 +153,12 @@ fun HomeScreen(
     onSwitchServer: () -> Unit = {},
     onExitApp: () -> Unit = {},
 ) {
+    val homeLayout = LocalPlexoPalette.current.homeLayout
+    val posterCardWidth = when (homeLayout) {
+        ThemeHomeLayout.CINEMA_BANNER_ROWS -> 146.dp
+        ThemeHomeLayout.COMPACT_TILES_GRID -> 124.dp
+        ThemeHomeLayout.SPOTLIGHT_SPLIT -> 158.dp
+    }
     val favoriteItems = remember(catalog, favoriteIds) {
         catalog.filter { it.id in favoriteIds }
     }
@@ -333,42 +343,122 @@ fun HomeScreen(
             }
         }
 
-        // Dedicated Quick Section Launchers (Channels, Movies, Series) opening each in its own screen
+        // Dedicated Responsive Quick Section Launchers scaled dynamically to screen width
         item(key = "home_quick_sections") {
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                modifier = Modifier.testTag("home_quick_sections"),
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                    .testTag("home_quick_sections"),
             ) {
-                item(key = "quick_sec_live") {
+                val isCompact = maxWidth < 480.dp
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(if (isCompact) 6.dp else 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     HomeInfoChip(
                         icon = Icons.Default.LiveTv,
                         title = strings.navLive,
-                        subtitle = if (strings.isArabic) "فتح شاشة القنوات" else "Open Channels",
+                        subtitle = if (isCompact) "" else (if (strings.isArabic) "فتح شاشة القنوات" else "Open Channels"),
                         accent = LiveEmerald,
                         onClick = onSeeAllLive,
                         testTag = "home_open_live_screen",
+                        compact = isCompact,
+                        modifier = Modifier.weight(1f),
                     )
-                }
-                item(key = "quick_sec_movies") {
                     HomeInfoChip(
                         icon = Icons.Default.Movie,
                         title = strings.navMovies,
-                        subtitle = if (strings.isArabic) "فتح مكتبة الأفلام" else "Open Movies",
+                        subtitle = if (isCompact) "" else (if (strings.isArabic) "فتح مكتبة الأفلام" else "Open Movies"),
                         accent = PlexoCrimson,
                         onClick = onSeeAllMovies,
                         testTag = "home_open_movies_screen",
+                        compact = isCompact,
+                        modifier = Modifier.weight(1f),
                     )
-                }
-                item(key = "quick_sec_series") {
                     HomeInfoChip(
                         icon = Icons.Default.Tv,
                         title = strings.navSeries,
-                        subtitle = if (strings.isArabic) "فتح مكتبة المسلسلات" else "Open Series",
+                        subtitle = if (isCompact) "" else (if (strings.isArabic) "فتح مكتبة المسلسلات" else "Open Series"),
                         accent = RoyalGold,
                         onClick = onSeeAllSeries,
                         testTag = "home_open_series_screen",
+                        compact = isCompact,
+                        modifier = Modifier.weight(1f),
                     )
+                }
+            }
+        }
+
+        // Theme-specific Featured Hero Banner for SPOTLIGHT_SPLIT layout when no card spotlight is active
+        if (homeLayout == ThemeHomeLayout.SPOTLIGHT_SPLIT && focusedPromoMovie == null && pickedMovies.isNotEmpty()) {
+            item(key = "theme_hero_spotlight") {
+                val hero = pickedMovies.first()
+                Card(
+                    onClick = { onSelectMedia(hero.id) },
+                    shape = MaterialTheme.shapes.extraLarge,
+                    border = BorderStroke(1.2.dp, RoyalGold.copy(alpha = 0.6f)),
+                    colors = CardDefaults.cardColors(containerColor = MidnightSurface),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                        .tvFocusHighlight(MaterialTheme.shapes.extraLarge),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        AsyncImage(
+                            model = hero.backdropUrl.ifBlank { hero.posterUrl },
+                            contentDescription = hero.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(width = 132.dp, height = 88.dp)
+                                .clip(MaterialTheme.shapes.medium),
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = hero.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = TextPrimary,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = LocalMetadataTranslator.buildDisplaySynopsis(hero, strings.isArabic),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    onClick = { onPlayNow(hero) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = PlexoCrimson),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                    modifier = Modifier.height(38.dp),
+                                ) {
+                                    Text(strings.watchNow, color = Color.White, style = MaterialTheme.typography.labelMedium)
+                                }
+                                OutlinedButton(
+                                    onClick = { onWatchTrailer(hero) },
+                                    border = BorderStroke(1.dp, RoyalGold),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                    modifier = Modifier.height(38.dp),
+                                ) {
+                                    Text(strings.watchTrailerLabel, color = RoyalGold, style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -381,6 +471,7 @@ fun HomeScreen(
                     movie = focusedPromoMovie,
                     isFavorite = focusedPromoMovie.id in favoriteIds,
                     onWatchNow = { onPlayNow(focusedPromoMovie) },
+                    onWatchTrailer = { onWatchTrailer(focusedPromoMovie) },
                     onMoreInfo = { onSelectMedia(focusedPromoMovie.id) },
                     onToggleFavorite = { onToggleFavorite(focusedPromoMovie.id) },
                     onDismiss = { focusedPromoMovieId = null },
@@ -477,6 +568,7 @@ fun HomeScreen(
                         MediaPosterCard(
                             item = pick,
                             isFavorite = pick.id in favoriteIds,
+                            cardWidth = posterCardWidth,
                             onClick = { onSelectMedia(pick.id) },
                             onToggleFavorite = { onToggleFavorite(pick.id) },
                             onFocused = { focusedPromoMovieId = pick.id },
@@ -504,6 +596,7 @@ fun HomeScreen(
                         MediaPosterCard(
                             item = pick,
                             isFavorite = pick.id in favoriteIds,
+                            cardWidth = posterCardWidth,
                             onClick = { onSelectMedia(pick.id) },
                             onToggleFavorite = { onToggleFavorite(pick.id) },
                         )
@@ -530,6 +623,7 @@ fun HomeScreen(
                         MediaPosterCard(
                             item = fav,
                             isFavorite = true,
+                            cardWidth = posterCardWidth,
                             onClick = {
                                 if (fav.type == MediaType.LIVE) onPlayNow(fav)
                                 else onSelectMedia(fav.id)
@@ -556,6 +650,7 @@ fun MoviePromoSpotlightBanner(
     movie: MediaItem,
     isFavorite: Boolean,
     onWatchNow: () -> Unit,
+    onWatchTrailer: () -> Unit = {},
     onMoreInfo: () -> Unit,
     onToggleFavorite: () -> Unit,
     onDismiss: () -> Unit,
@@ -807,17 +902,16 @@ fun MoviePromoSpotlightBanner(
                 )
             }
 
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Button(
                     onClick = onWatchNow,
                     colors = ButtonDefaults.buttonColors(containerColor = PlexoCrimson, contentColor = Color.White),
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier
-                        .weight(1.1f)
                         .height(48.dp)
                         .tvFocusHighlight(RoundedCornerShape(10.dp))
                         .testTag("promo_watch_button"),
@@ -827,11 +921,23 @@ fun MoviePromoSpotlightBanner(
                     Text(strings.watchNow, fontWeight = FontWeight.Bold, maxLines = 1)
                 }
                 OutlinedButton(
+                    onClick = onWatchTrailer,
+                    border = BorderStroke(1.2.dp, LiveEmerald.copy(alpha = 0.8f)),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .tvFocusHighlight(RoundedCornerShape(10.dp), borderColor = LiveEmerald)
+                        .testTag("promo_watch_trailer_button"),
+                ) {
+                    Icon(Icons.Default.Movie, contentDescription = null, tint = LiveEmerald, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(strings.watchTrailerLabel, color = LiveEmerald, fontWeight = FontWeight.Bold, maxLines = 1)
+                }
+                OutlinedButton(
                     onClick = onMoreInfo,
                     border = BorderStroke(1.dp, BorderSubtle),
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier
-                        .weight(1f)
                         .height(48.dp)
                         .tvFocusHighlight(RoundedCornerShape(10.dp))
                         .testTag("promo_info_button"),
@@ -867,28 +973,52 @@ private fun HomeInfoChip(
     accent: Color,
     onClick: (() -> Unit)? = null,
     testTag: String,
+    compact: Boolean = false,
+    modifier: Modifier = Modifier,
 ) {
     val content: @Composable () -> Unit = {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            modifier = Modifier.padding(
+                horizontal = if (compact) 8.dp else 12.dp,
+                vertical = if (compact) 10.dp else 8.dp,
+            ),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = if (compact) Arrangement.Center else Arrangement.spacedBy(8.dp),
         ) {
-            Icon(imageVector = icon, contentDescription = title, tint = accent, modifier = Modifier.size(20.dp))
-            Column {
+            Icon(
+                imageVector = icon,
+                contentDescription = title,
+                tint = accent,
+                modifier = Modifier.size(if (compact) 18.dp else 20.dp),
+            )
+            if (compact) {
+                Spacer(modifier = Modifier.width(5.dp))
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.labelLarge,
+                    style = MaterialTheme.typography.labelMedium,
                     color = TextPrimary,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = accent,
-                    maxLines = 1,
-                )
+            } else {
+                Column {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = TextPrimary,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                    )
+                    if (subtitle.isNotBlank()) {
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = accent,
+                            maxLines = 1,
+                        )
+                    }
+                }
             }
         }
     }
@@ -900,7 +1030,7 @@ private fun HomeInfoChip(
             color = MidnightSurface,
             border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
             shape = shape,
-            modifier = Modifier
+            modifier = modifier
                 .tvFocusHighlight(shape)
                 .testTag(testTag),
             content = content,
@@ -910,7 +1040,7 @@ private fun HomeInfoChip(
             color = MidnightSurface,
             border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
             shape = shape,
-            modifier = Modifier.testTag(testTag),
+            modifier = modifier.testTag(testTag),
             content = content,
         )
     }

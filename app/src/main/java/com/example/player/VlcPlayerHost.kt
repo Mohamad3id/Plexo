@@ -69,7 +69,7 @@ fun VlcVideoSurface(
     onPlayingChanged: (Boolean) -> Unit,
     onBufferingChanged: (Boolean) -> Unit,
     onTracksUpdated: (audio: List<TrackOption>, subs: List<TrackOption>) -> Unit,
-    onResolutionChanged: (String) -> Unit,
+    onResolutionChanged: (width: Int, height: Int) -> Unit,
     onEnded: () -> Unit,
     onError: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -124,7 +124,7 @@ fun VlcVideoSurface(
                 MediaPlayer.Event.Vout -> {
                     val vTrack = mediaPlayer.currentVideoTrack
                     if (vTrack != null && vTrack.width > 0 && vTrack.height > 0) {
-                        latestOnResolution("${vTrack.width}x${vTrack.height}")
+                        latestOnResolution(vTrack.width, vTrack.height)
                     }
                     refreshVlcTracks(mediaPlayer, latestOnTracks)
                 }

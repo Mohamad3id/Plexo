@@ -222,6 +222,17 @@ data class PlexoStrings(
     val searchMoviesOnlyHint: String,
     val searchSeriesOnlyHint: String,
     val backLabel: String,
+    val watchTrailerLabel: String,
+    val listeningVoiceHint: String,
+    val liveChannelControlsTitle: String,
+    val settingsCategoryAccount: String,
+    val settingsCategoryPicture: String,
+    val settingsCategoryAudio: String,
+    val settingsCategoryPlayer: String,
+    val settingsCategoryThemes: String,
+    val settingsCategoryRemote: String,
+    val settingsCategoryChannels: String,
+    val settingsCategoryNetwork: String,
 )
 
 fun resolveStrings(appLanguage: AppLanguage): PlexoStrings {
@@ -451,6 +462,17 @@ fun resolveStrings(appLanguage: AppLanguage): PlexoStrings {
             searchMoviesOnlyHint = "ابحث في الأفلام فقط (اسم، ممثل، مخرج، نوع، تقييم، سنة) بالعربية أو الإنكليزية...",
             searchSeriesOnlyHint = "ابحث في المسلسلات فقط (اسم، ممثل، مخرج، نوع، تقييم، سنة) بالعربية أو الإنكليزية...",
             backLabel = "رجوع",
+            watchTrailerLabel = "مشاهدة البرومو",
+            listeningVoiceHint = "جاري الاستماع... تحدث الآن",
+            liveChannelControlsTitle = "تحكم القناة: الصوت والترجمة وجودة الصورة",
+            settingsCategoryAccount = "الحساب والملفات",
+            settingsCategoryPicture = "الصورة و HDR",
+            settingsCategoryAudio = "الصوت والترجمة",
+            settingsCategoryPlayer = "المشغل والجودة",
+            settingsCategoryThemes = "الثيمات واللغة",
+            settingsCategoryRemote = "اختصارات الريموت",
+            settingsCategoryChannels = "القنوات والرقابة",
+            settingsCategoryNetwork = "الإنترنت والتحديثات",
         )
     } else {
         PlexoStrings(
@@ -672,6 +694,17 @@ fun resolveStrings(appLanguage: AppLanguage): PlexoStrings {
             searchMoviesOnlyHint = "Search Movies only (title, actor, director, genre, rating, year) in Arabic or English...",
             searchSeriesOnlyHint = "Search Series only (title, actor, director, genre, rating, year) in Arabic or English...",
             backLabel = "Back",
+            watchTrailerLabel = "Watch Trailer",
+            listeningVoiceHint = "Listening... Speak now",
+            liveChannelControlsTitle = "Channel Controls: Audio, Subtitles & Picture",
+            settingsCategoryAccount = "Account & Profiles",
+            settingsCategoryPicture = "Picture & HDR",
+            settingsCategoryAudio = "Audio & Subtitles",
+            settingsCategoryPlayer = "Player & Quality",
+            settingsCategoryThemes = "Themes & Language",
+            settingsCategoryRemote = "Remote Shortcuts",
+            settingsCategoryChannels = "Channels & Parental",
+            settingsCategoryNetwork = "Network & Updates",
         )
     }
 }

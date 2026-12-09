@@ -27,9 +27,25 @@ object MediaGroupingUtils {
         return "HD 720p"
     }
 
+    fun formatResolutionLabel(width: Int, height: Int): String {
+        val major = maxOf(width, height)
+        val minor = minOf(width, height)
+        return when {
+            minor >= 4320 || major >= 7680 -> "8K UHD"
+            minor >= 2160 || major >= 3840 -> "4K UHD"
+            minor >= 1440 || major >= 2560 -> "2K QHD"
+            minor >= 1080 || major >= 1920 -> "1080p FHD"
+            minor >= 720 || major >= 1280 -> "720p HD"
+            minor >= 480 || major >= 854 -> "480p SD"
+            minor > 0 -> "${minor}p SD"
+            else -> "HD 720p"
+        }
+    }
+
     fun qualityRank(quality: String): Int = when {
         quality.contains("8K", ignoreCase = true) || quality.contains("4320", ignoreCase = true) -> 5
         quality.contains("4K", ignoreCase = true) || quality.contains("UHD", ignoreCase = true) || quality.contains("2160", ignoreCase = true) -> 4
+        quality.contains("2K", ignoreCase = true) || quality.contains("QHD", ignoreCase = true) || quality.contains("1440", ignoreCase = true) -> 3
         quality.contains("FHD", ignoreCase = true) || quality.contains("1080", ignoreCase = true) -> 3
         quality.contains("HD", ignoreCase = true) || quality.contains("720", ignoreCase = true) -> 2
         else -> 1

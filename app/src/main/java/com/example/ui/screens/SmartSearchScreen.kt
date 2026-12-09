@@ -1,10 +1,16 @@
 package com.example.ui.screens
 
+import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Bundle
+import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -50,6 +56,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
@@ -67,6 +74,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.translation.LocalMetadataTranslator
+import com.example.data.translation.LocalMetadataTranslator.Companion.PreparedSearchDoc
 import com.example.localization.PlexoStrings
 import com.example.model.CatalogQuickFilter
 import com.example.model.CatalogSortMode
@@ -107,6 +115,7 @@ fun SmartSearchScreen(
 
     var query by remember { mutableStateOf("") }
     var voiceStatusMessage by remember { mutableStateOf<String?>(null) }
+    var isListeningVoice by remember { mutableStateOf(false) }
     var searchByPeople by remember { mutableStateOf(false) }
     var selectedMediaTypeFilter by remember { mutableStateOf<MediaType?>(null) }
     var selectedOrigin by remember { mutableStateOf(OriginRegion.ALL) }
@@ -119,6 +128,7 @@ fun SmartSearchScreen(
     val voiceSearchLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { result ->
+        isListeningVoice = false
         if (result.resultCode == Activity.RESULT_OK) {
             val spoken = result.data
                 ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
@@ -132,7 +142,72 @@ fun SmartSearchScreen(
         }
     }
 
-    val launchVoiceSearch: () -> Unit = {
+    val speechRecognizer = remember(context) {
+        if (runCatching { SpeechRecognizer.isRecognitionAvailable(context) }.getOrDefault(false)) {
+            runCatching { SpeechRecognizer.createSpeechRecognizer(context) }.getOrNull()
+        } else null
+    }
+
+    DisposableEffect(speechRecognizer) {
+        speechRecognizer?.setRecognitionListener(object : RecognitionListener {
+            override fun onReadyForSpeech(params: Bundle?) {
+                isListeningVoice = true
+                voiceStatusMessage = strings.listeningVoiceHint
+            }
+
+            override fun onBeginningOfSpeech() = Unit
+            override fun onRmsChanged(rmsdB: Float) = Unit
+            override fun onBufferReceived(buffer: ByteArray?) = Unit
+            override fun onEndOfSpeech() {
+                isListeningVoice = false
+            }
+
+            override fun onError(error: Int) {
+                isListeningVoice = false
+                if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
+                    voiceStatusMessage = if (strings.isArabic) {
+                        "لم يتم التقاط صوت واضح؛ حاول التحدث مجدداً أو استخدم لوحة المفاتيح."
+                    } else {
+                        "No speech detected; please try again or use the keyboard."
+                    }
+                } else {
+                    voiceStatusMessage = null
+                    showOpenKeyboard = true
+                }
+            }
+
+            override fun onResults(results: Bundle?) {
+                isListeningVoice = false
+                val spoken = results
+                    ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    ?.firstOrNull()
+                    ?.trim()
+                    .orEmpty()
+                if (spoken.isNotEmpty()) {
+                    query = spoken
+                    voiceStatusMessage = null
+                }
+            }
+
+            override fun onPartialResults(partialResults: Bundle?) {
+                val partial = partialResults
+                    ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    ?.firstOrNull()
+                    ?.trim()
+                    .orEmpty()
+                if (partial.isNotEmpty()) {
+                    query = partial
+                }
+            }
+
+            override fun onEvent(eventType: Int, params: Bundle?) = Unit
+        })
+        onDispose {
+            runCatching { speechRecognizer?.destroy() }
+        }
+    }
+
+    val launchSpeechIntentFallback: () -> Unit = {
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, if (strings.isArabic) "ar-SA" else "en-US")
@@ -147,7 +222,7 @@ fun SmartSearchScreen(
             voiceStatusMessage = if (strings.isArabic) {
                 "جهاز التلفاز لا يحتوي على خدمة البحث الصوتي؛ تم فتح لوحة المفاتيح للبحث السريع."
             } else {
-                "Voice search service not installed on this TV; open keyboard activated instead."
+                "Voice search service not installed on this device; keyboard opened instead."
             }
         } else {
             try {
@@ -156,11 +231,58 @@ fun SmartSearchScreen(
             } catch (_: Exception) {
                 showOpenKeyboard = true
                 voiceStatusMessage = if (strings.isArabic) {
-                    "تعذر تشغيل البحث الصوتي من جهاز التحكم؛ استخدم لوحة المفاتيح بالأسفل."
+                    "تعذر تشغيل البحث الصوتي؛ استخدم لوحة المفاتيح بالأسفل."
                 } else {
-                    "Voice search could not launch from remote; please use the on-screen keyboard."
+                    "Voice search could not launch; please use the on-screen keyboard."
                 }
             }
+        }
+    }
+
+    val startVoiceCapture: () -> Unit = {
+        if (isListeningVoice) {
+            isListeningVoice = false
+            voiceStatusMessage = null
+            runCatching { speechRecognizer?.stopListening() }
+        } else if (speechRecognizer != null) {
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, if (strings.isArabic) "ar-SA" else "en-US")
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
+            }
+            runCatching {
+                isListeningVoice = true
+                voiceStatusMessage = strings.listeningVoiceHint
+                speechRecognizer.startListening(intent)
+            }.onFailure {
+                isListeningVoice = false
+                launchSpeechIntentFallback()
+            }
+        } else {
+            launchSpeechIntentFallback()
+        }
+    }
+
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            startVoiceCapture()
+        } else {
+            launchSpeechIntentFallback()
+        }
+    }
+
+    val launchVoiceSearch: () -> Unit = {
+        val hasMicPerm = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        if (hasMicPerm) {
+            startVoiceCapture()
+        } else {
+            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
     }
 
@@ -173,16 +295,24 @@ fun SmartSearchScreen(
     LaunchedEffect(query) {
         val clean = query.trim()
         if (clean.length >= 2) {
-            delay(500)
+            delay(450)
             onRecordInterest(clean)
+        }
+    }
+
+    var searchIndex by remember { mutableStateOf<List<PreparedSearchDoc>>(emptyList()) }
+    LaunchedEffect(catalog) {
+        searchIndex = withContext(Dispatchers.Default) {
+            LocalMetadataTranslator.prepareSearchIndex(catalog)
         }
     }
 
     var filteredItems by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
     var peopleList by remember { mutableStateOf<List<Triple<String, Boolean, Int>>>(emptyList()) }
 
-    // Offload bilingual search & filtering to Default dispatcher so typing never stalls UI
+    // Offload pre-indexed bilingual search & filtering to Default dispatcher
     LaunchedEffect(
+        searchIndex,
         catalog,
         query,
         selectedMediaTypeFilter,
@@ -192,29 +322,54 @@ fun SmartSearchScreen(
         minRating,
         searchByPeople,
     ) {
-        if (query.isNotBlank()) delay(140)
+        if (query.isNotBlank()) delay(70)
         val cleanQuery = query.trim()
+        val compiledQuery = LocalMetadataTranslator.compileSearchQuery(cleanQuery)
         if (!searchByPeople) {
             val result = withContext(Dispatchers.Default) {
-                catalog
-                    .filter { item ->
-                        val matchesType = selectedMediaTypeFilter == null || item.type == selectedMediaTypeFilter
-                        val matchesQuery = LocalMetadataTranslator.matchesBilingualSearch(item, cleanQuery)
-                        val matchesOrigin = CategoryOrderHelper.matchesOrigin(item, selectedOrigin)
-                        val matchesGenre = CategoryOrderHelper.matchesGenre(item, selectedGenre)
-
+                val activeList = if (searchIndex.size == catalog.size) {
+                    val out = ArrayList<MediaItem>(150)
+                    val seenGroups = HashSet<String>(160)
+                    for (doc in searchIndex) {
+                        val item = doc.item
+                        if (selectedMediaTypeFilter != null && item.type != selectedMediaTypeFilter) continue
+                        if (!compiledQuery.matchesPrepared(doc)) continue
+                        if (!CategoryOrderHelper.matchesOrigin(item, selectedOrigin)) continue
+                        if (!CategoryOrderHelper.matchesGenre(item, selectedGenre)) continue
                         val matchesYear = when (selectedYearFilter) {
                             "2024+" -> item.year >= 2024
                             "2020-2023" -> item.year in 2020..2023
                             "CLASSIC" -> item.year < 2020
                             else -> true
                         }
-                        val matchesRating = item.rating >= minRating
-
-                        matchesType && matchesQuery && matchesOrigin && matchesGenre && matchesYear && matchesRating
+                        if (!matchesYear || item.rating < minRating) continue
+                        if (seenGroups.add(item.groupKey)) {
+                            out.add(item)
+                            if (out.size >= 150) break
+                        }
                     }
-                    .distinctBy { it.groupKey }
-                    .take(150)
+                    out
+                } else {
+                    catalog
+                        .asSequence()
+                        .filter { item ->
+                            val matchesType = selectedMediaTypeFilter == null || item.type == selectedMediaTypeFilter
+                            val matchesQuery = compiledQuery.matchesItem(item)
+                            val matchesOrigin = CategoryOrderHelper.matchesOrigin(item, selectedOrigin)
+                            val matchesGenre = CategoryOrderHelper.matchesGenre(item, selectedGenre)
+                            val matchesYear = when (selectedYearFilter) {
+                                "2024+" -> item.year >= 2024
+                                "2020-2023" -> item.year in 2020..2023
+                                "CLASSIC" -> item.year < 2020
+                                else -> true
+                            }
+                            matchesType && matchesQuery && matchesOrigin && matchesGenre && matchesYear && item.rating >= minRating
+                        }
+                        .distinctBy { it.groupKey }
+                        .take(150)
+                        .toList()
+                }
+                activeList
             }
             filteredItems = result
         } else {
@@ -317,14 +472,14 @@ fun SmartSearchScreen(
                 modifier = Modifier
                     .size(48.dp)
                     .clip(CircleShape)
-                    .background(ElevatedSlate)
+                    .background(if (isListeningVoice) PlexoCrimson else ElevatedSlate)
                     .tvFocusHighlight(CircleShape)
                     .testTag("voice_search_button"),
             ) {
                 Icon(
                     imageVector = Icons.Default.Mic,
                     contentDescription = strings.voiceSearchLabel,
-                    tint = PlexoCrimson,
+                    tint = if (isListeningVoice) Color.White else PlexoCrimson,
                 )
             }
         }

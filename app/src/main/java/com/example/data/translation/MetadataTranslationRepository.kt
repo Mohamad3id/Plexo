@@ -384,43 +384,115 @@ class LocalMetadataTranslator : MetadataTranslationRepository {
             return variants.filter { it.isNotBlank() }.toList()
         }
 
-        fun matchesBilingualText(candidate: String, query: String): Boolean {
-            if (query.isBlank()) return true
-            if (candidate.isBlank()) return false
-            val normCand = normalizeArabic(candidate)
-            val lowerCand = candidate.lowercase(Locale.ROOT)
-            val expanded = expandBilingualQueries(query)
-            if (expanded.any { q -> normCand.contains(q) || lowerCand.contains(q) }) {
-                return true
+        data class CompiledSearchQuery(
+            val rawClean: String,
+            val expandedVariants: List<String>,
+            val phoneticTokens: List<String>,
+            val yearQuery: Int?,
+            val ratingQuery: Double?,
+        ) {
+            fun matchesPrepared(doc: PreparedSearchDoc): Boolean {
+                if (rawClean.isEmpty()) return true
+                if (yearQuery != null && doc.item.year == yearQuery) return true
+                if (ratingQuery != null &&
+                    (doc.formattedRating.contains(rawClean) || doc.item.rating >= ratingQuery)
+                ) return true
+                for (q in expandedVariants) {
+                    if (doc.normText.contains(q) || doc.lowerText.contains(q)) return true
+                }
+                if (phoneticTokens.isEmpty() || doc.phoneticCompact.length < 3) return false
+                return phoneticTokens.all { tok -> doc.phoneticCompact.contains(tok) }
             }
-            val qTokens = canonicalPhoneticSkeleton(query)
+
+            fun matchesItem(item: MediaItem): Boolean {
+                if (rawClean.isEmpty()) return true
+                if (yearQuery != null && item.year == yearQuery) return true
+                if (ratingQuery != null &&
+                    (String.format(Locale.US, "%.1f", item.rating).contains(rawClean) || item.rating >= ratingQuery)
+                ) return true
+                return matchesField(item.title) ||
+                    matchesField(item.originalTitle) ||
+                    matchesField(item.categoryName) ||
+                    matchesField(item.director) ||
+                    item.cast.any { matchesField(it) } ||
+                    item.genres.any { matchesField(it) }
+            }
+
+            fun matchesField(candidate: String): Boolean {
+                if (rawClean.isEmpty()) return true
+                if (candidate.isBlank()) return false
+                val normCand = normalizeArabic(candidate)
+                val lowerCand = candidate.lowercase(Locale.ROOT)
+                for (q in expandedVariants) {
+                    if (normCand.contains(q) || lowerCand.contains(q)) return true
+                }
+                if (phoneticTokens.isEmpty()) return false
+                val candSkeleton = canonicalPhoneticSkeleton(candidate).replace(" ", "")
+                if (candSkeleton.length < 3) return false
+                return phoneticTokens.all { tok -> candSkeleton.contains(tok) }
+            }
+        }
+
+        data class PreparedSearchDoc(
+            val item: MediaItem,
+            val lowerText: String,
+            val normText: String,
+            val phoneticCompact: String,
+            val formattedRating: String,
+        )
+
+        fun compileSearchQuery(query: String): CompiledSearchQuery {
+            val clean = query.trim()
+            if (clean.isEmpty()) {
+                return CompiledSearchQuery("", emptyList(), emptyList(), null, null)
+            }
+            val expanded = expandBilingualQueries(clean)
+            val pTokens = canonicalPhoneticSkeleton(clean)
                 .split(' ')
                 .filter { it.length >= 3 }
-            if (qTokens.isEmpty()) return false
-            val candSkeleton = canonicalPhoneticSkeleton(candidate).replace(" ", "")
-            if (candSkeleton.length < 3) return false
-            return qTokens.all { tok -> candSkeleton.contains(tok) }
+            val yearVal = if (clean.length == 4) clean.toIntOrNull() else null
+            val numVal = clean.toDoubleOrNull()?.takeIf { it in 1.0..10.0 && clean.length <= 4 }
+            return CompiledSearchQuery(
+                rawClean = clean,
+                expandedVariants = expanded,
+                phoneticTokens = pTokens,
+                yearQuery = yearVal,
+                ratingQuery = numVal,
+            )
+        }
+
+        fun prepareSearchIndex(items: List<MediaItem>): List<PreparedSearchDoc> {
+            return items.map { item ->
+                val rawAll = buildString {
+                    append(item.title).append(' ')
+                    if (item.originalTitle.isNotBlank() && item.originalTitle != item.title) {
+                        append(item.originalTitle).append(' ')
+                    }
+                    if (item.categoryName.isNotBlank()) append(item.categoryName).append(' ')
+                    if (item.director.isNotBlank()) append(item.director).append(' ')
+                    if (item.cast.isNotEmpty()) append(item.cast.joinToString(" ")).append(' ')
+                    if (item.genres.isNotEmpty()) append(item.genres.joinToString(" "))
+                }
+                PreparedSearchDoc(
+                    item = item,
+                    lowerText = rawAll.lowercase(Locale.ROOT),
+                    normText = normalizeArabic(rawAll),
+                    phoneticCompact = canonicalPhoneticSkeleton(rawAll).replace(" ", ""),
+                    formattedRating = String.format(Locale.US, "%.1f", item.rating),
+                )
+            }
+        }
+
+        fun matchesBilingualText(candidate: String, query: String): Boolean {
+            return compileSearchQuery(query).matchesField(candidate)
         }
 
         fun matchesBilingualSearch(item: MediaItem, query: String): Boolean {
-            if (query.isBlank()) return true
-            val clean = query.trim()
-            val numVal = clean.toDoubleOrNull()
-            val matchesYear = clean.length == 4 && item.year.toString() == clean
-            val matchesRating = numVal != null && numVal in 1.0..10.0 && clean.length <= 4 &&
-                (String.format(Locale.US, "%.1f", item.rating).contains(clean) || item.rating >= numVal)
-            return matchesYear ||
-                matchesRating ||
-                matchesBilingualText(item.title, clean) ||
-                matchesBilingualText(item.originalTitle, clean) ||
-                matchesBilingualText(item.categoryName, clean) ||
-                matchesBilingualText(item.director, clean) ||
-                item.cast.any { matchesBilingualText(it, clean) } ||
-                item.genres.any { matchesBilingualText(it, clean) }
+            return compileSearchQuery(query).matchesItem(item)
         }
 
         fun matchesBilingualPerson(personName: String, query: String): Boolean {
-            return matchesBilingualText(personName, query)
+            return compileSearchQuery(query).matchesField(personName)
         }
 
         fun translateBilingualName(rawName: String, targetArabic: Boolean): String {

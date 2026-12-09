@@ -135,7 +135,9 @@ import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
+import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
+import com.example.data.network.MediaGroupingUtils
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
@@ -172,7 +174,7 @@ import com.example.ui.theme.TextSecondary
 import kotlinx.coroutines.delay
 
 private enum class PlayerSheetType {
-    QUALITY, AUDIO, SUBTITLES, SPEED, PICTURE, CHANNELS, ENGINE
+    QUALITY, AUDIO, SUBTITLES, SPEED, PICTURE, CHANNELS, ENGINE, LIVE_CONTROLS
 }
 
 @OptIn(UnstableApi::class)
@@ -200,6 +202,7 @@ fun PlayerScreen(
     onSaveProgress: (PlaybackConfig, Long, Long) -> Unit,
     onPlayNextEpisode: ((PlaybackConfig) -> Unit)? = null,
     onPersistPreferences: (PicturePreset, Float, String) -> Unit,
+    onResolutionMeasured: (mediaId: String, width: Int, height: Int) -> Unit = { _, _, _ -> },
     onRefreshServer: (() -> Unit)? = null,
     onClose: () -> Unit,
 ) {
@@ -212,12 +215,16 @@ fun PlayerScreen(
     val systemHandle = remember { SystemPlaybackHandle(context) }
     var vlcHandle by remember { mutableStateOf<VlcPlaybackHandle?>(null) }
 
-    var showControls by remember { mutableStateOf(true) }
+    var showControls by remember(config.mediaId, config.isLive) { mutableStateOf(false) }
     var interactionSeq by remember { mutableIntStateOf(0) }
     val rootFocusRequester = remember { FocusRequester() }
     val centerPlayFocusRequester = remember { FocusRequester() }
-    var showChannelHud by remember { mutableStateOf(config.isLive) }
+    var showChannelHud by remember(config.mediaId, config.isLive) { mutableStateOf(config.isLive) }
     var channelHudSeq by remember { mutableIntStateOf(0) }
+    var seekOverlayLabel by remember(config.mediaId) { mutableStateOf<String?>(null) }
+    var seekOverlaySeq by remember(config.mediaId) { mutableIntStateOf(0) }
+    var lastReportedResolutionKey by remember(config.mediaId) { mutableStateOf("") }
+    val latestOnResolutionMeasured by rememberUpdatedState(onResolutionMeasured)
     var nextEpisodeDismissed by remember(config.mediaId, config.streamUrl) { mutableStateOf(false) }
     var isLocked by remember { mutableStateOf(false) }
     var isPlaying by remember { mutableStateOf(true) }
@@ -382,6 +389,13 @@ fun PlayerScreen(
         }
     }
 
+    LaunchedEffect(seekOverlaySeq) {
+        if (seekOverlaySeq > 0) {
+            delay(1_200L)
+            seekOverlayLabel = null
+        }
+    }
+
     // Prepare active engine cleanly when engine, URL, or attempt changes
     LaunchedEffect(playerEngine, config.streamUrl, attemptIndex, retryNonce) {
         val attempt = playbackAttempts.getOrNull(attemptIndex) ?: return@LaunchedEffect
@@ -449,7 +463,13 @@ fun PlayerScreen(
                 }
                 systemHandle.onResolutionChanged = { w, h ->
                     if (latestEngine == PlayerEngineMode.SYSTEM && w > 0 && h > 0) {
-                        telemetry = PlayerTelemetry("${w}x${h}", "SYSTEM", "MediaPlayer")
+                        val badge = MediaGroupingUtils.formatResolutionLabel(w, h)
+                        telemetry = PlayerTelemetry("${w}x${h} • $badge", "SYSTEM", "MediaPlayer")
+                        val key = "${latestConfig.mediaId}|${w}x${h}"
+                        if (lastReportedResolutionKey != key) {
+                            lastReportedResolutionKey = key
+                            latestOnResolutionMeasured(latestConfig.mediaId, w, h)
+                        }
                     }
                 }
                 systemHandle.onEnded = {
@@ -511,6 +531,17 @@ fun PlayerScreen(
                 }
             }
 
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                if (latestEngine == PlayerEngineMode.EXOPLAYER && videoSize.width > 0 && videoSize.height > 0) {
+                    telemetry = PlexoPlayerFactory.readTelemetry(player)
+                    val key = "${latestConfig.mediaId}|${videoSize.width}x${videoSize.height}"
+                    if (lastReportedResolutionKey != key) {
+                        lastReportedResolutionKey = key
+                        latestOnResolutionMeasured(latestConfig.mediaId, videoSize.width, videoSize.height)
+                    }
+                }
+            }
+
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (latestEngine != PlayerEngineMode.EXOPLAYER) return
                 isBuffering = playbackState == Player.STATE_BUFFERING
@@ -518,6 +549,14 @@ fun PlayerScreen(
                     durationMs = player.duration.coerceAtLeast(0L)
                     PlexoPlayerFactory.applyPlaybackSpeed(player, latestSpeed)
                     telemetry = PlexoPlayerFactory.readTelemetry(player)
+                    val vf = player.videoFormat
+                    if (vf != null && vf.width > 0 && vf.height > 0) {
+                        val key = "${latestConfig.mediaId}|${vf.width}x${vf.height}"
+                        if (lastReportedResolutionKey != key) {
+                            lastReportedResolutionKey = key
+                            latestOnResolutionMeasured(latestConfig.mediaId, vf.width, vf.height)
+                        }
+                    }
                 } else if (playbackState == Player.STATE_ENDED) {
                     if (latestConfig.isLive && liveReconnectCount < 5) {
                         liveReconnectCount++
@@ -696,49 +735,63 @@ fun PlayerScreen(
                         }
                         Key.ChannelUp, Key.PageUp -> {
                             if (config.isLive) {
-                                onPreviousChannel?.invoke()
+                                onNextChannel?.invoke()
                                 channelHudSeq++
                                 true
                             } else false
                         }
                         Key.ChannelDown, Key.PageDown -> {
                             if (config.isLive) {
-                                onNextChannel?.invoke()
+                                onPreviousChannel?.invoke()
                                 channelHudSeq++
                                 true
                             } else false
                         }
                         Key.DirectionUp -> {
                             if (!showControls && config.isLive) {
-                                onPreviousChannel?.invoke()
+                                onNextChannel?.invoke()
                                 channelHudSeq++
                                 true
                             } else false
                         }
                         Key.DirectionDown -> {
                             if (!showControls && config.isLive) {
-                                onNextChannel?.invoke()
+                                onPreviousChannel?.invoke()
                                 channelHudSeq++
                                 true
                             } else false
                         }
-                        Key.DirectionCenter, Key.Enter -> {
+                        Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
                             if (!showControls) {
-                                showControls = true
+                                if (config.isLive && liveChannels.isNotEmpty()) {
+                                    activeSheet = PlayerSheetType.CHANNELS
+                                } else {
+                                    showControls = true
+                                }
                                 true
                             } else false
                         }
                         Key.DirectionLeft -> {
-                            if (!showControls && !config.isLive) {
-                                seekToAction(currentPosMs - 10_000L)
-                                showControls = true
+                            if (!showControls) {
+                                if (config.isLive) {
+                                    activeSheet = PlayerSheetType.LIVE_CONTROLS
+                                } else {
+                                    seekToAction(currentPosMs - 10_000L)
+                                    seekOverlayLabel = if (strings.isArabic) "⟲ -10 ثواني" else "⟲ -10s"
+                                    seekOverlaySeq++
+                                }
                                 true
                             } else false
                         }
                         Key.DirectionRight -> {
-                            if (!showControls && !config.isLive) {
-                                seekToAction(currentPosMs + 10_000L)
-                                showControls = true
+                            if (!showControls) {
+                                if (config.isLive) {
+                                    activeSheet = PlayerSheetType.LIVE_CONTROLS
+                                } else {
+                                    seekToAction(currentPosMs + 10_000L)
+                                    seekOverlayLabel = if (strings.isArabic) "⟳ +10 ثواني" else "⟳ +10s"
+                                    seekOverlaySeq++
+                                }
                                 true
                             } else false
                         }
@@ -896,8 +949,14 @@ fun PlayerScreen(
                     audioTracks = aud
                     subtitleTracks = sub
                 },
-                onResolutionChanged = { res ->
-                    telemetry = PlayerTelemetry(res, "VLC", "LIBVLC")
+                onResolutionChanged = { w, h ->
+                    val badge = MediaGroupingUtils.formatResolutionLabel(w, h)
+                    telemetry = PlayerTelemetry("${w}x${h} • $badge", "VLC", "LIBVLC")
+                    val key = "${latestConfig.mediaId}|${w}x${h}"
+                    if (lastReportedResolutionKey != key) {
+                        lastReportedResolutionKey = key
+                        latestOnResolutionMeasured(latestConfig.mediaId, w, h)
+                    }
                 },
                 onEnded = {
                     if (latestConfig.isLive && liveReconnectCount < 5) {
@@ -1023,6 +1082,31 @@ fun PlayerScreen(
                         }
                     }
                 }
+            }
+        }
+
+        // Quick +/-10s Seek Badge for VOD Left/Right remote shortcuts
+        AnimatedVisibility(
+            visible = !isInPipMode && seekOverlayLabel != null && !config.isLive,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.Center)
+                .padding(bottom = 96.dp),
+        ) {
+            Surface(
+                color = ObsidianBlack.copy(alpha = 0.82f),
+                border = BorderStroke(1.2.dp, LiveEmerald),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.testTag("player_seek_badge"),
+            ) {
+                Text(
+                    text = seekOverlayLabel.orEmpty(),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = LiveEmerald,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+                )
             }
         }
 
@@ -1848,14 +1932,17 @@ fun PlayerScreen(
                                 }
 
                                 // Quick Settings Category Tabs across Channels / Movies / Series
-                                val settingsTabs = listOf(
-                                    PlayerSheetType.QUALITY to strings.qualityLabel,
-                                    PlayerSheetType.AUDIO to strings.audioDubbingLabel,
-                                    PlayerSheetType.SUBTITLES to strings.subtitlesLabel,
-                                    PlayerSheetType.SPEED to strings.playbackSpeedLabel,
-                                    PlayerSheetType.PICTURE to strings.pictureEnhanceLabel,
-                                    PlayerSheetType.ENGINE to strings.playerEngineLabel,
-                                )
+                                val settingsTabs = buildList {
+                                    if (config.isLive) {
+                                        add(PlayerSheetType.LIVE_CONTROLS to (if (strings.isArabic) "تحكم القناة" else "Channel Controls"))
+                                    }
+                                    add(PlayerSheetType.QUALITY to strings.qualityLabel)
+                                    add(PlayerSheetType.AUDIO to strings.audioDubbingLabel)
+                                    add(PlayerSheetType.SUBTITLES to strings.subtitlesLabel)
+                                    add(PlayerSheetType.SPEED to strings.playbackSpeedLabel)
+                                    add(PlayerSheetType.PICTURE to strings.pictureEnhanceLabel)
+                                    add(PlayerSheetType.ENGINE to strings.playerEngineLabel)
+                                }
                                 LazyRow(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
@@ -2303,6 +2390,172 @@ fun PlayerScreen(
                                             step = 0.05f,
                                             onValueChange = { saturationBoost = it.coerceIn(0.7f, 1.5f) },
                                         )
+                                    }
+
+                                    PlayerSheetType.LIVE_CONTROLS -> {
+                                        Text(
+                                            text = strings.liveChannelControlsTitle,
+                                            style = MaterialTheme.typography.titleLarge,
+                                            color = LiveEmerald,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                        // 1) Audio Track & Volume
+                                        Text(
+                                            text = "${strings.audioDubbingLabel} (${audioTracks.size})",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = RoyalGold,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                        TvStepSliderControl(
+                                            value = audioVolume,
+                                            valueRange = 0f..1f,
+                                            step = 0.1f,
+                                            onValueChange = { v -> applyVolumeAction(v) },
+                                        )
+                                        if (audioTracks.isEmpty()) {
+                                            Text(
+                                                text = if (strings.isArabic) "مسار الصوت الافتراضي نشط حالياً" else "Default channel audio track active",
+                                                color = TextSecondary,
+                                            )
+                                        } else {
+                                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                audioTracks.forEach { track ->
+                                                    FilterChip(
+                                                        selected = track.isSelected,
+                                                        onClick = {
+                                                            when (playerEngine) {
+                                                                PlayerEngineMode.EXOPLAYER -> PlexoPlayerFactory.selectTrack(player, C.TRACK_TYPE_AUDIO, track)
+                                                                PlayerEngineMode.SYSTEM -> systemHandle.selectTrack(track.trackIndex)
+                                                                PlayerEngineMode.VLC -> vlcHandle?.selectAudioTrack(track.trackIndex)
+                                                            }
+                                                        },
+                                                        label = { Text("${track.label} (${track.language})") },
+                                                        colors = FilterChipDefaults.filterChipColors(
+                                                            selectedContainerColor = LiveEmerald,
+                                                            selectedLabelColor = ObsidianBlack,
+                                                            containerColor = MidnightSurface.copy(alpha = 0.52f),
+                                                            labelColor = TextPrimary,
+                                                        ),
+                                                        modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp), borderColor = LiveEmerald),
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        HorizontalDivider(color = BorderSubtle.copy(alpha = 0.5f))
+                                        // 2) Subtitles
+                                        Text(
+                                            text = strings.subtitlesLabel,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = RoyalGold,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            FilterChip(
+                                                selected = subtitleTracks.none { it.isSelected },
+                                                onClick = {
+                                                    when (playerEngine) {
+                                                        PlayerEngineMode.EXOPLAYER -> PlexoPlayerFactory.selectTrack(player, C.TRACK_TYPE_TEXT, null)
+                                                        PlayerEngineMode.SYSTEM -> systemHandle.disableSubtitles()
+                                                        PlayerEngineMode.VLC -> vlcHandle?.selectSubtitleTrack(-1)
+                                                    }
+                                                },
+                                                label = { Text(if (strings.isArabic) "إيقاف الترجمة" else "Subtitles Off") },
+                                                colors = FilterChipDefaults.filterChipColors(
+                                                    selectedContainerColor = LiveEmerald,
+                                                    selectedLabelColor = ObsidianBlack,
+                                                    containerColor = MidnightSurface.copy(alpha = 0.52f),
+                                                    labelColor = TextPrimary,
+                                                ),
+                                                modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp), borderColor = LiveEmerald),
+                                            )
+                                            subtitleTracks.forEach { track ->
+                                                FilterChip(
+                                                    selected = track.isSelected,
+                                                    onClick = {
+                                                        when (playerEngine) {
+                                                            PlayerEngineMode.EXOPLAYER -> PlexoPlayerFactory.selectTrack(player, C.TRACK_TYPE_TEXT, track)
+                                                            PlayerEngineMode.SYSTEM -> systemHandle.selectTrack(track.trackIndex)
+                                                            PlayerEngineMode.VLC -> vlcHandle?.selectSubtitleTrack(track.trackIndex)
+                                                        }
+                                                    },
+                                                    label = { Text("${track.label} (${track.language})") },
+                                                    colors = FilterChipDefaults.filterChipColors(
+                                                        selectedContainerColor = LiveEmerald,
+                                                        selectedLabelColor = ObsidianBlack,
+                                                        containerColor = MidnightSurface.copy(alpha = 0.52f),
+                                                        labelColor = TextPrimary,
+                                                    ),
+                                                    modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp), borderColor = LiveEmerald),
+                                                )
+                                            }
+                                        }
+
+                                        HorizontalDivider(color = BorderSubtle.copy(alpha = 0.5f))
+                                        // 3) Picture Quality & HDR
+                                        Text(
+                                            text = "${strings.qualityLabel} • ${strings.pictureEnhanceLabel}",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = RoyalGold,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                        if (telemetry.resolutionLabel.isNotBlank()) {
+                                            Text(
+                                                text = telemetry.resolutionLabel,
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = LiveEmerald,
+                                                fontWeight = FontWeight.Bold,
+                                            )
+                                        }
+                                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            QualityCap.entries.forEach { cap ->
+                                                FilterChip(
+                                                    selected = qualityCap == cap,
+                                                    onClick = {
+                                                        qualityCap = cap
+                                                        PlexoPlayerFactory.applyQualityCap(player, cap)
+                                                        onPersistPreferences(picturePreset, playbackSpeed, cap.label)
+                                                    },
+                                                    label = { Text(cap.label) },
+                                                    colors = FilterChipDefaults.filterChipColors(
+                                                        selectedContainerColor = LiveEmerald,
+                                                        selectedLabelColor = ObsidianBlack,
+                                                        containerColor = MidnightSurface.copy(alpha = 0.52f),
+                                                        labelColor = TextPrimary,
+                                                    ),
+                                                    modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp), borderColor = LiveEmerald),
+                                                )
+                                            }
+                                        }
+                                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            PicturePreset.entries.forEach { preset ->
+                                                val presetLabel = when (preset) {
+                                                    PicturePreset.ULTRA_HDR -> strings.ultraHdrPresetLabel
+                                                    PicturePreset.ULTRA_SHARP_LIVE -> if (strings.isArabic) "فائق الوضوح" else "Ultra Crisp"
+                                                    PicturePreset.VIVID_CINEMA -> if (strings.isArabic) "سينمائي HDR" else "Vivid Cinema"
+                                                    PicturePreset.SPORT_MOTION -> if (strings.isArabic) "رياضي حيوي" else "Sport Motion"
+                                                    PicturePreset.STANDARD -> if (strings.isArabic) "قياسي" else "Standard"
+                                                }
+                                                FilterChip(
+                                                    selected = picturePreset == preset,
+                                                    onClick = {
+                                                        picturePreset = preset
+                                                        brightnessBoost = preset.brightness
+                                                        contrastBoost = preset.contrast
+                                                        saturationBoost = preset.saturation
+                                                        onPersistPreferences(preset, playbackSpeed, qualityCap.label)
+                                                    },
+                                                    label = { Text(presetLabel) },
+                                                    colors = FilterChipDefaults.filterChipColors(
+                                                        selectedContainerColor = LiveEmerald,
+                                                        selectedLabelColor = ObsidianBlack,
+                                                        containerColor = MidnightSurface.copy(alpha = 0.52f),
+                                                        labelColor = TextPrimary,
+                                                    ),
+                                                    modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp), borderColor = LiveEmerald),
+                                                )
+                                            }
+                                        }
                                     }
 
                                     PlayerSheetType.CHANNELS -> Unit
