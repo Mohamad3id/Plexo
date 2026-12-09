@@ -13,9 +13,9 @@ android {
   namespace = "com.example"
   compileSdk { version = release(36) { minorApiLevel = 1 } }
 
-  val ciVersionCode = (project.findProperty("plexoVersionCode") as? String)?.toIntOrNull() ?: 2
-  val ciVersionName = (project.findProperty("plexoVersionName") as? String)?.takeIf { it.isNotBlank() } ?: "1.1.0"
-  val ciBuildEpochMs = (project.findProperty("plexoBuildEpochMs") as? String)?.toLongOrNull() ?: 1_796_764_353_000L
+  val ciVersionCode = (project.findProperty("plexoVersionCode") as? String)?.toIntOrNull() ?: 3
+  val ciVersionName = (project.findProperty("plexoVersionName") as? String)?.takeIf { it.isNotBlank() } ?: "1.2.0"
+  val ciBuildEpochMs = (project.findProperty("plexoBuildEpochMs") as? String)?.toLongOrNull() ?: 1_796_815_589_000L
   val ciMinify = (project.findProperty("plexoMinify") as? String)?.toBooleanStrictOrNull() ?: false
   val targetAbis = (project.findProperty("plexoTargetAbis") as? String)
     ?.split(",")
