@@ -702,6 +702,7 @@ fun AppSettingsScreen(
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             PicturePreset.entries.forEach { preset ->
                                 val label = when (preset) {
+                                    PicturePreset.ULTRA_HDR -> strings.ultraHdrPresetLabel
                                     PicturePreset.ULTRA_SHARP_LIVE -> if (strings.isArabic) "فائق الوضوح" else "Ultra Crisp"
                                     PicturePreset.VIVID_CINEMA -> if (strings.isArabic) "سينمائي HDR" else "Vivid Cinema"
                                     PicturePreset.SPORT_MOTION -> if (strings.isArabic) "رياضي حيوي" else "Sport Motion"

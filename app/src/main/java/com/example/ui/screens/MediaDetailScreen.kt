@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -370,7 +371,7 @@ fun MediaDetailScreen(
                 Spacer(modifier = Modifier.height(14.dp))
                 SectionHeader(title = "${strings.serverVersionsTitle} (${versions.size})")
             }
-            items(versions, key = { "ver_${it.mediaId}" }) { ver ->
+            itemsIndexed(versions, key = { idx, ver -> "ver_${ver.mediaId}_$idx" }) { _, ver ->
                 var isVerFocused by remember { mutableStateOf(false) }
                 val isVerActive = isVerFocused || ver.mediaId == selectedVersionId
                 Card(
@@ -484,7 +485,7 @@ fun MediaDetailScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                 ) {
-                    items(seasons) { s ->
+                    itemsIndexed(seasons, key = { idx, s -> "season_${s}_$idx" }) { _, s ->
                         FilterChip(
                             selected = selectedSeason == s,
                             onClick = { selectedSeason = s },
@@ -500,8 +501,7 @@ fun MediaDetailScreen(
                     }
                 }
             }
-            items(seasonEpisodes, key = { it.id }) { ep ->
-                val idx = seasonEpisodes.indexOf(ep)
+            itemsIndexed(seasonEpisodes, key = { idx, ep -> "ep_${ep.id}_$idx" }) { idx, ep ->
                 val nextEp = seasonEpisodes.getOrNull(idx + 1)
                 var isEpFocused by remember { mutableStateOf(false) }
                 val isEpHighlighted = isEpFocused || selectedEpisodeId == ep.id
@@ -602,7 +602,7 @@ fun MediaDetailScreen(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     contentPadding = PaddingValues(horizontal = 16.dp),
                 ) {
-                    items(similarItems, key = { it.id }) { sim ->
+                    itemsIndexed(similarItems, key = { idx, sim -> "sim_${sim.id}_$idx" }) { _, sim ->
                         MediaPosterCard(
                             item = sim,
                             isFavorite = sim.id in favoriteIds,

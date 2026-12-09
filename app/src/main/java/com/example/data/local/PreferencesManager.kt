@@ -41,6 +41,10 @@ class PreferencesManager(private val context: Context) {
         val REMOTE_YELLOW_ACTION = stringPreferencesKey("remote_yellow_action")
         val REMOTE_BLUE_ACTION = stringPreferencesKey("remote_blue_action")
         val APP_THEME = stringPreferencesKey("app_theme")
+        val LAST_LIVE_CHANNEL_ID = stringPreferencesKey("last_live_channel_id")
+        val LAST_LIVE_CATEGORY = stringPreferencesKey("last_live_category")
+        val LAST_MOVIE_CATEGORY = stringPreferencesKey("last_movie_category")
+        val LAST_SERIES_CATEGORY = stringPreferencesKey("last_series_category")
     }
 
     val activeServerId: Flow<Long?> = context.dataStore.data.map { prefs ->
@@ -121,6 +125,22 @@ class PreferencesManager(private val context: Context) {
     val appTheme: Flow<PlexoAppTheme> = context.dataStore.data.map { prefs ->
         val raw = prefs[Keys.APP_THEME] ?: PlexoAppTheme.CRIMSON_CINEMA.name
         PlexoAppTheme.entries.firstOrNull { it.name == raw } ?: PlexoAppTheme.CRIMSON_CINEMA
+    }
+
+    val lastLiveChannelId: Flow<String> = context.dataStore.data.map { prefs ->
+        prefs[Keys.LAST_LIVE_CHANNEL_ID].orEmpty()
+    }
+
+    val lastLiveCategory: Flow<String> = context.dataStore.data.map { prefs ->
+        prefs[Keys.LAST_LIVE_CATEGORY].orEmpty()
+    }
+
+    val lastMovieCategory: Flow<String> = context.dataStore.data.map { prefs ->
+        prefs[Keys.LAST_MOVIE_CATEGORY].orEmpty()
+    }
+
+    val lastSeriesCategory: Flow<String> = context.dataStore.data.map { prefs ->
+        prefs[Keys.LAST_SERIES_CATEGORY].orEmpty()
     }
 
     suspend fun setActiveServer(serverId: Long?) {
@@ -240,6 +260,25 @@ class PreferencesManager(private val context: Context) {
     suspend fun setAppTheme(theme: PlexoAppTheme) {
         context.dataStore.edit { prefs ->
             prefs[Keys.APP_THEME] = theme.name
+        }
+    }
+
+    suspend fun setLastLiveChannel(channelId: String, categoryName: String) {
+        context.dataStore.edit { prefs ->
+            if (channelId.isNotBlank()) prefs[Keys.LAST_LIVE_CHANNEL_ID] = channelId
+            if (categoryName.isNotBlank()) prefs[Keys.LAST_LIVE_CATEGORY] = categoryName
+        }
+    }
+
+    suspend fun setLastMovieCategory(category: String) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.LAST_MOVIE_CATEGORY] = category
+        }
+    }
+
+    suspend fun setLastSeriesCategory(category: String) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.LAST_SERIES_CATEGORY] = category
         }
     }
 }

@@ -23,12 +23,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AcUnit
+import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.ChildCare
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Close
@@ -37,10 +39,13 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Grain
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Thunderstorm
+import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.Button
@@ -138,6 +143,8 @@ fun HomeScreen(
     onOpenFavorites: () -> Unit,
     onOpenQrPairing: () -> Unit,
     onOpenShareAppQr: () -> Unit = {},
+    onOpenSpeedTest: () -> Unit = {},
+    onOpenScreenCast: (() -> Unit)? = null,
     onOpenSettings: () -> Unit,
     onSwitchServer: () -> Unit = {},
     onExitApp: () -> Unit = {},
@@ -284,6 +291,32 @@ fun HomeScreen(
                     }
                 }
 
+                // Internet Speed Test Chip
+                item(key = "status_speed_test") {
+                    HomeInfoChip(
+                        icon = Icons.Default.Speed,
+                        title = strings.internetSpeedAction,
+                        subtitle = if (strings.isArabic) "فحص الشبكة و 4K" else "Test Network & 4K",
+                        accent = ElectricSky,
+                        onClick = onOpenSpeedTest,
+                        testTag = "home_speed_test_chip",
+                    )
+                }
+
+                // Mobile Screen Cast / Mirroring (Samsung / LG / Smart TVs)
+                if (onOpenScreenCast != null) {
+                    item(key = "status_screen_cast") {
+                        HomeInfoChip(
+                            icon = Icons.Default.Cast,
+                            title = if (strings.isArabic) "بث للتلفاز" else "Cast to TV",
+                            subtitle = "Samsung • LG",
+                            accent = LiveEmerald,
+                            onClick = onOpenScreenCast,
+                            testTag = "home_screen_cast_chip",
+                        )
+                    }
+                }
+
                 // App Update Available Badge
                 if (appUpdateInfo?.isUpdateAvailable == true) {
                     item(key = "status_app_update") {
@@ -296,6 +329,46 @@ fun HomeScreen(
                             testTag = "home_app_update_chip",
                         )
                     }
+                }
+            }
+        }
+
+        // Dedicated Quick Section Launchers (Channels, Movies, Series) opening each in its own screen
+        item(key = "home_quick_sections") {
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                modifier = Modifier.testTag("home_quick_sections"),
+            ) {
+                item(key = "quick_sec_live") {
+                    HomeInfoChip(
+                        icon = Icons.Default.LiveTv,
+                        title = strings.navLive,
+                        subtitle = if (strings.isArabic) "فتح شاشة القنوات" else "Open Channels",
+                        accent = LiveEmerald,
+                        onClick = onSeeAllLive,
+                        testTag = "home_open_live_screen",
+                    )
+                }
+                item(key = "quick_sec_movies") {
+                    HomeInfoChip(
+                        icon = Icons.Default.Movie,
+                        title = strings.navMovies,
+                        subtitle = if (strings.isArabic) "فتح مكتبة الأفلام" else "Open Movies",
+                        accent = PlexoCrimson,
+                        onClick = onSeeAllMovies,
+                        testTag = "home_open_movies_screen",
+                    )
+                }
+                item(key = "quick_sec_series") {
+                    HomeInfoChip(
+                        icon = Icons.Default.Tv,
+                        title = strings.navSeries,
+                        subtitle = if (strings.isArabic) "فتح مكتبة المسلسلات" else "Open Series",
+                        accent = RoyalGold,
+                        onClick = onSeeAllSeries,
+                        testTag = "home_open_series_screen",
+                    )
                 }
             }
         }
@@ -326,7 +399,7 @@ fun HomeScreen(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                 ) {
-                    items(watchHistory.take(12), key = { "${it.profileId}_${it.mediaId}" }) { h ->
+                    itemsIndexed(watchHistory.take(12), key = { idx, h -> "hist_${h.profileId}_${h.mediaId}_$idx" }) { _, h ->
                         val progress = if (h.durationMs > 0L) (h.positionMs.toFloat() / h.durationMs).coerceIn(0f, 1f) else 0f
                         var isHistoryFocused by remember { mutableStateOf(false) }
                         Card(
@@ -400,7 +473,7 @@ fun HomeScreen(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                 ) {
-                    items(pickedMovies, key = { "picked_m_${it.id}" }) { pick ->
+                    itemsIndexed(pickedMovies, key = { idx, pick -> "picked_m_${pick.id}_$idx" }) { _, pick ->
                         MediaPosterCard(
                             item = pick,
                             isFavorite = pick.id in favoriteIds,
@@ -427,7 +500,7 @@ fun HomeScreen(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                 ) {
-                    items(pickedSeries, key = { "picked_s_${it.id}" }) { pick ->
+                    itemsIndexed(pickedSeries, key = { idx, pick -> "picked_s_${pick.id}_$idx" }) { _, pick ->
                         MediaPosterCard(
                             item = pick,
                             isFavorite = pick.id in favoriteIds,
@@ -453,7 +526,7 @@ fun HomeScreen(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                 ) {
-                    items(favoriteItems, key = { it.id }) { fav ->
+                    itemsIndexed(favoriteItems, key = { idx, fav -> "home_fav_${fav.id}_$idx" }) { _, fav ->
                         MediaPosterCard(
                             item = fav,
                             isFavorite = true,

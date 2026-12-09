@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.NetworkCheck
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlaylistPlay
@@ -130,6 +131,7 @@ fun LoginScreen(
     ) -> Unit,
     onConnectDemo: () -> Unit,
     onOpenQrPairing: () -> Unit,
+    onOpenSpeedTest: () -> Unit = {},
     onUseSavedServer: (Long) -> Unit,
     onEditSavedServer: (serverId: Long, newName: String, newUsername: String, newPassword: String) -> Unit = { _, _, _, _ -> },
     onDeleteSavedServer: (Long) -> Unit = {},
@@ -259,15 +261,44 @@ fun LoginScreen(
                         }
                     }
 
-                    TextButton(
-                        onClick = { showGuide = !showGuide },
-                        modifier = Modifier
-                            .tvFocusHighlight(RoundedCornerShape(12.dp))
-                            .testTag("toggle_setup_guide"),
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Icon(Icons.Default.HelpOutline, contentDescription = strings.setupGuideTitle, tint = RoyalGold, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(strings.setupGuideAction, color = RoyalGold, style = MaterialTheme.typography.labelLarge)
+                        Surface(
+                            onClick = onOpenSpeedTest,
+                            color = ElevatedSlate.copy(alpha = 0.9f),
+                            border = BorderStroke(1.dp, ElectricSky.copy(alpha = 0.65f)),
+                            shape = RoundedCornerShape(20.dp),
+                            modifier = Modifier
+                                .tvFocusHighlight(RoundedCornerShape(20.dp))
+                                .testTag("login_speed_test_button"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(Icons.Default.NetworkCheck, contentDescription = strings.internetSpeedAction, tint = ElectricSky, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = strings.internetSpeedAction,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = ElectricSky,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        }
+
+                        TextButton(
+                            onClick = { showGuide = !showGuide },
+                            modifier = Modifier
+                                .tvFocusHighlight(RoundedCornerShape(12.dp))
+                                .testTag("toggle_setup_guide"),
+                        ) {
+                            Icon(Icons.Default.HelpOutline, contentDescription = strings.setupGuideTitle, tint = RoyalGold, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(strings.setupGuideAction, color = RoyalGold, style = MaterialTheme.typography.labelLarge)
+                        }
                     }
                 }
 

@@ -87,9 +87,10 @@ fun VlcVideoSurface(
         LibVLC(
             context,
             arrayListOf(
-                "--network-caching=2000",
-                "--live-caching=2000",
-                "--file-caching=1000",
+                "--avcodec-hw=any",
+                "--network-caching=3500",
+                "--live-caching=2500",
+                "--file-caching=2000",
                 "--http-reconnect",
                 "--no-stats",
             )
@@ -165,9 +166,12 @@ fun VlcVideoSurface(
                 Media(libVlc, Uri.parse(streamUrl.trim()))
             }
             media.setHWDecoderEnabled(true, false)
+            media.addOption(":avcodec-hw=any")
             if (isLive) {
-                media.addOption(":network-caching=2000")
+                media.addOption(":network-caching=2500")
                 media.addOption(":http-reconnect")
+            } else {
+                media.addOption(":network-caching=3500")
             }
             mediaPlayer.media = media
             media.release()

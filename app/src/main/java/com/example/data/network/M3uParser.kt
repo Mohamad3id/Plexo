@@ -6,6 +6,7 @@ import java.util.Locale
 
 object MediaGroupingUtils {
     private val qualityPatterns = listOf(
+        Regex("\\b(8k|4320p)\\b", RegexOption.IGNORE_CASE) to "8K UHD",
         Regex("\\b(4k|uhd|2160p)\\b", RegexOption.IGNORE_CASE) to "4K UHD",
         Regex("\\b(fhd|1080p|full\\s*hd)\\b", RegexOption.IGNORE_CASE) to "FHD 1080p",
         Regex("\\b(hd|720p)\\b", RegexOption.IGNORE_CASE) to "HD 720p",
@@ -14,7 +15,7 @@ object MediaGroupingUtils {
     )
 
     private val noiseRegex = Regex(
-        """(\[.*?]|\(.*?\)|\b(4k|uhd|2160p|fhd|1080p|hd|720p|sd|480p|hevc|h265|x265|x264|bluray|web-dl|webrip|multi|dual|sub|dub|ar|en|fr|مترجم|مدبلج|جودة عالية|نسخة)\b)""",
+        """(\[.*?]|\(.*?\)|\b(8k|4320p|4k|uhd|2160p|fhd|1080p|hd|720p|sd|480p|hevc|h265|x265|x264|bluray|web-dl|webrip|multi|dual|sub|dub|ar|en|fr|مترجم|مدبلج|جودة عالية|نسخة)\b)""",
         RegexOption.IGNORE_CASE
     )
 
@@ -27,7 +28,8 @@ object MediaGroupingUtils {
     }
 
     fun qualityRank(quality: String): Int = when {
-        quality.contains("4K", ignoreCase = true) || quality.contains("UHD", ignoreCase = true) -> 4
+        quality.contains("8K", ignoreCase = true) || quality.contains("4320", ignoreCase = true) -> 5
+        quality.contains("4K", ignoreCase = true) || quality.contains("UHD", ignoreCase = true) || quality.contains("2160", ignoreCase = true) -> 4
         quality.contains("FHD", ignoreCase = true) || quality.contains("1080", ignoreCase = true) -> 3
         quality.contains("HD", ignoreCase = true) || quality.contains("720", ignoreCase = true) -> 2
         else -> 1

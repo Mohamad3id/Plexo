@@ -151,8 +151,8 @@ class SystemPlaybackHandle(
 
     fun pause() {
         val mp = mediaPlayer ?: return
-        if (isPrepared && mp.isPlaying) {
-            runCatching {
+        runCatching {
+            if (isPrepared && mp.isPlaying) {
                 mp.pause()
                 onPlayingChanged?.invoke(false)
             }
@@ -161,19 +161,22 @@ class SystemPlaybackHandle(
 
     fun resume() {
         val mp = mediaPlayer
-        if (mp != null && isPrepared && !mp.isPlaying) {
+        if (mp != null) {
             runCatching {
-                mp.start()
-                onPlayingChanged?.invoke(true)
+                if (isPrepared && !mp.isPlaying) {
+                    mp.start()
+                    onPlayingChanged?.invoke(true)
+                }
             }
-        } else if (mp == null && currentUrl.isNotBlank()) {
+        } else if (currentUrl.isNotBlank()) {
             surfaceHolder?.let { createAndPrepare(currentUrl, it) }
         }
     }
 
     fun togglePlayPause(): Boolean {
         val mp = mediaPlayer ?: return false
-        return if (isPrepared && mp.isPlaying) {
+        val currentlyPlaying = runCatching { isPrepared && mp.isPlaying }.getOrDefault(false)
+        return if (currentlyPlaying) {
             pause()
             false
         } else {

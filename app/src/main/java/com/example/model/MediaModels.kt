@@ -23,6 +23,7 @@ enum class PicturePreset(
     VIVID_CINEMA(0.04f, 1.15f, 1.22f, 0.35f),
     ULTRA_SHARP_LIVE(0.06f, 1.24f, 1.16f, 0.75f),
     SPORT_MOTION(0.08f, 1.18f, 1.28f, 0.60f),
+    ULTRA_HDR(0.05f, 1.28f, 1.32f, 1.0f),
 }
 
 enum class AppLanguage {

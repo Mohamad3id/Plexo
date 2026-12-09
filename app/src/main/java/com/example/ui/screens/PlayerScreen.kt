@@ -2,7 +2,11 @@ package com.example.ui.screens
 
 import android.app.Activity
 import android.content.pm.ActivityInfo
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.RenderEffect
 import android.graphics.Typeface
+import android.os.Build
 import android.util.TypedValue
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -39,6 +43,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -246,9 +251,9 @@ fun PlayerScreen(
     var contrastBoost by remember { mutableFloatStateOf(initialPreset.contrast) }
     var saturationBoost by remember { mutableFloatStateOf(initialPreset.saturation) }
 
-    // Default to True Fullscreen Picture Mode (fill entire screen cleanly)
+    // Default to True Fullscreen Picture Mode + Auto-Landscape for Movies & Series
     var isImmersiveFullscreen by remember { mutableStateOf(true) }
-    var isLandscapeForced by remember { mutableStateOf(false) }
+    var isLandscapeForced by remember(config.mediaId, config.isLive) { mutableStateOf(!config.isLive) }
     var resizeMode by remember { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FILL) }
     var activeSheet by remember { mutableStateOf<PlayerSheetType?>(null) }
 
@@ -760,6 +765,32 @@ fun PlayerScreen(
             nextEpisodeThresholdMs > 0L &&
             remainingMs in 1L..nextEpisodeThresholdMs
 
+        val isHdrActive = picturePreset == PicturePreset.ULTRA_HDR || picturePreset == PicturePreset.VIVID_CINEMA
+        val effectiveContrast = if (picturePreset == PicturePreset.ULTRA_HDR) {
+            (contrastBoost * 1.12f).coerceIn(0.6f, 1.85f)
+        } else contrastBoost
+        val effectiveSaturation = if (picturePreset == PicturePreset.ULTRA_HDR) {
+            (saturationBoost * 1.15f).coerceIn(0.5f, 1.95f)
+        } else saturationBoost
+        val effectiveBrightness = if (picturePreset == PicturePreset.ULTRA_HDR) {
+            (brightnessBoost + 0.04f).coerceIn(-0.4f, 0.35f)
+        } else brightnessBoost
+
+        val hdrColorMatrix = remember(effectiveBrightness, effectiveContrast, effectiveSaturation) {
+            val satMatrix = ColorMatrix().apply { setSaturation(effectiveSaturation) }
+            val translate = ((-0.5f * effectiveContrast + 0.5f) * 255f) + (effectiveBrightness * 255f)
+            val toneMatrix = ColorMatrix(
+                floatArrayOf(
+                    effectiveContrast, 0f, 0f, 0f, translate,
+                    0f, effectiveContrast, 0f, 0f, translate,
+                    0f, 0f, effectiveContrast, 0f, translate,
+                    0f, 0f, 0f, 1f, 0f,
+                )
+            )
+            satMatrix.postConcat(toneMatrix)
+            satMatrix
+        }
+
         if (playerEngine == PlayerEngineMode.EXOPLAYER) {
             AndroidView(
                 factory = { ctx ->
@@ -787,6 +818,13 @@ fun PlayerScreen(
                                 )
                             )
                         }
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            setRenderEffect(
+                                RenderEffect.createColorFilterEffect(
+                                    ColorMatrixColorFilter(hdrColorMatrix)
+                                )
+                            )
+                        }
                         playerViewRef = this
                     }
                 },
@@ -795,6 +833,15 @@ fun PlayerScreen(
                     pv.isFocusable = false
                     pv.isFocusableInTouchMode = false
                     pv.resizeMode = resizeMode
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        val isNeutral = effectiveBrightness == 0f &&
+                            kotlin.math.abs(effectiveContrast - 1f) < 0.01f &&
+                            kotlin.math.abs(effectiveSaturation - 1f) < 0.01f
+                        pv.setRenderEffect(
+                            if (isNeutral) null
+                            else RenderEffect.createColorFilterEffect(ColorMatrixColorFilter(hdrColorMatrix))
+                        )
+                    }
                     pv.subtitleView?.apply {
                         setApplyEmbeddedStyles(false)
                         setApplyEmbeddedFontSizes(false)
@@ -873,19 +920,19 @@ fun PlayerScreen(
             )
         }
 
-        // Subtle brightness/contrast/saturation visual enhancement layer
-        if (brightnessBoost != 0f || contrastBoost > 1.05f || saturationBoost != 1.0f) {
-            val warmOverlay = if (saturationBoost > 1.05f) {
-                RoyalGold.copy(alpha = ((saturationBoost - 1.0f) * 0.14f).coerceIn(0f, 0.08f))
+        // Dual-stage HDR / contrast / brightness / saturation enhancement overlay (works on all Android versions & engines)
+        if (effectiveBrightness != 0f || effectiveContrast > 1.03f || effectiveSaturation != 1.0f || isHdrActive) {
+            val warmOverlay = if (effectiveSaturation > 1.05f) {
+                RoyalGold.copy(alpha = ((effectiveSaturation - 1.0f) * 0.16f).coerceIn(0f, 0.10f))
             } else Color.Transparent
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
                         when {
-                            brightnessBoost > 0f -> Color.White.copy(alpha = (brightnessBoost * 0.28f).coerceIn(0f, 0.18f))
-                            brightnessBoost < 0f -> Color.Black.copy(alpha = ((-brightnessBoost) * 0.50f).coerceIn(0f, 0.50f))
-                            contrastBoost > 1.05f -> Color.Black.copy(alpha = ((contrastBoost - 1.0f) * 0.14f).coerceIn(0f, 0.10f))
+                            effectiveBrightness > 0f -> Color.White.copy(alpha = (effectiveBrightness * 0.28f).coerceIn(0f, 0.18f))
+                            effectiveBrightness < 0f -> Color.Black.copy(alpha = ((-effectiveBrightness) * 0.50f).coerceIn(0f, 0.50f))
+                            effectiveContrast > 1.03f -> Color.Black.copy(alpha = ((effectiveContrast - 1.0f) * 0.16f).coerceIn(0f, 0.12f))
                             else -> Color.Transparent
                         }
                     )
@@ -1243,36 +1290,20 @@ fun PlayerScreen(
                     }
                 }
 
-                // Center Play/Seek or Channel Up/Down Controls
-                if (!isLocked) {
+                // Center Play/Seek Controls for Movies & Series only (Live TV hides Pause/Stop and side arrows cleanly)
+                if (!isLocked && !config.isLive) {
                     Row(
                         modifier = Modifier.align(Alignment.Center),
                         horizontalArrangement = Arrangement.spacedBy(20.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (config.isLive && previousLiveChannel != null && onPreviousChannel != null) {
-                            IconButton(
-                                onClick = {
-                                    interactionSeq++
-                                    channelHudSeq++
-                                    onPreviousChannel()
-                                },
-                                modifier = Modifier
-                                    .size(56.dp)
-                                    .tvFocusHighlight(CircleShape)
-                                    .testTag("player_prev_channel"),
-                            ) {
-                                Icon(Icons.Default.KeyboardArrowUp, contentDescription = strings.previousChannelLabel, tint = RoyalGold, modifier = Modifier.size(38.dp))
-                            }
-                        } else if (!config.isLive) {
-                            IconButton(
-                                onClick = { seekToAction(currentPosMs - 10_000L) },
-                                modifier = Modifier
-                                    .size(52.dp)
-                                    .tvFocusHighlight(CircleShape),
-                            ) {
-                                Icon(Icons.Default.Replay10, contentDescription = "-10s", tint = Color.White, modifier = Modifier.size(34.dp))
-                            }
+                        IconButton(
+                            onClick = { seekToAction(currentPosMs - 10_000L) },
+                            modifier = Modifier
+                                .size(52.dp)
+                                .tvFocusHighlight(CircleShape),
+                        ) {
+                            Icon(Icons.Default.Replay10, contentDescription = "-10s", tint = Color.White, modifier = Modifier.size(34.dp))
                         }
 
                         Surface(
@@ -1295,31 +1326,17 @@ fun PlayerScreen(
                             }
                         }
 
-                        if (config.isLive && nextLiveChannel != null && onNextChannel != null) {
-                            IconButton(
-                                onClick = {
-                                    interactionSeq++
-                                    channelHudSeq++
-                                    onNextChannel()
-                                },
-                                modifier = Modifier
-                                    .size(56.dp)
-                                    .tvFocusHighlight(CircleShape)
-                                    .testTag("player_next_channel"),
-                            ) {
-                                Icon(Icons.Default.KeyboardArrowDown, contentDescription = strings.nextChannelLabel, tint = LiveEmerald, modifier = Modifier.size(38.dp))
-                            }
-                        } else if (!config.isLive) {
-                            IconButton(
-                                onClick = { seekToAction(currentPosMs + 10_000L) },
-                                modifier = Modifier
-                                    .size(52.dp)
-                                    .tvFocusHighlight(CircleShape),
-                            ) {
-                                Icon(Icons.Default.Forward10, contentDescription = "+10s", tint = Color.White, modifier = Modifier.size(34.dp))
-                            }
+                        IconButton(
+                            onClick = { seekToAction(currentPosMs + 10_000L) },
+                            modifier = Modifier
+                                .size(52.dp)
+                                .tvFocusHighlight(CircleShape),
+                        ) {
+                            Icon(Icons.Default.Forward10, contentDescription = "+10s", tint = Color.White, modifier = Modifier.size(34.dp))
                         }
                     }
+                }
+                if (!isLocked) {
 
                     // Bottom Scrubber, Prev/Current/Next Live Bar & Quick Settings
                     Column(
@@ -1624,6 +1641,19 @@ fun PlayerScreen(
                             }
                         }
 
+                        val sheetBouquetListState = rememberLazyListState()
+                        val sheetChannelListState = rememberLazyListState()
+                        LaunchedEffect(activeSheet, config.mediaId, selectedSheetBouquet) {
+                            val bqIdx = sheetBouquets.indexOf(selectedSheetBouquet)
+                            if (bqIdx >= 0) {
+                                runCatching { sheetBouquetListState.scrollToItem(bqIdx) }
+                            }
+                            val chIdx = sheetChannels.indexOfFirst { it.id == config.mediaId }
+                            if (chIdx >= 0) {
+                                runCatching { sheetChannelListState.scrollToItem(chIdx) }
+                            }
+                        }
+
                         // Full-Height Transparent Bouquets & Channels Columns over Live Video
                         BoxWithConstraints(
                             modifier = Modifier
@@ -1636,6 +1666,7 @@ fun PlayerScreen(
                             Row(modifier = Modifier.fillMaxSize()) {
                                 // Bouquets transparent column
                                 LazyColumn(
+                                    state = sheetBouquetListState,
                                     modifier = Modifier
                                         .width(bouquetWidth)
                                         .fillMaxHeight()
@@ -1643,7 +1674,7 @@ fun PlayerScreen(
                                     contentPadding = PaddingValues(8.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
-                                    items(sheetBouquets, key = { "pl_bq_$it" }) { bq ->
+                                    itemsIndexed(sheetBouquets, key = { idx, bq -> "pl_bq_${bq}_$idx" }) { _, bq ->
                                         val selected = bq == selectedSheetBouquet
                                         val bqCount = if (bq == strings.allLabel) liveChannels.size else (sheetBouquetCounts[bq] ?: 0)
                                         val displayBq = if (bq == strings.allLabel) bq else LocalMetadataTranslator.translateLabel(bq, strings.isArabic)
@@ -1682,6 +1713,7 @@ fun PlayerScreen(
 
                                 // Channels transparent column
                                 LazyColumn(
+                                    state = sheetChannelListState,
                                     modifier = Modifier
                                         .weight(1f)
                                         .fillMaxHeight()
@@ -1689,7 +1721,7 @@ fun PlayerScreen(
                                     contentPadding = PaddingValues(8.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    itemsIndexed(sheetChannels, key = { _, ch -> "pl_ch_${ch.id}" }) { idx, ch ->
+                                    itemsIndexed(sheetChannels, key = { idx, ch -> "pl_ch_${ch.id}_$idx" }) { idx, ch ->
                                         val isCurrent = ch.id == config.mediaId
                                         Card(
                                             modifier = Modifier
@@ -2184,6 +2216,13 @@ fun PlayerScreen(
                                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                             PicturePreset.entries.forEach { preset ->
                                                 val isSelected = picturePreset == preset
+                                                val presetLabel = when (preset) {
+                                                    PicturePreset.ULTRA_HDR -> strings.ultraHdrPresetLabel
+                                                    PicturePreset.ULTRA_SHARP_LIVE -> if (strings.isArabic) "فائق الوضوح" else "Ultra Crisp"
+                                                    PicturePreset.VIVID_CINEMA -> if (strings.isArabic) "سينمائي HDR" else "Vivid Cinema"
+                                                    PicturePreset.SPORT_MOTION -> if (strings.isArabic) "رياضي حيوي" else "Sport Motion"
+                                                    PicturePreset.STANDARD -> if (strings.isArabic) "قياسي" else "Standard"
+                                                }
                                                 FilterChip(
                                                     selected = isSelected,
                                                     onClick = {
@@ -2193,7 +2232,7 @@ fun PlayerScreen(
                                                         saturationBoost = preset.saturation
                                                         onPersistPreferences(preset, playbackSpeed, qualityCap.label)
                                                     },
-                                                    label = { Text(preset.name.replace('_', ' ')) },
+                                                    label = { Text(presetLabel, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium) },
                                                     colors = FilterChipDefaults.filterChipColors(
                                                         selectedContainerColor = LiveEmerald,
                                                         selectedLabelColor = ObsidianBlack,

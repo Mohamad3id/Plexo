@@ -25,8 +25,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -479,7 +480,7 @@ fun SmartSearchScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.weight(1f),
             ) {
-                items(filteredItems, key = { it.id }) { item ->
+                gridItemsIndexed(filteredItems, key = { idx, item -> "search_res_${item.id}_$idx" }) { _, item ->
                     MediaPosterCard(
                         item = item,
                         isFavorite = item.id in favoriteIds,
@@ -499,7 +500,7 @@ fun SmartSearchScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.weight(1f),
             ) {
-                items(peopleList, key = { it.first }) { (name, isDirector, count) ->
+                itemsIndexed(peopleList, key = { idx, p -> "person_${p.first}_$idx" }) { _, (name, isDirector, count) ->
                     val displayName = LocalMetadataTranslator.translateBilingualName(name, strings.isArabic)
                     Card(
                         modifier = Modifier

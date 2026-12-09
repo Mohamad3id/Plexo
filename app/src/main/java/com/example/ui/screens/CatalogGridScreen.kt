@@ -20,16 +20,22 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ChildCare
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -37,6 +43,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -50,6 +57,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -67,6 +75,7 @@ import com.example.model.MediaType
 import com.example.model.OriginRegion
 import com.example.ui.components.MediaPosterCard
 import com.example.ui.components.SectionHeader
+import com.example.ui.components.TvOkTextField
 import com.example.ui.components.UnifiedFilterModal
 import com.example.ui.components.tvFocusHighlight
 import com.example.ui.theme.BorderSubtle
@@ -92,6 +101,10 @@ fun CatalogGridScreen(
     isKidsMode: Boolean = false,
     lockedCategories: Set<String> = emptySet(),
     unlockedCategories: Set<String> = emptySet(),
+    initialCategory: String? = null,
+    gridState: LazyGridState = rememberLazyGridState(),
+    onCategoryChanged: (String) -> Unit = {},
+    onBack: () -> Unit = {},
     onRequestUnlockCategory: (String) -> Unit = {},
     onSelectMedia: (String) -> Unit,
     onPlayNow: (MediaItem) -> Unit = {},
@@ -113,8 +126,10 @@ fun CatalogGridScreen(
         listOf(strings.allLabel) + visibleCats
     }
     var selectedCategory by remember(mediaType, strings.allLabel) {
-        mutableStateOf(strings.allLabel)
+        val validInitial = initialCategory?.takeIf { it.isNotBlank() && it in categories }
+        mutableStateOf(validInitial ?: strings.allLabel)
     }
+    var scopedSearchQuery by remember(mediaType) { mutableStateOf("") }
     var sortMode by remember(mediaType) { mutableStateOf(CatalogSortMode.SERVER_ORDER) }
     var quickFilter by remember(mediaType) { mutableStateOf(CatalogQuickFilter.ALL) }
     var originFilter by remember(mediaType) { mutableStateOf(OriginRegion.ALL) }
@@ -158,8 +173,9 @@ fun CatalogGridScreen(
         genreFilter,
         yearFilter,
         minRating,
+        scopedSearchQuery,
     ) {
-        CategoryOrderHelper.applyCatalogSortAndFilter(
+        val base = CategoryOrderHelper.applyCatalogSortAndFilter(
             items = orderedItems,
             sortMode = sortMode,
             quickFilter = quickFilter,
@@ -171,9 +187,12 @@ fun CatalogGridScreen(
             originFilter = originFilter,
             genreFilter = genreFilter,
         )
+        val trimmedQuery = scopedSearchQuery.trim()
+        if (trimmedQuery.isEmpty()) base
+        else base.filter { LocalMetadataTranslator.matchesBilingualSearch(it, trimmedQuery) }
     }
 
-    val activeFilterCount = remember(quickFilter, originFilter, genreFilter, yearFilter, minRating, sortMode) {
+    val activeFilterCount = remember(quickFilter, originFilter, genreFilter, yearFilter, minRating, sortMode, scopedSearchQuery) {
         var count = 0
         if (quickFilter != CatalogQuickFilter.ALL) count++
         if (originFilter != OriginRegion.ALL) count++
@@ -181,6 +200,7 @@ fun CatalogGridScreen(
         if (yearFilter != "ALL") count++
         if (minRating > 0.0) count++
         if (sortMode != CatalogSortMode.SERVER_ORDER) count++
+        if (scopedSearchQuery.isNotBlank()) count++
         count
     }
 
@@ -251,6 +271,22 @@ fun CatalogGridScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(ElevatedSlate)
+                            .tvFocusHighlight(CircleShape, borderColor = LiveEmerald)
+                            .testTag("catalog_back_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = strings.backLabel,
+                            tint = TextPrimary,
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
                     Surface(
                         color = accentColor.copy(alpha = 0.22f),
                         shape = MaterialTheme.shapes.small,
@@ -308,6 +344,96 @@ fun CatalogGridScreen(
             }
         }
 
+        // Scoped Bilingual Search Bar (Searches ONLY Movies inside Movies, ONLY Series inside Series)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            TvOkTextField(
+                value = scopedSearchQuery,
+                onValueChange = { scopedSearchQuery = it },
+                label = if (isMovies) strings.searchMoviesOnlyHint else strings.searchSeriesOnlyHint,
+                strings = strings,
+                leadingIcon = Icons.Default.Search,
+                testTag = if (isMovies) "movies_scoped_search_input" else "series_scoped_search_input",
+                modifier = Modifier.weight(1f),
+            )
+            if (scopedSearchQuery.isNotEmpty()) {
+                IconButton(
+                    onClick = { scopedSearchQuery = "" },
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(ElevatedSlate)
+                        .tvFocusHighlight(CircleShape)
+                        .testTag("catalog_search_clear"),
+                ) {
+                    Icon(Icons.Default.Close, contentDescription = strings.cancelLabel, tint = TextSecondary)
+                }
+            }
+        }
+
+        // Clear Horizontal Category Names Strip
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("catalog_horizontal_categories"),
+        ) {
+            itemsIndexed(categories, key = { idx, cat -> "hcat_${cat}_$idx" }) { _, category ->
+                val isAll = category == strings.allLabel
+                val isCatLocked = !isAll && category in lockedCategories && category !in unlockedCategories
+                val selected = selectedCategory == category
+                val count = if (isAll) orderedItems.size else (categoryCounts[category.trim()] ?: 0)
+                val displayCat = remember(category, strings.isArabic) {
+                    if (isAll) category
+                    else LocalMetadataTranslator.translateLabel(category, strings.isArabic)
+                }
+                Surface(
+                    onClick = {
+                        if (isCatLocked) {
+                            onRequestUnlockCategory(category)
+                        } else {
+                            selectedCategory = category
+                            onCategoryChanged(category)
+                        }
+                    },
+                    color = if (selected) LiveEmerald else ElevatedSlate,
+                    border = BorderStroke(
+                        width = if (selected) 1.5.dp else 1.dp,
+                        color = when {
+                            isCatLocked -> ErrorRose.copy(alpha = 0.7f)
+                            selected -> LiveEmerald
+                            else -> BorderSubtle.copy(alpha = 0.7f)
+                        },
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.tvFocusHighlight(RoundedCornerShape(12.dp), borderColor = LiveEmerald),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        if (isCatLocked) {
+                            Icon(Icons.Default.Lock, contentDescription = strings.lockedBadge, tint = RoyalGold, modifier = Modifier.size(14.dp))
+                        }
+                        Text(
+                            text = "$displayCat ($count)",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (selected) ObsidianBlack else TextPrimary,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+
         // Sideways Layout: Side Vertical Categories Panel + Main Poster Grid beside it
         BoxWithConstraints(
             modifier = Modifier
@@ -351,7 +477,7 @@ fun CatalogGridScreen(
                             .fillMaxSize()
                             .testTag("catalog_side_categories"),
                     ) {
-                        items(categories, key = { "cat_$it" }) { category ->
+                        itemsIndexed(categories, key = { idx, cat -> "cat_${cat}_$idx" }) { _, category ->
                             val isAll = category == strings.allLabel
                             val isCatLocked = !isAll &&
                                 category in lockedCategories &&
@@ -365,8 +491,12 @@ fun CatalogGridScreen(
 
                             Surface(
                                 onClick = {
-                                    if (isCatLocked) onRequestUnlockCategory(category)
-                                    else selectedCategory = category
+                                    if (isCatLocked) {
+                                        onRequestUnlockCategory(category)
+                                    } else {
+                                        selectedCategory = category
+                                        onCategoryChanged(category)
+                                    }
                                 },
                                 color = if (selected) accentColor else ElevatedSlate,
                                 border = BorderStroke(
@@ -420,6 +550,7 @@ fun CatalogGridScreen(
 
                 // End Pane: Poster Grid + Inline Latest / Section Favorites Strips
                 LazyVerticalGrid(
+                    state = gridState,
                     columns = GridCells.Adaptive(minSize = if (isWide) 154.dp else 118.dp),
                     contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 24.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -455,7 +586,7 @@ fun CatalogGridScreen(
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
                                 ) {
-                                    items(sectionFavorites.take(12), key = { "sec_fav_${it.id}" }) { fav ->
+                                    itemsIndexed(sectionFavorites.take(12), key = { idx, fav -> "sec_fav_${fav.id}_$idx" }) { _, fav ->
                                         MediaPosterCard(
                                             item = fav,
                                             isFavorite = true,
@@ -487,7 +618,7 @@ fun CatalogGridScreen(
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
                                 ) {
-                                    items(latestAddedStrip, key = { "sec_latest_${it.id}" }) { latest ->
+                                    itemsIndexed(latestAddedStrip, key = { idx, latest -> "sec_latest_${latest.id}_$idx" }) { _, latest ->
                                         MediaPosterCard(
                                             item = latest,
                                             isFavorite = latest.id in favoriteIds,
@@ -525,7 +656,7 @@ fun CatalogGridScreen(
                             }
                         }
                     } else {
-                        items(filtered, key = { it.id }) { item ->
+                        gridItemsIndexed(filtered, key = { idx, item -> "grid_${item.id}_$idx" }) { _, item ->
                             MediaPosterCard(
                                 item = item,
                                 isFavorite = item.id in favoriteIds,

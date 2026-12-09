@@ -22,13 +22,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.ChildCare
@@ -117,6 +120,12 @@ fun LiveTvScreen(
     scheduledReminderIds: Set<String> = emptySet(),
     lockedCategories: Set<String> = emptySet(),
     unlockedCategories: Set<String> = emptySet(),
+    initialChannelId: String? = null,
+    initialCategory: String? = null,
+    bouquetListState: LazyListState = rememberLazyListState(),
+    channelListState: LazyListState = rememberLazyListState(),
+    onBack: () -> Unit = {},
+    onPreviewChannelChanged: (MediaItem) -> Unit = {},
     onLoadEpgForChannels: (List<MediaItem>) -> Unit = {},
     onToggleReminder: (MediaItem, EpgProgram) -> Unit = { _, _ -> },
     onRequestUnlockCategory: (String) -> Unit = {},
@@ -151,8 +160,14 @@ fun LiveTvScreen(
         }
     }
 
-    var selectedCategory by remember(strings.allLabel) {
-        mutableStateOf(strings.allLabel)
+    val savedChannelFallbackCat = remember(initialChannelId, initialCategory, channels) {
+        initialCategory?.trim()?.takeIf { it.isNotBlank() }
+            ?: initialChannelId?.let { id -> channels.firstOrNull { it.id == id }?.categoryName?.trim() }
+    }
+
+    var selectedCategory by remember(strings.allLabel, savedChannelFallbackCat) {
+        val validCat = savedChannelFallbackCat?.takeIf { cat -> bouquetEntries.any { it.first == cat } }
+        mutableStateOf(validCat ?: strings.allLabel)
     }
     var showListsOverlay by remember { mutableStateOf(true) }
 
@@ -168,7 +183,7 @@ fun LiveTvScreen(
     }
 
     // Track explicit channel clicked for live inline preview; second click opens Fullscreen.
-    var previewChannelId by remember { mutableStateOf<String?>(null) }
+    var previewChannelId by remember(initialChannelId) { mutableStateOf(initialChannelId) }
     val resolvedPreviewId = previewChannelId?.takeIf { id -> filtered.any { it.id == id } }
         ?: filtered.firstOrNull()?.id
     val activeIndex = remember(filtered, resolvedPreviewId) {
@@ -181,6 +196,22 @@ fun LiveTvScreen(
     val nextChannel = if (filtered.size > 1) {
         filtered[(activeIndex + 1) % filtered.size]
     } else null
+
+    // Restore and keep bouquet + channel lists scrolled directly to active channel & bouquet
+    LaunchedEffect(selectedCategory, resolvedPreviewId, showListsOverlay) {
+        if (showListsOverlay) {
+            val bqIdx = bouquetEntries.indexOfFirst { it.first == selectedCategory }
+            if (bqIdx >= 0) {
+                runCatching { bouquetListState.scrollToItem(bqIdx) }
+            }
+            if (resolvedPreviewId != null) {
+                val chIdx = filtered.indexOfFirst { it.id == resolvedPreviewId }
+                if (chIdx >= 0) {
+                    runCatching { channelListState.scrollToItem(chIdx) }
+                }
+            }
+        }
+    }
 
     var isPreviewMuted by remember { mutableStateOf(false) }
 
@@ -305,8 +336,74 @@ fun LiveTvScreen(
                 )
         )
 
-        // Layer 2: Full-Screen Transparent Overlays (Kids banner + Bouquets + Channels + Preview EPG)
+        // Layer 2: Full-Screen Transparent Overlays (Back Header + Horizontal Bouquets + Bouquets + Channels + Preview EPG)
         Column(modifier = Modifier.fillMaxSize()) {
+            // Compact Top Dedicated Header with Back + Horizontal Bouquet Strip
+            if (showListsOverlay) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(ObsidianBlack.copy(alpha = 0.50f))
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(MidnightSurface.copy(alpha = 0.72f))
+                            .tvFocusHighlight(CircleShape, borderColor = LiveEmerald)
+                            .testTag("live_back_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = strings.backLabel,
+                            tint = TextPrimary,
+                        )
+                    }
+
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("live_horizontal_bouquet_strip"),
+                    ) {
+                        itemsIndexed(bouquetEntries, key = { idx, entry -> "hbouquet_${entry.first}_$idx" }) { _, (key, label, count) ->
+                            val selected = selectedCategory == key
+                            val isLockedBouquet = key in lockedCategories && key !in unlockedCategories
+                            val localizedLabel = remember(label, strings.isArabic) {
+                                if (key == favFilterKey || key == strings.allLabel) label
+                                else LocalMetadataTranslator.translateLabel(label, strings.isArabic)
+                            }
+                            Surface(
+                                onClick = {
+                                    if (isLockedBouquet) onRequestUnlockCategory(key)
+                                    else selectedCategory = key
+                                },
+                                color = if (selected) LiveEmerald else MidnightSurface.copy(alpha = 0.65f),
+                                border = BorderStroke(
+                                    width = if (selected) 1.5.dp else 1.dp,
+                                    color = if (selected) LiveEmerald else BorderSubtle.copy(alpha = 0.55f),
+                                ),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp), borderColor = LiveEmerald),
+                            ) {
+                                Text(
+                                    text = "$localizedLabel ($count)",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (selected) ObsidianBlack else TextPrimary,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             if (isKidsMode) {
                 Surface(
                     color = ObsidianBlack.copy(alpha = 0.52f),
@@ -372,13 +469,14 @@ fun LiveTvScreen(
                         HorizontalDivider(color = BorderSubtle.copy(alpha = 0.4f))
 
                         LazyColumn(
+                            state = bouquetListState,
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier
                                 .fillMaxSize()
                                 .testTag("live_bouquets_list"),
                         ) {
-                            items(bouquetEntries, key = { "bouquet_${it.first}" }) { (key, label, count) ->
+                            itemsIndexed(bouquetEntries, key = { idx, entry -> "bouquet_${entry.first}_$idx" }) { _, (key, label, count) ->
                                 val selected = selectedCategory == key
                                 val isLockedBouquet = key in lockedCategories && key !in unlockedCategories
                                 val localizedLabel = remember(label, strings.isArabic) {
@@ -488,13 +586,14 @@ fun LiveTvScreen(
                             }
                         } else {
                             LazyColumn(
+                                state = channelListState,
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .testTag("live_channels_list"),
                             ) {
-                                itemsIndexed(filtered, key = { _, it -> it.id }) { idx, ch ->
+                                itemsIndexed(filtered, key = { idx, it -> "live_ch_${it.id}_$idx" }) { idx, ch ->
                                     val isFav = ch.id in favoriteIds
                                     val isPreviewing = ch.id == currentChannel?.id
                                     val localizedCat = remember(ch.categoryName, strings.isArabic) {
@@ -512,6 +611,7 @@ fun LiveTvScreen(
                                                     openFullscreenChannel(ch)
                                                 } else {
                                                     previewChannelId = ch.id
+                                                    onPreviewChannelChanged(ch)
                                                 }
                                             },
                                             color = if (isPreviewing) ObsidianBlack.copy(alpha = 0.58f) else MidnightSurface.copy(alpha = 0.38f),

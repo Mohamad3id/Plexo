@@ -29,9 +29,11 @@ import com.example.data.translation.LocalMetadataTranslator
 import com.example.data.translation.MetadataTranslationRepository
 import com.example.model.AppLanguage
 import com.example.model.AuthMethod
+import com.example.model.CategoryOrderHelper
 import com.example.model.EpisodeItem
 import com.example.model.MediaItem
 import com.example.model.MediaType
+import com.example.model.OriginRegion
 import com.example.model.PersonCredits
 import com.example.model.PicturePreset
 import com.example.model.PlexoAppTheme
@@ -721,7 +723,15 @@ class PlexoRepository(private val context: Context) {
 
     suspend fun getServerVersionsFor(item: MediaItem, isArabic: Boolean): List<ServerVersion> {
         val entities = dao.getVersionsByGroupKey(item.serverId, item.groupKey)
-        return entities
+        val targetCat = item.categoryName.trim()
+        val scoped = if (targetCat.isNotBlank()) {
+            entities.filter { it.categoryName.trim().equals(targetCat, ignoreCase = true) }
+                .ifEmpty { listOfNotNull(entities.firstOrNull { it.id == item.id }) }
+        } else {
+            entities
+        }
+        return scoped
+            .distinctBy { it.streamUrl.trim().ifBlank { it.id } }
             .map { e ->
                 ServerVersion(
                     mediaId = e.id,
@@ -738,19 +748,51 @@ class PlexoRepository(private val context: Context) {
     }
 
     fun findSimilarItems(target: MediaItem, allItems: List<MediaItem>): List<MediaItem> {
-        val targetGenres = target.genres.map { it.lowercase() }.toSet()
+        val targetGenres = target.genres.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
+        val targetCat = target.categoryName.trim().lowercase()
+        val targetOrigin = CategoryOrderHelper.detectOrigin(target)
         return allItems
-            .filter { it.id != target.id && it.groupKey != target.groupKey && it.type != MediaType.LIVE }
+            .asSequence()
+            .filter { it.id != target.id && it.groupKey != target.groupKey && it.type == target.type && it.type != MediaType.LIVE }
             .map { candidate ->
-                val genreOverlap = candidate.genres.count { it.lowercase() in targetGenres }
-                val directorMatch = if (target.director.isNotBlank() && candidate.director.equals(target.director, true)) 2 else 0
-                val typeBonus = if (candidate.type == target.type) 1 else 0
-                candidate to (genreOverlap * 3 + directorMatch + typeBonus)
+                val candOrigin = CategoryOrderHelper.detectOrigin(candidate)
+                if (targetOrigin != OriginRegion.ALL && candOrigin != OriginRegion.ALL && candOrigin != targetOrigin) {
+                    return@map candidate to -1
+                }
+                var score = 0
+                if (targetOrigin != OriginRegion.ALL && candOrigin == targetOrigin) {
+                    score += 10
+                }
+                if (targetCat.isNotBlank() && candidate.categoryName.trim().equals(targetCat, ignoreCase = true)) {
+                    score += 5
+                }
+                val genreOverlap = candidate.genres.count { g ->
+                    val gl = g.trim().lowercase()
+                    gl in targetGenres || targetGenres.any { tg -> CategoryOrderHelper.matchesGenre(candidate, tg) }
+                }
+                score += genreOverlap * 4
+                if (target.director.isNotBlank() && candidate.director.equals(target.director, ignoreCase = true)) {
+                    score += 3
+                }
+                val yearDiff = kotlin.math.abs(candidate.year - target.year)
+                score += when {
+                    yearDiff <= 2 -> 4
+                    yearDiff <= 5 -> 2
+                    yearDiff > 15 -> -2
+                    else -> 0
+                }
+                candidate to score
             }
             .filter { it.second > 0 }
-            .sortedByDescending { it.second }
+            .sortedWith(
+                compareByDescending<Pair<MediaItem, Int>> { it.second }
+                    .thenBy { kotlin.math.abs(it.first.year - target.year) }
+                    .thenByDescending { it.first.rating }
+            )
             .map { it.first }
+            .distinctBy { it.groupKey }
             .take(12)
+            .toList()
     }
 
     fun getPersonCredits(personName: String, isDirector: Boolean, allItems: List<MediaItem>): PersonCredits {

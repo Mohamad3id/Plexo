@@ -32,6 +32,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
@@ -96,6 +98,7 @@ import com.example.ui.components.PlexoTopBar
 import com.example.ui.components.ProfileManagerSheet
 import com.example.ui.components.QrPairingSheet
 import com.example.ui.components.QrSheetTab
+import com.example.ui.components.ScreenCastSheet
 import com.example.ui.components.TopNavTabItem
 import com.example.ui.components.rememberIsTvDevice
 import com.example.ui.components.tvFocusHighlight
@@ -104,6 +107,7 @@ import com.example.ui.screens.CatalogGridScreen
 import com.example.ui.screens.DownloadsScreen
 import com.example.ui.screens.FavoritesScreen
 import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.InternetSpeedScreen
 import com.example.ui.screens.LiveTvScreen
 import com.example.ui.screens.LoginScreen
 import com.example.ui.screens.MediaDetailScreen
@@ -211,6 +215,10 @@ fun PlexoRootApp(
     val activeServer by viewModel.activeServer.collectAsStateWithLifecycle()
     val playerEngine by viewModel.playerEngine.collectAsStateWithLifecycle()
     val remoteShortcuts by viewModel.remoteShortcuts.collectAsStateWithLifecycle()
+    val lastLiveChannelId by viewModel.lastLiveChannelId.collectAsStateWithLifecycle()
+    val lastLiveCategory by viewModel.lastLiveCategory.collectAsStateWithLifecycle()
+    val lastMovieCategory by viewModel.lastMovieCategory.collectAsStateWithLifecycle()
+    val lastSeriesCategory by viewModel.lastSeriesCategory.collectAsStateWithLifecycle()
     val weatherInfo by viewModel.weatherInfo.collectAsStateWithLifecycle()
     val appUpdateInfo by viewModel.appUpdateInfo.collectAsStateWithLifecycle()
     val appUpdateDialogVisible by viewModel.appUpdateDialogVisible.collectAsStateWithLifecycle()
@@ -259,6 +267,8 @@ fun PlexoRootApp(
     var showSettingsScreen by remember { mutableStateOf(false) }
     var showDownloadsScreen by remember { mutableStateOf(false) }
     var showProfileDetailsScreen by remember { mutableStateOf(false) }
+    var showSpeedTestScreen by remember { mutableStateOf(false) }
+    var showScreenCastSheet by remember { mutableStateOf(false) }
     var showProfileSheet by remember { mutableStateOf(false) }
     var showNotificationsSheet by remember { mutableStateOf(false) }
     var showQrPairingSheet by remember { mutableStateOf(false) }
@@ -267,6 +277,11 @@ fun PlexoRootApp(
     var pendingSwitchProfileId by remember { mutableStateOf<Long?>(null) }
     var pinDialogError by remember { mutableStateOf<String?>(null) }
     var lastHomeBackPressMs by remember { mutableLongStateOf(0L) }
+
+    val movieGridState = rememberLazyGridState()
+    val seriesGridState = rememberLazyGridState()
+    val liveBouquetListState = rememberLazyListState()
+    val liveChannelListState = rememberLazyListState()
 
     val unlockedVisibleCatalog = remember(visibleCatalog, lockedCategories, unlockedCategories) {
         if (lockedCategories.isEmpty()) {
@@ -288,6 +303,8 @@ fun PlexoRootApp(
             showSettingsScreen = false
             showDownloadsScreen = false
             showProfileDetailsScreen = false
+            showSpeedTestScreen = false
+            showScreenCastSheet = false
             showProfileSheet = false
             showNotificationsSheet = false
             showQrPairingSheet = false
@@ -351,6 +368,8 @@ fun PlexoRootApp(
         showSettingsScreen = false
         showDownloadsScreen = false
         showProfileDetailsScreen = false
+        showSpeedTestScreen = false
+        showScreenCastSheet = false
         showQrPairingSheet = false
         viewModel.switchServerLogout()
     }
@@ -564,6 +583,15 @@ fun PlexoRootApp(
                 onRefreshServer = { viewModel.refreshServerCatalog() },
                 onClose = { viewModel.closePlayer() },
             )
+        } else if (showSpeedTestScreen) {
+            Scaffold(containerColor = ObsidianBlack) { innerPadding ->
+                Box(modifier = Modifier.padding(innerPadding)) {
+                    InternetSpeedScreen(
+                        strings = strings,
+                        onBack = { showSpeedTestScreen = false },
+                    )
+                }
+            }
         } else if (activeServerId == null) {
             Scaffold(containerColor = ObsidianBlack) { innerPadding ->
                 Box(modifier = Modifier.padding(innerPadding)) {
@@ -584,6 +612,7 @@ fun PlexoRootApp(
                             }
                         },
                         onOpenQrPairing = { openQrModal(QrSheetTab.PAIR_SCAN) },
+                        onOpenSpeedTest = { showSpeedTestScreen = true },
                         onUseSavedServer = { sid ->
                             viewModel.useSavedServer(sid) {
                                 currentTab = PlexoTab.HOME
@@ -828,6 +857,7 @@ fun PlexoRootApp(
                             },
                             onOpenQrPairing = { openQrModal(QrSheetTab.PAIR_SHOW) },
                             onOpenShareAppQr = { openQrModal(QrSheetTab.SHARE_APP) },
+                            onOpenScreenCast = if (!isTvDevice) ({ showScreenCastSheet = true }) else null,
                             onOpenNotifications = {
                                 viewModel.markNotificationsRead()
                                 showNotificationsSheet = true
@@ -891,6 +921,8 @@ fun PlexoRootApp(
                                             onOpenFavorites = { currentTab = PlexoTab.FAVORITES },
                                             onOpenQrPairing = { openQrModal(QrSheetTab.PAIR_SHOW) },
                                             onOpenShareAppQr = { openQrModal(QrSheetTab.SHARE_APP) },
+                                            onOpenSpeedTest = { showSpeedTestScreen = true },
+                                            onOpenScreenCast = if (!isTvDevice) ({ showScreenCastSheet = true }) else null,
                                             onOpenSettings = { showSettingsScreen = true },
                                             onSwitchServer = performLogout,
                                             onExitApp = performExitApp,
@@ -906,6 +938,14 @@ fun PlexoRootApp(
                                             scheduledReminderIds = epgReminderIds,
                                             lockedCategories = lockedCategories,
                                             unlockedCategories = unlockedCategories,
+                                            initialChannelId = lastLiveChannelId,
+                                            initialCategory = lastLiveCategory,
+                                            bouquetListState = liveBouquetListState,
+                                            channelListState = liveChannelListState,
+                                            onBack = { currentTab = PlexoTab.HOME },
+                                            onPreviewChannelChanged = { ch ->
+                                                viewModel.setLastLiveChannel(ch.id, ch.categoryName)
+                                            },
                                             onLoadEpgForChannels = viewModel::loadEpgForChannels,
                                             onToggleReminder = viewModel::toggleEpgReminder,
                                             onRequestUnlockCategory = { cat ->
@@ -925,6 +965,10 @@ fun PlexoRootApp(
                                             isKidsMode = isKids,
                                             lockedCategories = lockedCategories,
                                             unlockedCategories = unlockedCategories,
+                                            initialCategory = lastMovieCategory,
+                                            gridState = movieGridState,
+                                            onCategoryChanged = viewModel::setLastMovieCategory,
+                                            onBack = { currentTab = PlexoTab.HOME },
                                             onRequestUnlockCategory = { cat ->
                                                 pinDialogError = null
                                                 pendingUnlockCategory = cat
@@ -947,6 +991,10 @@ fun PlexoRootApp(
                                             isKidsMode = isKids,
                                             lockedCategories = lockedCategories,
                                             unlockedCategories = unlockedCategories,
+                                            initialCategory = lastSeriesCategory,
+                                            gridState = seriesGridState,
+                                            onCategoryChanged = viewModel::setLastSeriesCategory,
+                                            onBack = { currentTab = PlexoTab.HOME },
                                             onRequestUnlockCategory = { cat ->
                                                 pinDialogError = null
                                                 pendingUnlockCategory = cat
@@ -1065,6 +1113,13 @@ fun PlexoRootApp(
                 notifications = notifications,
                 onCheckNewReleases = viewModel::triggerReleaseCheckNotification,
                 onDismiss = { showNotificationsSheet = false },
+            )
+        }
+
+        if (showScreenCastSheet) {
+            ScreenCastSheet(
+                strings = strings,
+                onDismiss = { showScreenCastSheet = false },
             )
         }
 

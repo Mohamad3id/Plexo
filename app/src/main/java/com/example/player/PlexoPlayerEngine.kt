@@ -3,8 +3,10 @@ package com.example.player
 import android.content.Context
 import android.net.Uri
 import androidx.annotation.OptIn
+import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
@@ -15,8 +17,10 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.Credentials
@@ -43,6 +47,7 @@ data class PlayerTelemetry(
 
 enum class QualityCap(val label: String, val maxWidth: Int, val maxHeight: Int) {
     AUTO("Auto", Int.MAX_VALUE, Int.MAX_VALUE),
+    UHD_8K("8K UHD", 7680, 4320),
     UHD_4K("4K UHD", 3840, 2160),
     FHD_1080("1080p FHD", 1920, 1080),
     HD_720("720p HD", 1280, 720),
@@ -123,13 +128,41 @@ object PlexoPlayerFactory {
 
         val dataSourceFactory = DefaultDataSource.Factory(context, httpFactory)
 
+        val renderersFactory = DefaultRenderersFactory(context)
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+            .setEnableDecoderFallback(true)
+
+        val trackSelector = DefaultTrackSelector(context).apply {
+            parameters = buildUponParameters()
+                .setExceedVideoConstraintsIfNecessary(true)
+                .setExceedRendererCapabilitiesIfNecessary(true)
+                .setAllowVideoMixedMimeTypeAdaptiveness(true)
+                .setAllowVideoNonSeamlessAdaptiveness(true)
+                .setAllowAudioMixedMimeTypeAdaptiveness(true)
+                .setPreferredVideoMimeTypes(
+                    MimeTypes.VIDEO_H265,
+                    MimeTypes.VIDEO_AV1,
+                    MimeTypes.VIDEO_H264,
+                    MimeTypes.VIDEO_VP9,
+                )
+                .build()
+        }
+
         val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(15_000, 60_000, 1_200, 2_500)
+            .setBufferDurationsMs(20_000, 90_000, 1_500, 3_500)
+            .setPrioritizeTimeOverSizeThresholds(true)
             .build()
 
-        val exoPlayer = ExoPlayer.Builder(context)
+        val audioAttributes = AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+            .build()
+
+        val exoPlayer = ExoPlayer.Builder(context, renderersFactory)
+            .setTrackSelector(trackSelector)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
             .setLoadControl(loadControl)
+            .setAudioAttributes(audioAttributes, true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .setHandleAudioBecomingNoisy(true)
             .build()

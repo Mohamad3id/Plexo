@@ -76,6 +76,17 @@ object CategoryOrderHelper {
     private val indianKeywords = listOf("هند", "هندي", "بوليود", "بوليوود", "indian", "india", "hindi", "bollywood", "tamil", "telugu")
     private val turkishKeywords = listOf("ترك", "تركي", "مدبلج", "turkish", "turkey", "turk")
 
+    fun detectOrigin(item: MediaItem): OriginRegion {
+        val hay = "${item.categoryName} ${item.title} ${item.originalTitle} ${item.genres.joinToString(" ")} ${item.audioLanguages.joinToString(" ")}".lowercase(Locale.ROOT)
+        return when {
+            arabicKeywords.any { hay.contains(it) } || item.title.any { it in '\u0600'..'\u06FF' } -> OriginRegion.ARABIC
+            indianKeywords.any { hay.contains(it) } -> OriginRegion.INDIAN
+            asianKeywords.any { hay.contains(it) } -> OriginRegion.ASIAN
+            turkishKeywords.any { hay.contains(it) } -> OriginRegion.TURKISH
+            else -> OriginRegion.FOREIGN
+        }
+    }
+
     fun matchesOrigin(item: MediaItem, origin: OriginRegion): Boolean {
         if (origin == OriginRegion.ALL) return true
         val hay = "${item.categoryName} ${item.title} ${item.originalTitle} ${item.genres.joinToString(" ")} ${item.audioLanguages.joinToString(" ")}".lowercase(Locale.ROOT)

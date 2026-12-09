@@ -120,6 +120,18 @@ class PlexoViewModel @JvmOverloads constructor(
     val remoteShortcuts: StateFlow<RemoteColorShortcutsConfig> = repository.prefs.remoteShortcuts
         .stateIn(viewModelScope, SharingStarted.Eagerly, RemoteColorShortcutsConfig())
 
+    val lastLiveChannelId: StateFlow<String?> = repository.prefs.lastLiveChannelId
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    val lastLiveCategory: StateFlow<String?> = repository.prefs.lastLiveCategory
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    val lastMovieCategory: StateFlow<String?> = repository.prefs.lastMovieCategory
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    val lastSeriesCategory: StateFlow<String?> = repository.prefs.lastSeriesCategory
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
     val profiles: StateFlow<List<UserProfileEntity>> = activeServerId
         .flatMapLatest { sid -> if (sid == null) flowOf(emptyList()) else repository.observeProfiles(sid) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -568,6 +580,12 @@ class PlexoViewModel @JvmOverloads constructor(
             historyMatch.positionMs
         } else {
             0L
+        }
+
+        if (mediaItem.type == MediaType.LIVE) {
+            viewModelScope.launch {
+                repository.prefs.setLastLiveChannel(mediaItem.id, mediaItem.categoryName)
+            }
         }
 
         _activePlayback.value = PlaybackConfig(
@@ -1101,6 +1119,24 @@ class PlexoViewModel @JvmOverloads constructor(
     fun setRemoteShortcut(button: RemoteColorButton, action: RemoteColorAction) {
         viewModelScope.launch {
             repository.prefs.setRemoteShortcut(button, action)
+        }
+    }
+
+    fun setLastLiveChannel(channelId: String, categoryName: String) {
+        viewModelScope.launch {
+            repository.prefs.setLastLiveChannel(channelId, categoryName)
+        }
+    }
+
+    fun setLastMovieCategory(categoryName: String) {
+        viewModelScope.launch {
+            repository.prefs.setLastMovieCategory(categoryName)
+        }
+    }
+
+    fun setLastSeriesCategory(categoryName: String) {
+        viewModelScope.launch {
+            repository.prefs.setLastSeriesCategory(categoryName)
         }
     }
 

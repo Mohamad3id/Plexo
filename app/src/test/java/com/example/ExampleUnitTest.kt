@@ -4,6 +4,7 @@ import com.example.data.local.ServerConnectionEntity
 import com.example.data.local.ServerExpiryState
 import com.example.data.local.WatchHistoryEntity
 import com.example.data.network.AppUpdateChecker
+import com.example.data.network.MediaGroupingUtils
 import com.example.data.network.OpenDemoCatalog
 import com.example.data.network.WeatherLocationService
 import com.example.data.network.XtreamClient
@@ -17,6 +18,7 @@ import com.example.model.EpgProgram
 import com.example.model.MediaItem
 import com.example.model.MediaType
 import com.example.model.OriginRegion
+import com.example.model.PicturePreset
 import com.example.model.PlayerEngineMode
 import com.example.model.PlexoAppTheme
 import com.example.model.RemoteColorAction
@@ -26,6 +28,7 @@ import com.example.model.SubtitleColorOption
 import com.example.model.SubtitleStyleConfig
 import com.example.model.WeatherCondition
 import com.example.player.PlexoPlayerFactory
+import com.example.player.QualityCap
 import com.example.ui.theme.PlexoThemeCatalog
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -523,5 +526,25 @@ class ExampleUnitTest {
 
         val translatedEnActor = LocalMetadataTranslator.translateBilingualName("Tom Cruise", targetArabic = true)
         assertTrue(translatedEnActor.contains("توم كروز") && translatedEnActor.contains("Tom Cruise"))
+    }
+
+    @Test
+    fun ultraHdrAnd8kSupport_qualityRanksAndOriginSimilarityWorkCorrectly() {
+        assertEquals(7680, QualityCap.UHD_8K.maxWidth)
+        assertEquals(4320, QualityCap.UHD_8K.maxHeight)
+        assertEquals(5, MediaGroupingUtils.qualityRank("8K UHD"))
+        assertEquals(4, MediaGroupingUtils.qualityRank("4K UHD"))
+        assertTrue(PicturePreset.ULTRA_HDR.contrast > PicturePreset.STANDARD.contrast)
+        assertTrue(PicturePreset.ULTRA_HDR.saturation > PicturePreset.STANDARD.saturation)
+
+        val foreignAction = sampleItem("f1", "John Wick", "English Movies", MediaType.MOVIE, listOf("Action"), year = 2024, rating = 8.5)
+            .copy(cast = listOf("Jackie Chan", "Keanu Reeves"))
+        val arabicDrama = sampleItem("a1", "أحمد", "أفلام عربية", MediaType.MOVIE, listOf("Drama"), year = 2024, rating = 7.9)
+        assertEquals(OriginRegion.FOREIGN, CategoryOrderHelper.detectOrigin(foreignAction))
+        assertEquals(OriginRegion.ARABIC, CategoryOrderHelper.detectOrigin(arabicDrama))
+
+        assertTrue(LocalMetadataTranslator.matchesBilingualSearch(foreignAction, "جاكي شان"))
+        assertTrue(LocalMetadataTranslator.matchesBilingualSearch(foreignAction, "2024"))
+        assertTrue(LocalMetadataTranslator.matchesBilingualSearch(foreignAction, "8.5"))
     }
 }

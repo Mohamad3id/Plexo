@@ -3,7 +3,9 @@ package com.example.ui.components
 import android.app.UiModeManager
 import android.content.Context
 import android.content.res.Configuration
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -29,6 +31,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
@@ -145,12 +148,19 @@ fun rememberIsTvDevice(): Boolean {
 fun Modifier.tvFocusHighlight(
     shape: Shape? = null,
     borderColor: Color? = null,
-    focusedScale: Float = 1.03f,
+    focusedScale: Float = 1.045f,
 ): Modifier = composed {
     var isFocused by remember { mutableStateOf(false) }
     val resolvedShape = shape ?: MaterialTheme.shapes.medium
     val resolvedBorder = borderColor ?: LiveEmerald
-    val scale by animateFloatAsState(targetValue = if (isFocused) focusedScale else 1.0f, label = "tv_focus_scale")
+    val scale by animateFloatAsState(
+        targetValue = if (isFocused) focusedScale else 1.0f,
+        animationSpec = spring(
+            dampingRatio = 0.72f,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "tv_focus_scale",
+    )
     this
         .scale(scale)
         .onFocusChanged { isFocused = it.isFocused || it.hasFocus }
@@ -171,6 +181,7 @@ fun PlexoTopBar(
     onVoiceSearch: (() -> Unit)? = null,
     onOpenQrPairing: () -> Unit,
     onOpenShareAppQr: () -> Unit = {},
+    onOpenScreenCast: (() -> Unit)? = null,
     onOpenNotifications: () -> Unit,
     onOpenDownloads: () -> Unit,
     onOpenProfileSwitcher: () -> Unit,
@@ -333,6 +344,23 @@ fun PlexoTopBar(
                     tint = LiveEmerald,
                     modifier = Modifier.size(19.dp),
                 )
+            }
+
+            if (onOpenScreenCast != null) {
+                IconButton(
+                    onClick = onOpenScreenCast,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .tvFocusHighlight(CircleShape)
+                        .testTag("topbar_cast_tv_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Cast,
+                        contentDescription = strings.screenCastTitle,
+                        tint = ElectricSky,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
             }
 
             IconButton(
@@ -580,7 +608,8 @@ fun MediaPosterCard(
                 Text(
                     text = localizedCategory,
                     style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary,
+                    color = LiveEmerald,
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )

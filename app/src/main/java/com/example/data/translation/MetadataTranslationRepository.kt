@@ -404,12 +404,19 @@ class LocalMetadataTranslator : MetadataTranslationRepository {
 
         fun matchesBilingualSearch(item: MediaItem, query: String): Boolean {
             if (query.isBlank()) return true
-            return matchesBilingualText(item.title, query) ||
-                matchesBilingualText(item.originalTitle, query) ||
-                matchesBilingualText(item.categoryName, query) ||
-                matchesBilingualText(item.director, query) ||
-                item.cast.any { matchesBilingualText(it, query) } ||
-                item.genres.any { matchesBilingualText(it, query) }
+            val clean = query.trim()
+            val numVal = clean.toDoubleOrNull()
+            val matchesYear = clean.length == 4 && item.year.toString() == clean
+            val matchesRating = numVal != null && numVal in 1.0..10.0 && clean.length <= 4 &&
+                (String.format(Locale.US, "%.1f", item.rating).contains(clean) || item.rating >= numVal)
+            return matchesYear ||
+                matchesRating ||
+                matchesBilingualText(item.title, clean) ||
+                matchesBilingualText(item.originalTitle, clean) ||
+                matchesBilingualText(item.categoryName, clean) ||
+                matchesBilingualText(item.director, clean) ||
+                item.cast.any { matchesBilingualText(it, clean) } ||
+                item.genres.any { matchesBilingualText(it, clean) }
         }
 
         fun matchesBilingualPerson(personName: String, query: String): Boolean {

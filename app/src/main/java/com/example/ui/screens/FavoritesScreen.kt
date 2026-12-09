@@ -19,8 +19,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -234,7 +235,7 @@ fun FavoritesScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.testTag("favorites_live_list"),
             ) {
-                items(liveFavs, key = { it.id }) { ch ->
+                itemsIndexed(liveFavs, key = { idx, it -> "fav_live_only_${it.id}_$idx" }) { _, ch ->
                     FavoriteLiveRow(
                         channel = ch,
                         onPlay = { onPlayLiveChannel(ch) },
@@ -256,7 +257,7 @@ fun FavoritesScreen(
                         fontWeight = FontWeight.Bold,
                     )
                 }
-                items(liveFavs, key = { "live_${it.id}" }) { ch ->
+                itemsIndexed(liveFavs, key = { idx, it -> "fav_all_live_${it.id}_$idx" }) { _, ch ->
                     FavoriteLiveRow(
                         channel = ch,
                         onPlay = { onPlayLiveChannel(ch) },
@@ -274,7 +275,7 @@ fun FavoritesScreen(
                     }
                     item(key = "fav_movies_row") {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            items(movieFavs, key = { "mov_${it.id}" }) { item ->
+                            itemsIndexed(movieFavs, key = { idx, it -> "fav_mov_${it.id}_$idx" }) { _, item ->
                                 MediaPosterCard(
                                     item = item,
                                     isFavorite = true,
@@ -296,7 +297,7 @@ fun FavoritesScreen(
                     }
                     item(key = "fav_series_row") {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            items(seriesFavs, key = { "ser_${it.id}" }) { item ->
+                            itemsIndexed(seriesFavs, key = { idx, it -> "fav_ser_${it.id}_$idx" }) { _, item ->
                                 MediaPosterCard(
                                     item = item,
                                     isFavorite = true,
@@ -318,7 +319,7 @@ fun FavoritesScreen(
                     .fillMaxSize()
                     .testTag("favorites_grid"),
             ) {
-                items(visibleItems, key = { it.id }) { item ->
+                gridItemsIndexed(visibleItems, key = { idx, it -> "fav_grid_${it.id}_$idx" }) { _, item ->
                     if (item.type == MediaType.LIVE) {
                         MediaPosterCard(
                             item = item,

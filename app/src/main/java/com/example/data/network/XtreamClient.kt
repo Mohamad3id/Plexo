@@ -437,8 +437,7 @@ class XtreamClient {
                         }
                         val quality = MediaGroupingUtils.extractQuality(name, catName)
                         val catRank = catRankMap[catId] ?: (cats.size + 1)
-                        val inCatIdx = (perCatCounter[catId] ?: 0).also { perCatCounter[catId] = it + 1 }
-                        val orderKey = (catRank * 100_000) + minOf(inCatIdx, 99_999) + if (inCatIdx >= 100_000) rawIndex else 0
+                        val orderKey = (catRank.toLong() * 100_000L + rawIndex.toLong()).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
                         rawIndex++
                         out.add(
                             MediaItemEntity(
@@ -510,8 +509,7 @@ class XtreamClient {
                             "$baseUrl/movie/$pathUser/$pathPass/$streamId.$ext"
                         }
                         val catRank = catRankMap[catId] ?: (cats.size + 1)
-                        val inCatIdx = (perCatCounter[catId] ?: 0).also { perCatCounter[catId] = it + 1 }
-                        val orderKey = (catRank * 100_000) + minOf(inCatIdx, 99_999) + if (inCatIdx >= 100_000) rawIndex else 0
+                        val orderKey = (catRank.toLong() * 100_000L + rawIndex.toLong()).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
                         rawIndex++
                         out.add(
                             MediaItemEntity(
@@ -580,8 +578,7 @@ class XtreamClient {
                             ?: ((fields["rating_5based"]?.toDoubleOrNull() ?: 4.0) * 2.0)
                         val quality = MediaGroupingUtils.extractQuality(name, catName)
                         val catRank = catRankMap[catId] ?: (cats.size + 1)
-                        val inCatIdx = (perCatCounter[catId] ?: 0).also { perCatCounter[catId] = it + 1 }
-                        val orderKey = (catRank * 100_000) + minOf(inCatIdx, 99_999) + if (inCatIdx >= 100_000) rawIndex else 0
+                        val orderKey = (catRank.toLong() * 100_000L + rawIndex.toLong()).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
                         rawIndex++
                         out.add(
                             MediaItemEntity(
