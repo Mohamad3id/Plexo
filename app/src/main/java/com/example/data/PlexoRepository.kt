@@ -825,9 +825,16 @@ class PlexoRepository(private val context: Context) {
 
     fun getPersonCredits(personName: String, isDirector: Boolean, allItems: List<MediaItem>): PersonCredits {
         val normalized = personName.trim()
+        val normAr = com.example.data.translation.LocalMetadataTranslator.normalizeArabic(normalized)
         val works = allItems.filter { item ->
-            item.director.equals(normalized, ignoreCase = true) ||
-                item.cast.any { it.equals(normalized, ignoreCase = true) }
+            val dir = item.director.trim()
+            dir.equals(normalized, ignoreCase = true) ||
+                (normAr.isNotBlank() && com.example.data.translation.LocalMetadataTranslator.normalizeArabic(dir) == normAr) ||
+                item.cast.any { actor ->
+                    val trimmed = actor.trim()
+                    trimmed.equals(normalized, ignoreCase = true) ||
+                        (normAr.isNotBlank() && com.example.data.translation.LocalMetadataTranslator.normalizeArabic(trimmed) == normAr)
+                }
         }.distinctBy { it.groupKey }
         return PersonCredits(personName = normalized, isDirector = isDirector, works = works)
     }

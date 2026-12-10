@@ -75,7 +75,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.translation.LocalMetadataTranslator
-import com.example.data.translation.LocalMetadataTranslator.Companion.PreparedSearchDoc
+import com.example.data.translation.LocalMetadataTranslator.Companion.PreparedCatalogSearchIndex
+import com.example.data.translation.LocalMetadataTranslator.Companion.PreparedPersonDoc
 import com.example.localization.PlexoStrings
 import com.example.model.CatalogQuickFilter
 import com.example.model.CatalogSortMode
@@ -105,8 +106,10 @@ fun SmartSearchScreen(
     catalog: List<MediaItem>,
     favoriteIds: Set<String>,
     watchedIds: Set<String> = emptySet(),
+    precomputedIndex: PreparedCatalogSearchIndex? = null,
     initialTypeFilter: MediaType? = null,
     voiceSearchTriggerNonce: Int = 0,
+    onWarmUpActors: () -> Unit = {},
     onBack: () -> Unit = {},
     onSelectMedia: (String) -> Unit,
     onPlayLiveChannel: (MediaItem) -> Unit = {},
@@ -304,19 +307,33 @@ fun SmartSearchScreen(
         }
     }
 
-    var searchIndex by remember { mutableStateOf<List<PreparedSearchDoc>>(emptyList()) }
-    LaunchedEffect(catalog) {
-        searchIndex = withContext(Dispatchers.Default) {
-            LocalMetadataTranslator.prepareSearchIndex(catalog)
+    LaunchedEffect(Unit) {
+        onWarmUpActors()
+    }
+
+    var fallbackIndex by remember { mutableStateOf<PreparedCatalogSearchIndex?>(null) }
+    val activeSearchIndex = remember(precomputedIndex, fallbackIndex, catalog) {
+        when {
+            precomputedIndex != null && precomputedIndex.sourceCount == catalog.size -> precomputedIndex
+            fallbackIndex != null && fallbackIndex!!.sourceCount == catalog.size -> fallbackIndex!!
+            else -> null
+        }
+    }
+
+    LaunchedEffect(catalog, precomputedIndex) {
+        if (precomputedIndex == null || precomputedIndex.sourceCount != catalog.size) {
+            fallbackIndex = withContext(Dispatchers.Default) {
+                LocalMetadataTranslator.prepareCatalogSearchIndex(catalog)
+            }
         }
     }
 
     var filteredItems by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
-    var peopleList by remember { mutableStateOf<List<Triple<String, Boolean, Int>>>(emptyList()) }
+    var peopleList by remember { mutableStateOf<List<PreparedPersonDoc>>(emptyList()) }
 
-    // Offload pre-indexed bilingual search & relevance-scored ranking to Default dispatcher
+    // Instant single-pass bilingual search across both pre-indexed titles & actors/directors
     LaunchedEffect(
-        searchIndex,
+        activeSearchIndex,
         catalog,
         query,
         selectedMediaTypeFilter,
@@ -326,15 +343,16 @@ fun SmartSearchScreen(
         minRating,
         searchByPeople,
     ) {
-        if (query.isNotBlank()) delay(25)
         val cleanQuery = query.trim()
+        if (cleanQuery.isNotEmpty()) delay(40)
         val compiledQuery = LocalMetadataTranslator.compileSearchQuery(cleanQuery)
-        if (!searchByPeople) {
-            val result = withContext(Dispatchers.Default) {
-                if (searchIndex.size == catalog.size) {
-                    val scored = ArrayList<Pair<MediaItem, Int>>(320)
-                    val seenGroups = HashSet<String>(320)
-                    for (doc in searchIndex) {
+        val indexSnapshot = activeSearchIndex
+        val (matchedItems, matchedPeople) = withContext(Dispatchers.Default) {
+            val itemsOut = if (!searchByPeople) {
+                if (indexSnapshot != null) {
+                    val scored = ArrayList<Pair<MediaItem, Int>>(180)
+                    val seenGroups = HashSet<String>(180)
+                    for (doc in indexSnapshot.docs) {
                         val item = doc.item
                         if (selectedMediaTypeFilter != null && item.type != selectedMediaTypeFilter) continue
                         val score = compiledQuery.scorePrepared(doc)
@@ -350,14 +368,14 @@ fun SmartSearchScreen(
                         if (!matchesYear || item.rating < minRating) continue
                         if (seenGroups.add(item.groupKey)) {
                             scored.add(item to score)
-                            if (cleanQuery.isEmpty() && scored.size >= 150) break
+                            if (cleanQuery.isEmpty() && scored.size >= 120) break
                         }
                     }
                     if (cleanQuery.isEmpty()) {
                         scored.map { it.first }
                     } else {
                         scored.sortByDescending { it.second }
-                        scored.take(150).map { it.first }
+                        scored.take(120).map { it.first }
                     }
                 } else {
                     catalog
@@ -376,36 +394,36 @@ fun SmartSearchScreen(
                             matchesType && matchesQuery && matchesOrigin && matchesGenre && matchesYear && item.rating >= minRating
                         }
                         .distinctBy { it.groupKey }
-                        .take(150)
+                        .take(120)
                         .toList()
                 }
+            } else {
+                emptyList()
             }
-            filteredItems = result
-        } else {
-            val resultPeople = withContext(Dispatchers.Default) {
-                val map = HashMap<String, Pair<Boolean, HashSet<String>>>()
-                for (item in catalog) {
-                    if (selectedMediaTypeFilter != null && item.type != selectedMediaTypeFilter) continue
-                    val dir = item.director.trim()
-                    if (dir.isNotEmpty() && LocalMetadataTranslator.matchesBilingualPerson(dir, cleanQuery)) {
-                        val existing = map.getOrPut(dir) { true to HashSet() }
-                        map[dir] = true to existing.second.apply { add(item.groupKey) }
-                    }
-                    for (actorRaw in item.cast) {
-                        val actor = actorRaw.trim()
-                        if (actor.isNotEmpty() && LocalMetadataTranslator.matchesBilingualPerson(actor, cleanQuery)) {
-                            val existing = map.getOrPut(actor) { false to HashSet() }
-                            map[actor] = existing.first to existing.second.apply { add(item.groupKey) }
-                        }
+
+            val peopleOut = if (indexSnapshot != null) {
+                val scoredPeople = ArrayList<Pair<PreparedPersonDoc, Int>>(64)
+                for (person in indexSnapshot.people) {
+                    if (selectedMediaTypeFilter != null && selectedMediaTypeFilter !in person.mediaTypes) continue
+                    val score = compiledQuery.scorePerson(person)
+                    if (score > 0) {
+                        scoredPeople.add(person to score)
+                        if (cleanQuery.isEmpty() && scoredPeople.size >= 60) break
                     }
                 }
-                map.entries
-                    .map { (name, data) -> Triple(name, data.first, data.second.size) }
-                    .sortedByDescending { it.third }
-                    .take(100)
+                if (cleanQuery.isEmpty()) {
+                    scoredPeople.map { it.first }
+                } else {
+                    scoredPeople.sortByDescending { it.second }
+                    scoredPeople.take(60).map { it.first }
+                }
+            } else {
+                emptyList()
             }
-            peopleList = resultPeople
+            itemsOut to peopleOut
         }
+        filteredItems = matchedItems
+        peopleList = matchedPeople
     }
 
     val activeFilterCount = remember(selectedMediaTypeFilter, selectedOrigin, selectedGenre, selectedYearFilter, minRating) {
@@ -706,6 +724,82 @@ fun SmartSearchScreen(
         }
 
         if (!searchByPeople) {
+            if (peopleList.isNotEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp, bottom = 2.dp),
+                ) {
+                    Text(
+                        text = if (strings.isArabic) "🎭 الممثلون والمخرجون" else "🎭 Actors & Directors",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = RoyalGold,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+                    )
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("smart_search_actors_strip"),
+                    ) {
+                        itemsIndexed(peopleList.take(16), key = { idx, p -> "actor_strip_${p.rawName}_$idx" }) { _, person ->
+                            val displayName = if (strings.isArabic) person.displayNameAr else person.displayNameEn
+                            Surface(
+                                onClick = { onSelectPerson(person.rawName, person.isDirector) },
+                                color = ElevatedSlate,
+                                border = BorderStroke(1.dp, if (person.isDirector) RoyalGold.copy(alpha = 0.55f) else PlexoCrimson.copy(alpha = 0.55f)),
+                                shape = MaterialTheme.shapes.medium,
+                                modifier = Modifier
+                                    .tvFocusHighlight(MaterialTheme.shapes.medium)
+                                    .testTag("search_actor_chip_${person.rawName}"),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(30.dp)
+                                            .clip(CircleShape)
+                                            .background(if (person.isDirector) RoyalGold.copy(alpha = 0.22f) else PlexoCrimson.copy(alpha = 0.22f)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Person,
+                                            contentDescription = null,
+                                            tint = if (person.isDirector) RoyalGold else PlexoCrimson,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                    Column {
+                                        Text(
+                                            text = displayName,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = TextPrimary,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = if (person.isDirector) {
+                                                if (strings.isArabic) "مخرج • ${person.workCount}" else "Director • ${person.workCount}"
+                                            } else {
+                                                if (strings.isArabic) "ممثل • ${person.workCount}" else "Actor • ${person.workCount}"
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = RoyalGold,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(minSize = 140.dp),
                 contentPadding = PaddingValues(16.dp),
@@ -714,10 +808,26 @@ fun SmartSearchScreen(
                 modifier = Modifier.weight(1f),
             ) {
                 gridItemsIndexed(filteredItems, key = { idx, item -> "search_res_${item.id}_$idx" }) { _, item ->
+                    val credits = remember(item.id, item.cast, item.director, strings.isArabic) {
+                        when {
+                            item.cast.isNotEmpty() -> {
+                                val stars = item.cast.take(2).joinToString(if (strings.isArabic) "، " else ", ") {
+                                    LocalMetadataTranslator.translateBilingualName(it, strings.isArabic).substringBefore(" (")
+                                }
+                                "🎭 $stars"
+                            }
+                            item.director.isNotBlank() -> {
+                                val dir = LocalMetadataTranslator.translateBilingualName(item.director, strings.isArabic).substringBefore(" (")
+                                "🎬 $dir"
+                            }
+                            else -> null
+                        }
+                    }
                     MediaPosterCard(
                         item = item,
                         isFavorite = item.id in favoriteIds,
                         isWatched = item.id in watchedIds,
+                        creditsLine = credits,
                         onClick = {
                             if (item.type == MediaType.LIVE) onPlayLiveChannel(item)
                             else onSelectMedia(item.id)
@@ -734,14 +844,14 @@ fun SmartSearchScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.weight(1f),
             ) {
-                itemsIndexed(peopleList, key = { idx, p -> "person_${p.first}_$idx" }) { _, (name, isDirector, count) ->
-                    val displayName = LocalMetadataTranslator.translateBilingualName(name, strings.isArabic)
+                itemsIndexed(peopleList, key = { idx, p -> "person_${p.rawName}_$idx" }) { _, person ->
+                    val displayName = if (strings.isArabic) person.displayNameAr else person.displayNameEn
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
                             .tvFocusHighlight(MaterialTheme.shapes.medium)
-                            .clickable { onSelectPerson(name, isDirector) }
-                            .testTag("person_row_$name"),
+                            .clickable { onSelectPerson(person.rawName, person.isDirector) }
+                            .testTag("person_row_${person.rawName}"),
                         colors = CardDefaults.cardColors(containerColor = ElevatedSlate),
                         border = BorderStroke(1.dp, BorderSubtle),
                         shape = MaterialTheme.shapes.medium,
@@ -754,23 +864,23 @@ fun SmartSearchScreen(
                                 modifier = Modifier
                                     .size(44.dp)
                                     .clip(CircleShape)
-                                    .background(if (isDirector) RoyalGold.copy(alpha = 0.2f) else PlexoCrimson.copy(alpha = 0.2f)),
+                                    .background(if (person.isDirector) RoyalGold.copy(alpha = 0.2f) else PlexoCrimson.copy(alpha = 0.2f)),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Person,
                                     contentDescription = null,
-                                    tint = if (isDirector) RoyalGold else PlexoCrimson,
+                                    tint = if (person.isDirector) RoyalGold else PlexoCrimson,
                                 )
                             }
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(displayName, style = MaterialTheme.typography.titleMedium, color = TextPrimary)
                                 Text(
-                                    text = if (isDirector) {
-                                        if (strings.isArabic) "مخرج • $count أعمال في السيرفر" else "Director • $count titles on server"
+                                    text = if (person.isDirector) {
+                                        if (strings.isArabic) "مخرج • ${person.workCount} أعمال في السيرفر" else "Director • ${person.workCount} titles on server"
                                     } else {
-                                        if (strings.isArabic) "ممثل • $count أعمال في السيرفر" else "Actor • $count titles on server"
+                                        if (strings.isArabic) "ممثل • ${person.workCount} أعمال في السيرفر" else "Actor • ${person.workCount} titles on server"
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = TextSecondary,

@@ -30,10 +30,10 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AcUnit
-import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChildCare
 import androidx.compose.material.icons.filled.Cloud
@@ -43,14 +43,11 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Grain
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Thunderstorm
-import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.Button
@@ -68,10 +65,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -164,7 +161,8 @@ fun HomeScreen(
     onSwitchServer: () -> Unit = {},
     onExitApp: () -> Unit = {},
 ) {
-    val homeLayout = LocalPlexoPalette.current.homeLayout
+    val themeSpec = LocalPlexoPalette.current
+    val homeLayout = themeSpec.homeLayout
     val posterCardWidth = when (homeLayout) {
         ThemeHomeLayout.CINEMA_BANNER_ROWS -> 146.dp
         ThemeHomeLayout.COMPACT_TILES_GRID -> 124.dp
@@ -173,9 +171,15 @@ fun HomeScreen(
     val favoriteItems = remember(catalog, favoriteIds) {
         catalog.filter { it.id in favoriteIds }
     }
+    val featuredPool = remember(pickedMovies, pickedSeries) {
+        (pickedMovies.take(4) + pickedSeries.take(2)).distinctBy { it.id }
+    }
+    var heroIndex by remember(featuredPool.size) { mutableIntStateOf(0) }
 
-    val activeRestoreKey = remember(lastFocusedKey, strings.isArabic) {
-        lastFocusedKey ?: if (strings.isArabic) "quick_live" else null
+    val activeRestoreKey = remember(lastFocusedKey, strings.isArabic, featuredPool.isNotEmpty()) {
+        lastFocusedKey ?: if (strings.isArabic) {
+            if (featuredPool.isNotEmpty()) "hero_watch_button" else "home_speed_test_chip"
+        } else null
     }
     val restoreFocusRequester = remember(activeRestoreKey) { FocusRequester() }
     LaunchedEffect(activeRestoreKey) {
@@ -202,7 +206,15 @@ fun HomeScreen(
         state = listState,
         modifier = Modifier
             .fillMaxSize()
-            .background(ObsidianBlack),
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        themeSpec.brandGlowTop.copy(alpha = 0.16f),
+                        ObsidianBlack,
+                        ObsidianBlack,
+                    )
+                )
+            ),
         contentPadding = PaddingValues(bottom = 28.dp),
     ) {
         // Kids & Anime Safe Mode Active Banner
@@ -331,23 +343,14 @@ fun HomeScreen(
                         title = strings.internetSpeedAction,
                         subtitle = if (strings.isArabic) "فحص الشبكة و 4K" else "Test Network & 4K",
                         accent = ElectricSky,
-                        onClick = onOpenSpeedTest,
+                        onClick = {
+                            onRememberFocusedKey("home_speed_test_chip")
+                            onOpenSpeedTest()
+                        },
+                        focusRequester = if (activeRestoreKey == "home_speed_test_chip") restoreFocusRequester else null,
+                        onFocused = { onRememberFocusedKey("home_speed_test_chip") },
                         testTag = "home_speed_test_chip",
                     )
-                }
-
-                // Mobile Screen Cast / Mirroring (Samsung / LG / Smart TVs)
-                if (onOpenScreenCast != null) {
-                    item(key = "status_screen_cast") {
-                        HomeInfoChip(
-                            icon = Icons.Default.Cast,
-                            title = if (strings.isArabic) "بث للتلفاز" else "Cast to TV",
-                            subtitle = "Samsung • LG",
-                            accent = LiveEmerald,
-                            onClick = onOpenScreenCast,
-                            testTag = "home_screen_cast_chip",
-                        )
-                    }
                 }
 
                 // App Update Available Badge
@@ -366,148 +369,192 @@ fun HomeScreen(
             }
         }
 
-        // Dedicated Responsive Quick Section Launchers scaled dynamically to screen width
-        item(key = "home_quick_sections") {
-            BoxWithConstraints(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp)
-                    .testTag("home_quick_sections"),
-            ) {
-                val isCompact = maxWidth < 480.dp
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(if (isCompact) 6.dp else 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    HomeInfoChip(
-                        icon = Icons.Default.LiveTv,
-                        title = strings.navLive,
-                        subtitle = if (isCompact) "" else (if (strings.isArabic) "فتح شاشة القنوات" else "Open Channels"),
-                        accent = LiveEmerald,
-                        onClick = {
-                            onRememberFocusedKey("quick_live")
-                            onSeeAllLive()
-                        },
-                        testTag = "home_open_live_screen",
-                        compact = isCompact,
-                        focusRequester = if (activeRestoreKey == "quick_live") restoreFocusRequester else null,
-                        onFocused = { onRememberFocusedKey("quick_live") },
-                        modifier = Modifier.weight(1f),
-                    )
-                    HomeInfoChip(
-                        icon = Icons.Default.Movie,
-                        title = strings.navMovies,
-                        subtitle = if (isCompact) "" else (if (strings.isArabic) "فتح مكتبة الأفلام" else "Open Movies"),
-                        accent = PlexoCrimson,
-                        onClick = {
-                            onRememberFocusedKey("quick_movies")
-                            onSeeAllMovies()
-                        },
-                        testTag = "home_open_movies_screen",
-                        compact = isCompact,
-                        focusRequester = if (activeRestoreKey == "quick_movies") restoreFocusRequester else null,
-                        onFocused = { onRememberFocusedKey("quick_movies") },
-                        modifier = Modifier.weight(1f),
-                    )
-                    HomeInfoChip(
-                        icon = Icons.Default.Tv,
-                        title = strings.navSeries,
-                        subtitle = if (isCompact) "" else (if (strings.isArabic) "فتح مكتبة المسلسلات" else "Open Series"),
-                        accent = RoyalGold,
-                        onClick = {
-                            onRememberFocusedKey("quick_series")
-                            onSeeAllSeries()
-                        },
-                        testTag = "home_open_series_screen",
-                        compact = isCompact,
-                        focusRequester = if (activeRestoreKey == "quick_series") restoreFocusRequester else null,
-                        onFocused = { onRememberFocusedKey("quick_series") },
-                        modifier = Modifier.weight(1f),
-                    )
-                    HomeInfoChip(
-                        icon = Icons.Default.Search,
-                        title = strings.smartSearchActionLabel,
-                        subtitle = if (isCompact) "" else (if (strings.isArabic) "بحث في السيرفر" else "Search Server"),
-                        accent = ElectricSky,
-                        onClick = {
-                            onRememberFocusedKey("quick_search")
-                            onOpenSmartSearch()
-                        },
-                        testTag = "home_smart_search_button",
-                        compact = isCompact,
-                        focusRequester = if (activeRestoreKey == "quick_search") restoreFocusRequester else null,
-                        onFocused = { onRememberFocusedKey("quick_search") },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-        }
-
-        // Theme-specific Featured Hero Banner for SPOTLIGHT_SPLIT layout when no card spotlight is active
-        if (homeLayout == ThemeHomeLayout.SPOTLIGHT_SPLIT && focusedPromoMovie == null && pickedMovies.isNotEmpty()) {
+        // Theme-Styled Full-Bleed Cinematic Featured Hero Showcase
+        if (focusedPromoMovie == null && featuredPool.isNotEmpty()) {
             item(key = "theme_hero_spotlight") {
-                val hero = pickedMovies.first()
+                val safeIndex = heroIndex.coerceIn(0, featuredPool.lastIndex)
+                val hero = featuredPool[safeIndex]
+                val heroSynopsis = remember(hero.id, strings.isArabic) {
+                    LocalMetadataTranslator.buildDisplaySynopsis(hero, strings.isArabic)
+                }
+                val isHeroWatched = hero.id in watchedIds
                 Card(
-                    onClick = { onSelectMedia(hero.id) },
+                    onClick = {
+                        onRememberFocusedKey("hero_watch_button")
+                        onSelectMedia(hero.id)
+                    },
                     shape = MaterialTheme.shapes.extraLarge,
-                    border = BorderStroke(1.2.dp, RoyalGold.copy(alpha = 0.6f)),
+                    border = BorderStroke(1.2.dp, themeSpec.primary.copy(alpha = 0.55f)),
                     colors = CardDefaults.cardColors(containerColor = MidnightSurface),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 6.dp)
-                        .tvFocusHighlight(MaterialTheme.shapes.extraLarge),
+                        .tvFocusHighlight(MaterialTheme.shapes.extraLarge, borderColor = themeSpec.secondary)
+                        .testTag("home_featured_hero_card"),
                 ) {
-                    Row(
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            .height(228.dp),
                     ) {
                         AsyncImage(
                             model = hero.backdropUrl.ifBlank { hero.posterUrl },
                             contentDescription = hero.title,
                             contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(width = 132.dp, height = 88.dp)
-                                .clip(MaterialTheme.shapes.medium),
+                            modifier = Modifier.fillMaxSize(),
                         )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(
+                                            themeSpec.brandGlowTop.copy(alpha = 0.18f),
+                                            ObsidianBlack.copy(alpha = 0.45f),
+                                            ObsidianBlack.copy(alpha = 0.94f),
+                                        )
+                                    )
+                                )
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .align(Alignment.TopCenter)
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Surface(
+                                    color = themeSpec.primary,
+                                    shape = MaterialTheme.shapes.small,
+                                ) {
+                                    Text(
+                                        text = themeSpec.badgeLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.White,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    )
+                                }
+                                Surface(
+                                    color = ObsidianBlack.copy(alpha = 0.72f),
+                                    border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.6f)),
+                                    shape = MaterialTheme.shapes.small,
+                                ) {
+                                    Text(
+                                        text = "★ ${String.format("%.1f", hero.rating)} • ${hero.qualityLabel}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = RoyalGold,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    )
+                                }
+                                if (isHeroWatched) {
+                                    Surface(
+                                        color = LiveEmerald,
+                                        shape = MaterialTheme.shapes.small,
+                                    ) {
+                                        Text(
+                                            text = strings.watchedBadgeLabel,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = ObsidianBlack,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                        )
+                                    }
+                                }
+                            }
+                            if (featuredPool.size > 1) {
+                                IconButton(
+                                    onClick = { heroIndex = (safeIndex + 1) % featuredPool.size },
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(CircleShape)
+                                        .background(ObsidianBlack.copy(alpha = 0.6f))
+                                        .tvFocusHighlight(CircleShape),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                        contentDescription = "Next Featured",
+                                        tint = Color.White,
+                                    )
+                                }
+                            }
+                        }
+
                         Column(
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .align(Alignment.BottomStart)
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Text(
                                 text = hero.title,
-                                style = MaterialTheme.typography.titleMedium,
+                                style = MaterialTheme.typography.titleLarge,
                                 color = TextPrimary,
                                 fontWeight = FontWeight.ExtraBold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                text = LocalMetadataTranslator.buildDisplaySynopsis(hero, strings.isArabic),
+                                text = heroSynopsis,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = TextSecondary,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
                                 Button(
-                                    onClick = { onPlayNow(hero) },
-                                    colors = ButtonDefaults.buttonColors(containerColor = PlexoCrimson),
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                    modifier = Modifier.height(38.dp),
+                                    onClick = {
+                                        onRememberFocusedKey("hero_watch_button")
+                                        onPlayNow(hero)
+                                    },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = PlexoCrimson,
+                                        contentColor = Color.White,
+                                    ),
+                                    shape = MaterialTheme.shapes.medium,
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .let { if (activeRestoreKey == "hero_watch_button") it.focusRequester(restoreFocusRequester) else it }
+                                        .onFocusChanged { if (it.isFocused || it.hasFocus) onRememberFocusedKey("hero_watch_button") }
+                                        .tvFocusHighlight(MaterialTheme.shapes.medium)
+                                        .testTag("hero_watch_button"),
                                 ) {
-                                    Text(strings.watchNow, color = Color.White, style = MaterialTheme.typography.labelMedium)
+                                    Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(strings.watchNow, color = Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                                 }
                                 OutlinedButton(
                                     onClick = { onWatchTrailer(hero) },
-                                    border = BorderStroke(1.dp, RoyalGold),
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                    modifier = Modifier.height(38.dp),
+                                    border = BorderStroke(1.2.dp, RoyalGold.copy(alpha = 0.85f)),
+                                    shape = MaterialTheme.shapes.medium,
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .tvFocusHighlight(MaterialTheme.shapes.medium),
                                 ) {
-                                    Text(strings.watchTrailerLabel, color = RoyalGold, style = MaterialTheme.typography.labelMedium)
+                                    Text(strings.watchTrailerLabel, color = RoyalGold, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                }
+                                OutlinedButton(
+                                    onClick = { onSelectMedia(hero.id) },
+                                    border = BorderStroke(1.dp, BorderSubtle),
+                                    shape = MaterialTheme.shapes.medium,
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .tvFocusHighlight(MaterialTheme.shapes.medium),
+                                ) {
+                                    Icon(Icons.Default.Info, contentDescription = strings.moreInfoLabel, tint = TextPrimary, modifier = Modifier.size(18.dp))
                                 }
                             }
                         }

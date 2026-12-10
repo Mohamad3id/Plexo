@@ -268,6 +268,7 @@ fun PlexoRootApp(
     val activeProfile by viewModel.activeProfile.collectAsStateWithLifecycle()
     val fullCatalog by viewModel.catalog.collectAsStateWithLifecycle()
     val visibleCatalog by viewModel.visibleCatalog.collectAsStateWithLifecycle()
+    val catalogSearchIndex by viewModel.catalogSearchIndex.collectAsStateWithLifecycle()
     val liveCatalog by viewModel.liveCatalog.collectAsStateWithLifecycle()
     val moviesCatalog by viewModel.moviesCatalog.collectAsStateWithLifecycle()
     val seriesCatalog by viewModel.seriesCatalog.collectAsStateWithLifecycle()
@@ -918,8 +919,10 @@ fun PlexoRootApp(
                         catalog = unlockedVisibleCatalog,
                         favoriteIds = favoriteIds,
                         watchedIds = watchedIds,
+                        precomputedIndex = catalogSearchIndex,
                         initialTypeFilter = searchInitialType,
                         voiceSearchTriggerNonce = voiceSearchTriggerNonce,
+                        onWarmUpActors = { viewModel.warmUpVodActorsForSearch() },
                         onBack = {
                             showSearchScreen = false
                             searchInitialType = null

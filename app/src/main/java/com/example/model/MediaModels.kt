@@ -249,6 +249,10 @@ data class RemoteColorShortcutsConfig(
 }
 
 enum class PlexoAppTheme {
+    NETFLIX_CINEMA,
+    PRIME_VIDEO,
+    SHAHID_VIP,
+    DISNEY_PLUS,
     CRIMSON_CINEMA,
     EMERALD_MATRIX,
     ROYAL_GOLD_LUXE,

@@ -60,6 +60,8 @@ data class PlexoThemeSpec(
     val errorRose: Color,
     val warningAmber: Color,
     val shapes: Shapes,
+    val badgeLabel: String = "4K",
+    val brandGlowTop: Color = primary,
 ) {
     fun toColorScheme(): ColorScheme = darkColorScheme(
         primary = primary,
@@ -88,6 +90,146 @@ data class PlexoThemeSpec(
 }
 
 object PlexoThemeCatalog {
+    val netflixCinema = PlexoThemeSpec(
+        id = PlexoAppTheme.NETFLIX_CINEMA,
+        titleAr = "موديل نتفليكس (Netflix)",
+        titleEn = "Netflix Studio",
+        shapeStyleAr = "شريط علوي • سينما حمراء وحواف حادة",
+        shapeStyleEn = "Top Bar • Bold Cinema Red",
+        navPlacement = ThemeNavPlacement.TOP_PILL,
+        iconStyle = ThemeIconStyle.FILLED_CIRCLE,
+        homeLayout = ThemeHomeLayout.CINEMA_BANNER_ROWS,
+        obsidianBlack = Color(0xFF0A0A0D),
+        midnightSurface = Color(0xFF141418),
+        elevatedSlate = Color(0xFF1E1E24),
+        surfaceHighlight = Color(0xFF2B2B34),
+        primary = Color(0xFFE50914),
+        primaryDark = Color(0xFFB20710),
+        secondary = Color(0xFFF5F5F1),
+        tertiary = Color(0xFFE50914),
+        emerald = Color(0xFF22C55E),
+        sky = Color(0xFFE5E7EB),
+        textPrimary = Color(0xFFFFFFFF),
+        textSecondary = Color(0xFFB3B3B8),
+        textMuted = Color(0xFF73737C),
+        borderSubtle = Color(0xFF2E2E38),
+        errorRose = Color(0xFFFF4D6D),
+        warningAmber = Color(0xFFF59E0B),
+        shapes = Shapes(
+            small = RoundedCornerShape(4.dp),
+            medium = RoundedCornerShape(8.dp),
+            large = RoundedCornerShape(12.dp),
+            extraLarge = RoundedCornerShape(18.dp),
+        ),
+        badgeLabel = "N • 4K",
+        brandGlowTop = Color(0xFFE50914),
+    )
+
+    val primeVideo = PlexoThemeSpec(
+        id = PlexoAppTheme.PRIME_VIDEO,
+        titleAr = "موديل برايم فيديو (Prime Video)",
+        titleEn = "Prime Video",
+        shapeStyleAr = "شريط علوي • أزرق برايم وبانر عريض",
+        shapeStyleEn = "Top Bar • Prime Azure Spotlight",
+        navPlacement = ThemeNavPlacement.TOP_PILL,
+        iconStyle = ThemeIconStyle.OUTLINED_FRAME,
+        homeLayout = ThemeHomeLayout.SPOTLIGHT_SPLIT,
+        obsidianBlack = Color(0xFF0B1117),
+        midnightSurface = Color(0xFF0F171E),
+        elevatedSlate = Color(0xFF1A242F),
+        surfaceHighlight = Color(0xFF253445),
+        primary = Color(0xFF00A8E1),
+        primaryDark = Color(0xFF007EB9),
+        secondary = Color(0xFFFF9900),
+        tertiary = Color(0xFF38BDF8),
+        emerald = Color(0xFF10E09A),
+        sky = Color(0xFF38BDF8),
+        textPrimary = Color(0xFFF2F6FA),
+        textSecondary = Color(0xFF9FB1C3),
+        textMuted = Color(0xFF637689),
+        borderSubtle = Color(0xFF2B3C4E),
+        errorRose = Color(0xFFFB7185),
+        warningAmber = Color(0xFFFF9900),
+        shapes = Shapes(
+            small = RoundedCornerShape(6.dp),
+            medium = RoundedCornerShape(10.dp),
+            large = RoundedCornerShape(14.dp),
+            extraLarge = RoundedCornerShape(20.dp),
+        ),
+        badgeLabel = "PRIME",
+        brandGlowTop = Color(0xFF00A8E1),
+    )
+
+    val shahidVip = PlexoThemeSpec(
+        id = PlexoAppTheme.SHAHID_VIP,
+        titleAr = "موديل شاهد VIP (Shahid)",
+        titleEn = "Shahid VIP",
+        shapeStyleAr = "شريط سفلي • أخضر شاهد وبنفسجي VIP",
+        shapeStyleEn = "Bottom Float • Shahid VIP Aura",
+        navPlacement = ThemeNavPlacement.BOTTOM_FLOAT_BAR,
+        iconStyle = ThemeIconStyle.PILL_BADGE,
+        homeLayout = ThemeHomeLayout.SPOTLIGHT_SPLIT,
+        obsidianBlack = Color(0xFF070C18),
+        midnightSurface = Color(0xFF0E1629),
+        elevatedSlate = Color(0xFF16213D),
+        surfaceHighlight = Color(0xFF223158),
+        primary = Color(0xFF00E5A3),
+        primaryDark = Color(0xFF00B884),
+        secondary = Color(0xFFFBBF24),
+        tertiary = Color(0xFF8B5CF6),
+        emerald = Color(0xFF00E5A3),
+        sky = Color(0xFF38BDF8),
+        textPrimary = Color(0xFFF8FAFC),
+        textSecondary = Color(0xFFA7B7D4),
+        textMuted = Color(0xFF67799E),
+        borderSubtle = Color(0xFF293B66),
+        errorRose = Color(0xFFFF4D6D),
+        warningAmber = Color(0xFFF59E0B),
+        shapes = Shapes(
+            small = RoundedCornerShape(12.dp),
+            medium = RoundedCornerShape(18.dp),
+            large = RoundedCornerShape(24.dp),
+            extraLarge = RoundedCornerShape(30.dp),
+        ),
+        badgeLabel = "VIP",
+        brandGlowTop = Color(0xFF00E5A3),
+    )
+
+    val disneyPlus = PlexoThemeSpec(
+        id = PlexoAppTheme.DISNEY_PLUS,
+        titleAr = "موديل ديزني+ (Disney+)",
+        titleEn = "Disney+ Starlight",
+        shapeStyleAr = "قائمة جانبية • أزرق نجمي وشبكة حديثة",
+        shapeStyleEn = "Side Rail • Starlight Glass Grid",
+        navPlacement = ThemeNavPlacement.SIDE_RAIL,
+        iconStyle = ThemeIconStyle.PILL_BADGE,
+        homeLayout = ThemeHomeLayout.COMPACT_TILES_GRID,
+        obsidianBlack = Color(0xFF040714),
+        midnightSurface = Color(0xFF0B1228),
+        elevatedSlate = Color(0xFF131E3E),
+        surfaceHighlight = Color(0xFF1D2D5A),
+        primary = Color(0xFF0063E5),
+        primaryDark = Color(0xFF004BB5),
+        secondary = Color(0xFF1CE7FF),
+        tertiary = Color(0xFF60A5FA),
+        emerald = Color(0xFF1CE7FF),
+        sky = Color(0xFF93C5FD),
+        textPrimary = Color(0xFFF9F9F9),
+        textSecondary = Color(0xFFCACACA),
+        textMuted = Color(0xFF7B88A8),
+        borderSubtle = Color(0xFF283B6E),
+        errorRose = Color(0xFFFB7185),
+        warningAmber = Color(0xFFFBBF24),
+        shapes = Shapes(
+            small = RoundedCornerShape(8.dp),
+            medium = RoundedCornerShape(14.dp),
+            large = RoundedCornerShape(20.dp),
+            extraLarge = RoundedCornerShape(26.dp),
+        ),
+        badgeLabel = "D+ 4K",
+        brandGlowTop = Color(0xFF0063E5),
+    )
+
     val crimsonCinema = PlexoThemeSpec(
         id = PlexoAppTheme.CRIMSON_CINEMA,
         titleAr = "سينما كلاسيك (أحمر وذهبي)",
@@ -287,6 +429,10 @@ object PlexoThemeCatalog {
     )
 
     val allThemes: List<PlexoThemeSpec> = listOf(
+        netflixCinema,
+        primeVideo,
+        shahidVip,
+        disneyPlus,
         crimsonCinema,
         emeraldMatrix,
         royalGoldLuxe,
@@ -296,6 +442,10 @@ object PlexoThemeCatalog {
     )
 
     fun resolve(theme: PlexoAppTheme): PlexoThemeSpec = when (theme) {
+        PlexoAppTheme.NETFLIX_CINEMA -> netflixCinema
+        PlexoAppTheme.PRIME_VIDEO -> primeVideo
+        PlexoAppTheme.SHAHID_VIP -> shahidVip
+        PlexoAppTheme.DISNEY_PLUS -> disneyPlus
         PlexoAppTheme.CRIMSON_CINEMA -> crimsonCinema
         PlexoAppTheme.EMERALD_MATRIX -> emeraldMatrix
         PlexoAppTheme.ROYAL_GOLD_LUXE -> royalGoldLuxe

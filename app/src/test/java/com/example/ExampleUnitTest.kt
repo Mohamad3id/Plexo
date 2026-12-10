@@ -466,13 +466,17 @@ class ExampleUnitTest {
     }
 
     @Test
-    fun appThemesCatalog_providesSixDistinctPalettesAndShapes() {
-        assertEquals(6, PlexoAppTheme.entries.size)
+    fun appThemesCatalog_providesTenDistinctStreamingPalettesAndShapes() {
+        assertEquals(10, PlexoAppTheme.entries.size)
         assertEquals(PlexoAppTheme.entries.toSet(), PlexoThemeCatalog.allThemes.map { it.id }.toSet())
         val primaries = PlexoThemeCatalog.allThemes.map { it.primary }.toSet()
         val shapesSet = PlexoThemeCatalog.allThemes.map { it.shapes.medium }.toSet()
-        assertTrue(primaries.size >= 5)
+        assertTrue(primaries.size >= 8)
         assertTrue(shapesSet.size >= 4)
+        assertEquals("N • 4K", PlexoThemeCatalog.netflixCinema.badgeLabel)
+        assertEquals("PRIME", PlexoThemeCatalog.primeVideo.badgeLabel)
+        assertEquals("VIP", PlexoThemeCatalog.shahidVip.badgeLabel)
+        assertEquals("D+ 4K", PlexoThemeCatalog.disneyPlus.badgeLabel)
     }
 
     @Test
@@ -534,6 +538,17 @@ class ExampleUnitTest {
 
         val translatedEnActor = LocalMetadataTranslator.translateBilingualName("Tom Cruise", targetArabic = true)
         assertTrue(translatedEnActor.contains("توم كروز") && translatedEnActor.contains("Tom Cruise"))
+
+        // Pre-indexed Smart Search people + title matching
+        val index = LocalMetadataTranslator.prepareCatalogSearchIndex(listOf(matrix, batman, arabicFilm))
+        assertEquals(3, index.docs.size)
+        assertTrue(index.people.any { it.rawName == "Keanu Reeves" })
+        assertTrue(index.people.any { it.rawName == "كريم عبد العزيز" })
+        val keanuCompiled = LocalMetadataTranslator.compileSearchQuery("كيانو ريفز")
+        val matchedPeople = index.people.filter { keanuCompiled.scorePerson(it) > 0 }.map { it.rawName }
+        assertTrue(matchedPeople.contains("Keanu Reeves"))
+        val karimCompiled = LocalMetadataTranslator.compileSearchQuery("Karim Abdel Aziz")
+        assertTrue(index.people.any { it.rawName == "كريم عبد العزيز" && karimCompiled.scorePerson(it) > 0 })
     }
 
     @Test

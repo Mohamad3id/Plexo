@@ -374,50 +374,63 @@ fun PlexoTopBar(
         else -> CircleShape
     }
 
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(MidnightSurface.copy(alpha = 0.82f))
-            .padding(horizontal = 10.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+            .background(
+                Brush.horizontalGradient(
+                    listOf(
+                        themeSpec.brandGlowTop.copy(alpha = 0.14f),
+                        MidnightSurface.copy(alpha = 0.92f),
+                        MidnightSurface.copy(alpha = 0.92f),
+                    )
+                )
+            ),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Surface(
-                shape = MaterialTheme.shapes.small,
-                color = ObsidianBlack,
-                border = BorderStroke(1.2.dp, Brush.linearGradient(listOf(PlexoCrimson, RoyalGold))),
-                modifier = Modifier.size(32.dp),
-            ) {
-                Image(
-                    painter = painterResource(id = R.drawable.plexo_app_icon_fg),
-                    contentDescription = "Plexo",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                text = "PLEXO",
-                style = MaterialTheme.typography.titleMedium,
-                color = PlexoCrimson,
-                fontWeight = FontWeight.ExtraBold,
-                maxLines = 1,
-            )
-            Spacer(modifier = Modifier.width(4.dp))
-            Surface(
-                color = PlexoCrimson.copy(alpha = 0.2f),
-                border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.55f)),
-                shape = MaterialTheme.shapes.small,
-            ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = ObsidianBlack,
+                    border = BorderStroke(1.2.dp, Brush.linearGradient(listOf(PlexoCrimson, RoyalGold))),
+                    modifier = Modifier.size(32.dp),
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.plexo_app_icon_fg),
+                        contentDescription = "Plexo",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "4K",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = RoyalGold,
-                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                    text = "PLEXO",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = PlexoCrimson,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
                 )
+                Spacer(modifier = Modifier.width(4.dp))
+                Surface(
+                    color = PlexoCrimson.copy(alpha = 0.2f),
+                    border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.55f)),
+                    shape = MaterialTheme.shapes.small,
+                ) {
+                    Text(
+                        text = themeSpec.badgeLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = RoyalGold,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                    )
+                }
             }
-        }
 
         if (showNavTabs && navTabs.isNotEmpty()) {
             val navScrollState = rememberScrollState()
@@ -601,6 +614,21 @@ fun PlexoTopBar(
                 }
             }
         }
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.5.dp)
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(
+                            themeSpec.primary.copy(alpha = 0.7f),
+                            themeSpec.secondary.copy(alpha = 0.4f),
+                            Color.Transparent,
+                        )
+                    )
+                )
+        )
     }
 }
 
@@ -612,6 +640,7 @@ fun MediaPosterCard(
     onToggleFavorite: () -> Unit,
     cardWidth: Dp? = 142.dp,
     isWatched: Boolean = false,
+    creditsLine: String? = null,
     focusRequester: FocusRequester? = null,
     onFocused: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
@@ -760,6 +789,7 @@ fun MediaPosterCard(
                     text = item.title,
                     style = MaterialTheme.typography.titleSmall,
                     color = TextPrimary,
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -771,6 +801,15 @@ fun MediaPosterCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                if (!creditsLine.isNullOrBlank()) {
+                    Text(
+                        text = creditsLine,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }
@@ -785,32 +824,42 @@ fun SectionHeader(title: String, actionLabel: String? = null, onAction: (() -> U
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
             Box(
                 modifier = Modifier
                     .width(4.dp)
-                    .height(18.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(PlexoCrimson)
+                    .height(20.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(
+                        Brush.verticalGradient(listOf(PlexoCrimson, RoyalGold))
+                    )
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleMedium,
                 color = TextPrimary,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
         if (actionLabel != null && onAction != null) {
-            Text(
-                text = actionLabel,
-                style = MaterialTheme.typography.labelMedium,
-                color = RoyalGold,
-                modifier = Modifier
-                    .tvFocusHighlight(RoundedCornerShape(8.dp))
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(onClick = onAction)
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-            )
+            Surface(
+                onClick = onAction,
+                color = ElevatedSlate.copy(alpha = 0.78f),
+                border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.45f)),
+                shape = MaterialTheme.shapes.small,
+                modifier = Modifier.tvFocusHighlight(MaterialTheme.shapes.small),
+            ) {
+                Text(
+                    text = actionLabel,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = RoyalGold,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                )
+            }
         }
     }
 }

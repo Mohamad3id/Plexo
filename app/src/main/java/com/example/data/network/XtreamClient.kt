@@ -536,6 +536,16 @@ class XtreamClient {
                         } else {
                             "$baseUrl/movie/$pathUser/$pathPass/$streamId.$ext"
                         }
+                        val vodPlot = fields["plot"].orEmpty().ifBlank { fields["description"].orEmpty() }.trim()
+                        val vodCast = fields["cast"].orEmpty()
+                            .ifBlank { fields["actors"].orEmpty() }
+                            .ifBlank { fields["stars"].orEmpty() }
+                            .split(Regex("[,،|/]"))
+                            .map { it.trim() }
+                            .filter { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
+                            .distinct()
+                            .joinToString(",")
+                        val vodDirector = fields["director"].orEmpty().trim()
                         val catRank = catRankMap[catId] ?: (cats.size + 1)
                         val orderKey = (catRank.toLong() * 100_000L + rawIndex.toLong()).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
                         rawIndex++
@@ -551,8 +561,8 @@ class XtreamClient {
                                 streamUrl = resolvedVodUrl,
                                 posterUrl = poster,
                                 backdropUrl = poster,
-                                overview = "$catName • $quality",
-                                overviewAr = "$catName • الجودة: $quality",
+                                overview = vodPlot.ifBlank { "$catName • $quality" },
+                                overviewAr = if (vodPlot.any { ch -> ch in '\u0600'..'\u06FF' }) vodPlot else "$catName • الجودة: $quality",
                                 genresCsv = genresCsv,
                                 year = year,
                                 rating = rating.coerceIn(1.0, 10.0),
@@ -560,8 +570,8 @@ class XtreamClient {
                                 qualityLabel = quality,
                                 audioLanguagesCsv = if (catName.contains("multi", true) || catName.contains("متعددة")) "ar,en" else "en",
                                 subtitleLanguagesCsv = "ar,en",
-                                castCsv = "",
-                                director = "",
+                                castCsv = vodCast,
+                                director = vodDirector,
                                 addedTimestamp = parseAddedTimestamp(fields["added"], streamId),
                                 seriesId = "",
                                 containerExtension = ext,
@@ -753,7 +763,12 @@ class XtreamClient {
             val info = root.optJSONObject("info") ?: return@withContext null
             val backdropArr = info.optJSONArray("backdrop_path")
             val backdrop = if (backdropArr != null && backdropArr.length() > 0) backdropArr.optString(0) else info.optString("movie_image")
-            val cast = info.optString("cast").split(",").map { it.trim() }.filter { it.isNotEmpty() }
+            val rawCast = info.optString("cast")
+                .ifBlank { info.optString("actors") }
+                .ifBlank { info.optString("stars") }
+            val cast = rawCast.split(Regex("[,،|/]"))
+                .map { it.trim() }
+                .filter { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
             val genres = info.optString("genre").split(",", "/").map { it.trim() }.filter { it.isNotEmpty() }
             val durationSecs = info.optInt("duration_secs", 0)
             val rawTrailer = info.optString("youtube_trailer").ifBlank { info.optString("trailer") }.trim()

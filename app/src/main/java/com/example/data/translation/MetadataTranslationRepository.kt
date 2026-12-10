@@ -439,6 +439,29 @@ class LocalMetadataTranslator : MetadataTranslationRepository {
                 return 0
             }
 
+            fun scorePerson(person: PreparedPersonDoc): Int {
+                if (rawClean.isEmpty()) return (person.workCount * 10).coerceAtLeast(1)
+                val lowerQ = expandedVariants.firstOrNull().orEmpty()
+                val normQ = expandedVariants.getOrNull(1) ?: lowerQ
+                if (person.lowerName == lowerQ || person.normName == normQ) {
+                    return 1000 + person.workCount
+                }
+                if (person.lowerName.startsWith(lowerQ) || person.normName.startsWith(normQ)) {
+                    return 600 + person.workCount
+                }
+                for (q in expandedVariants) {
+                    if (person.lowerName.contains(q) || person.normName.contains(q)) {
+                        return 320 + person.workCount
+                    }
+                }
+                if (phoneticTokens.isNotEmpty() && person.phoneticCompact.length >= 3 &&
+                    phoneticTokens.all { tok -> person.phoneticCompact.contains(tok) }
+                ) {
+                    return 140 + person.workCount
+                }
+                return 0
+            }
+
             fun matchesPrepared(doc: PreparedSearchDoc): Boolean = scorePrepared(doc) > 0
 
             fun matchesItem(item: MediaItem): Boolean {
@@ -480,6 +503,24 @@ class LocalMetadataTranslator : MetadataTranslationRepository {
             val formattedRating: String,
         )
 
+        data class PreparedPersonDoc(
+            val rawName: String,
+            val displayNameAr: String,
+            val displayNameEn: String,
+            val lowerName: String,
+            val normName: String,
+            val phoneticCompact: String,
+            val isDirector: Boolean,
+            val workCount: Int,
+            val mediaTypes: Set<MediaType>,
+        )
+
+        data class PreparedCatalogSearchIndex(
+            val sourceCount: Int = 0,
+            val docs: List<PreparedSearchDoc> = emptyList(),
+            val people: List<PreparedPersonDoc> = emptyList(),
+        )
+
         fun compileSearchQuery(query: String): CompiledSearchQuery {
             val clean = query.trim()
             if (clean.isEmpty()) {
@@ -519,6 +560,7 @@ class LocalMetadataTranslator : MetadataTranslationRepository {
                         for (g in item.genres) append(' ').append(g)
                     }
                 }
+                val ratingInt = (item.rating * 10.0).toInt()
                 PreparedSearchDoc(
                     item = item,
                     lowerTitle = rawTitle.lowercase(Locale.ROOT),
@@ -526,9 +568,61 @@ class LocalMetadataTranslator : MetadataTranslationRepository {
                     lowerText = rawMeta.lowercase(Locale.ROOT),
                     normText = normalizeArabic(rawMeta),
                     phoneticTitleCompact = if (computePhonetic) canonicalPhoneticSkeleton(rawTitle).replace(" ", "") else null,
-                    formattedRating = String.format(Locale.US, "%.1f", item.rating),
+                    formattedRating = "${ratingInt / 10}.${ratingInt % 10}",
                 )
             }
+        }
+
+        fun prepareCatalogSearchIndex(items: List<MediaItem>): PreparedCatalogSearchIndex {
+            if (items.isEmpty()) return PreparedCatalogSearchIndex()
+            val docs = prepareSearchIndex(items)
+            val personMap = HashMap<String, Triple<String, Boolean, Pair<HashSet<String>, HashSet<MediaType>>>>()
+            for (item in items) {
+                val dir = item.director.trim()
+                if (dir.isNotEmpty()) {
+                    val key = dir.lowercase(Locale.ROOT)
+                    val existing = personMap.getOrPut(key) {
+                        Triple(dir, true, HashSet<String>(4) to HashSet<MediaType>(2))
+                    }
+                    existing.third.first.add(item.groupKey)
+                    existing.third.second.add(item.type)
+                    if (!existing.second) {
+                        personMap[key] = Triple(existing.first, true, existing.third)
+                    }
+                }
+                for (actorRaw in item.cast) {
+                    val actor = actorRaw.trim()
+                    if (actor.isNotEmpty()) {
+                        val key = actor.lowercase(Locale.ROOT)
+                        val existing = personMap.getOrPut(key) {
+                            Triple(actor, false, HashSet<String>(4) to HashSet<MediaType>(2))
+                        }
+                        existing.third.first.add(item.groupKey)
+                        existing.third.second.add(item.type)
+                    }
+                }
+            }
+            val people = personMap.values
+                .map { (rawName, isDir, sets) ->
+                    val lower = rawName.lowercase(Locale.ROOT)
+                    PreparedPersonDoc(
+                        rawName = rawName,
+                        displayNameAr = translateBilingualName(rawName, targetArabic = true),
+                        displayNameEn = translateBilingualName(rawName, targetArabic = false),
+                        lowerName = lower,
+                        normName = normalizeArabic(rawName),
+                        phoneticCompact = canonicalPhoneticSkeleton(rawName).replace(" ", ""),
+                        isDirector = isDir,
+                        workCount = sets.first.size,
+                        mediaTypes = sets.second.toSet(),
+                    )
+                }
+                .sortedByDescending { it.workCount }
+            return PreparedCatalogSearchIndex(
+                sourceCount = items.size,
+                docs = docs,
+                people = people,
+            )
         }
 
         fun matchesBilingualText(candidate: String, query: String): Boolean {

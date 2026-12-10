@@ -22,6 +22,8 @@ import com.example.data.network.MediaGroupingUtils
 import com.example.data.network.WeatherLocationService
 import com.example.data.sync.QrMatrixData
 import com.example.data.sync.QrSyncManager
+import com.example.data.translation.LocalMetadataTranslator
+import com.example.data.translation.LocalMetadataTranslator.Companion.PreparedCatalogSearchIndex
 import com.example.data.translation.LocalizedMediaMetadata
 import com.example.localization.PlexoStrings
 import com.example.localization.resolveStrings
@@ -202,6 +204,12 @@ class PlexoViewModel @JvmOverloads constructor(
     val seriesCatalog: StateFlow<List<MediaItem>> = partitionedCatalog
         .map { it.series }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val catalogSearchIndex: StateFlow<PreparedCatalogSearchIndex> = visibleCatalog
+        .map { items -> LocalMetadataTranslator.prepareCatalogSearchIndex(items) }
+        .conflate()
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), PreparedCatalogSearchIndex())
 
     val searchInterests: StateFlow<List<String>> = repository.prefs.searchInterests
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -658,6 +666,28 @@ class PlexoViewModel @JvmOverloads constructor(
         if (promoEnrichedIds.putIfAbsent(item.id, true) != null) return
         viewModelScope.launch {
             repository.enrichMediaDetailsIfNeeded(item)
+        }
+    }
+
+    private val searchActorsSemaphore = Semaphore(4)
+
+    fun warmUpVodActorsForSearch(candidates: List<MediaItem> = moviesCatalog.value, limit: Int = 10) {
+        if (activeServer.value?.isDemo == true) return
+        val pending = candidates
+            .asSequence()
+            .filter { it.type == MediaType.MOVIE && it.id.startsWith("xtream_vod_") && it.cast.isEmpty() }
+            .take(limit)
+            .filter { promoEnrichedIds.putIfAbsent(it.id, true) == null }
+            .toList()
+        if (pending.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            pending.forEach { movie ->
+                launch {
+                    searchActorsSemaphore.withPermit {
+                        runCatching { repository.enrichMediaDetailsIfNeeded(movie) }
+                    }
+                }
+            }
         }
     }
 
