@@ -11,10 +11,13 @@ import com.example.data.network.XtreamClient
 import com.example.data.sync.PlexoPairingBundle
 import com.example.data.sync.QrSyncManager
 import com.example.data.translation.LocalMetadataTranslator
+import com.example.localization.resolveStrings
+import com.example.model.AppLanguage
 import com.example.model.CatalogQuickFilter
 import com.example.model.CatalogSortMode
 import com.example.model.CategoryOrderHelper
 import com.example.model.EpgProgram
+import com.example.model.EpisodeItem
 import com.example.model.MediaItem
 import com.example.model.MediaType
 import com.example.model.OriginRegion
@@ -320,7 +323,8 @@ class ExampleUnitTest {
         assertEquals(WeatherCondition.RAIN, WeatherLocationService.mapWmoCode(61))
         assertEquals(WeatherCondition.SNOW, WeatherLocationService.mapWmoCode(73))
         assertEquals(WeatherCondition.STORM, WeatherLocationService.mapWmoCode(95))
-        assertEquals(PlayerEngineMode.EXOPLAYER, PlayerEngineMode.entries.first())
+        assertEquals(PlayerEngineMode.ULTRA_4K, PlayerEngineMode.entries.first())
+        assertTrue(PlayerEngineMode.EXOPLAYER in PlayerEngineMode.entries)
         assertTrue(PlayerEngineMode.SYSTEM in PlayerEngineMode.entries)
         assertTrue(PlayerEngineMode.VLC in PlayerEngineMode.entries)
     }
@@ -651,5 +655,217 @@ class ExampleUnitTest {
             deviceAbis = listOf("x86_64"),
         )
         assertFalse(wrongAbi.isValid)
+    }
+
+    @Test
+    fun scoredSmartSearch_ranksTitleAndBilingualMatchesHigherThanWeakMatches() {
+        val exactMatch = sampleItem("m_exact", "Jackie Chan Stunt Master", "Action", MediaType.MOVIE, listOf("Action"))
+        val actorMatch = sampleItem("m_actor", "Rush Hour", "Comedy Action", MediaType.MOVIE, listOf("Action"))
+            .copy(cast = listOf("Jackie Chan", "Chris Tucker"))
+        val categoryOnly = sampleItem(
+            "m_category",
+            "City Warriors",
+            "Jackie Chan Classics",
+            MediaType.MOVIE,
+            listOf("Action"),
+        )
+
+        val index = LocalMetadataTranslator.prepareSearchIndex(listOf(categoryOnly, actorMatch, exactMatch))
+        val compiled = LocalMetadataTranslator.compileSearchQuery("جاكي شان")
+        val ranked = index
+            .mapNotNull { doc ->
+                val s = compiled.scorePrepared(doc)
+                if (s > 0) doc.item.id to s else null
+            }
+            .sortedByDescending { it.second }
+            .map { it.first }
+
+        assertEquals(listOf("m_exact", "m_actor", "m_category"), ranked)
+    }
+
+    @Test
+    fun largeCatalogSearchAndRecommendations_completeRapidlyWithoutOomOrOverlap() {
+        val largeCatalog = (1..12_000).map { idx ->
+            sampleItem(
+                id = "large_$idx",
+                title = if (idx == 9500) "Desert Hawk Special" else "Cinema Title $idx",
+                category = if (idx % 2 == 0) "Action" else "Drama",
+                type = if (idx % 3 == 0) MediaType.SERIES else MediaType.MOVIE,
+                genres = listOf(if (idx % 2 == 0) "Action" else "Drama"),
+                year = 2015 + (idx % 12),
+                rating = 6.0 + (idx % 40) / 10.0,
+                addedTs = idx.toLong(),
+                serverOrder = idx,
+            )
+        }
+
+        val index = LocalMetadataTranslator.prepareSearchIndex(largeCatalog)
+        val compiled = LocalMetadataTranslator.compileSearchQuery("Desert Hawk")
+        val hits = index.filter { compiled.matchesPrepared(it) }.map { it.item.id }
+        assertEquals(listOf("large_9500"), hits)
+
+        val picks = CategoryOrderHelper.buildPersonalizedRecommendations(
+            visibleCatalog = largeCatalog,
+            watchHistory = emptyList(),
+            favoriteIds = setOf("large_9500"),
+            searchInterests = listOf("Action"),
+            limit = 20,
+        )
+        assertEquals(20, picks.size)
+        assertTrue(picks.none { it.id == "large_9500" })
+    }
+
+    @Test
+    fun episodeIsolation_separatesSeriesSeasonsAndOrdersDeterministically() {
+        val epS2E1 = EpisodeItem(
+            id = "xtream_ep_1_seriesA_s2_e1_101",
+            seriesId = "seriesA",
+            seasonNumber = 2,
+            episodeNumber = 1,
+            title = "S02E01 Return",
+            overview = "",
+            stillUrl = "",
+            streamUrl = "https://example.com/101.mp4",
+            durationMinutes = 48,
+        )
+        val epS1E2 = EpisodeItem(
+            id = "xtream_ep_1_seriesA_s1_e2_102",
+            seriesId = "seriesA",
+            seasonNumber = 1,
+            episodeNumber = 2,
+            title = "S01E02 Second",
+            overview = "",
+            stillUrl = "",
+            streamUrl = "https://example.com/102.mp4",
+            durationMinutes = 45,
+        )
+        val epOtherSeries = EpisodeItem(
+            id = "xtream_ep_1_seriesB_s1_e1_103",
+            seriesId = "seriesB",
+            seasonNumber = 1,
+            episodeNumber = 1,
+            title = "Other Series Pilot",
+            overview = "",
+            stillUrl = "",
+            streamUrl = "https://example.com/103.mp4",
+            durationMinutes = 42,
+        )
+
+        val scopedForA = listOf(epS2E1, epS1E2, epOtherSeries)
+            .filter { it.seriesId == "seriesA" }
+            .sortedWith(compareBy<EpisodeItem> { it.seasonNumber }.thenBy { it.episodeNumber })
+
+        assertEquals(listOf("xtream_ep_1_seriesA_s1_e2_102", "xtream_ep_1_seriesA_s2_e1_101"), scopedForA.map { it.id })
+    }
+
+    @Test
+    fun ultra4kEngineSpec_increasesBufferRetriesAndThroughputVsStandardExoPlayer() {
+        val ultra = PlexoPlayerFactory.buildTuningSpec(ultra4kMode = true)
+        val standard = PlexoPlayerFactory.buildTuningSpec(ultra4kMode = false)
+
+        assertTrue(ultra.ultra4kMode)
+        assertFalse(standard.ultra4kMode)
+        assertTrue(ultra.maxBufferMs > standard.maxBufferMs)
+        assertTrue(ultra.backBufferMs > standard.backBufferMs)
+        assertTrue(ultra.targetBufferBytes > standard.targetBufferBytes)
+        assertTrue(ultra.maxRetryCount > standard.maxRetryCount)
+        assertTrue(ultra.playbackBufferMs <= standard.playbackBufferMs)
+        assertTrue(ultra.liveTargetOffsetMs <= standard.liveTargetOffsetMs)
+        assertEquals(8, ultra.maxRetryCount)
+    }
+
+    @Test
+    fun watchedResolution_marksMoviesSeriesAndEpisodesAndIgnoresBriefOpens() {
+        val movieWatched = sampleItem("mov_1", "Desert Falcon", "Action", MediaType.MOVIE, listOf("Action"))
+        val movieUnwatchedBrief = sampleItem("mov_2", "Brief Glance", "Action", MediaType.MOVIE, listOf("Action"))
+        val seriesByDbId = sampleItem("ser_db", "Breaking Saga", "Drama", MediaType.SERIES, listOf("Drama"))
+        val seriesByTitlePrefix = sampleItem("ser_title", "Sand Storm", "Drama", MediaType.SERIES, listOf("Drama"))
+        val seriesUnwatched = sampleItem("ser_new", "Untouched Show", "Drama", MediaType.SERIES, listOf("Drama"))
+
+        val history = listOf(
+            // Watched movie (> 5s)
+            WatchHistoryEntity(
+                profileId = 1L,
+                mediaId = "mov_1",
+                title = "Desert Falcon",
+                posterUrl = "",
+                streamUrl = "https://example.com/mov_1.mp4",
+                mediaType = MediaType.MOVIE.name,
+                positionMs = 120_000L,
+                durationMs = 5_400_000L,
+                lastWatchedAt = 1_000L,
+            ),
+            // Accidental brief open (< 5s and < duration)
+            WatchHistoryEntity(
+                profileId = 1L,
+                mediaId = "mov_2",
+                title = "Brief Glance",
+                posterUrl = "",
+                streamUrl = "https://example.com/mov_2.mp4",
+                mediaType = MediaType.MOVIE.name,
+                positionMs = 1_500L,
+                durationMs = 5_400_000L,
+                lastWatchedAt = 2_000L,
+            ),
+            // Completed episode (linked via dbWatchedSeriesIds)
+            WatchHistoryEntity(
+                profileId = 1L,
+                mediaId = "ep_db_1",
+                title = "S01E01 Pilot",
+                posterUrl = "",
+                streamUrl = "https://example.com/ep_db_1.mp4",
+                mediaType = MediaType.SERIES.name,
+                positionMs = 2_700_000L,
+                durationMs = 2_700_000L,
+                lastWatchedAt = 3_000L,
+            ),
+            // Watched episode (linked via "Series Title • Episode" prefix)
+            WatchHistoryEntity(
+                profileId = 1L,
+                mediaId = "ep_prefix_1",
+                title = "Sand Storm • S01E02",
+                posterUrl = "",
+                streamUrl = "https://example.com/ep_prefix_1.mp4",
+                mediaType = MediaType.SERIES.name,
+                positionMs = 45_000L,
+                durationMs = 2_400_000L,
+                lastWatchedAt = 4_000L,
+            ),
+        )
+
+        assertTrue(CategoryOrderHelper.isHistoryEntryWatched(history[0]))
+        assertFalse(CategoryOrderHelper.isHistoryEntryWatched(history[1]))
+        assertTrue(CategoryOrderHelper.isHistoryEntryWatched(history[2]))
+        assertTrue(CategoryOrderHelper.isHistoryEntryWatched(history[3]))
+
+        val resolved = CategoryOrderHelper.resolveWatchedMediaIds(
+            catalog = listOf(movieWatched, movieUnwatchedBrief, seriesByDbId, seriesByTitlePrefix, seriesUnwatched),
+            watchHistory = history,
+            dbWatchedSeriesIds = setOf("s_ser_db"),
+        )
+
+        assertTrue("mov_1" in resolved)
+        assertFalse("mov_2" in resolved)
+        assertTrue("ep_db_1" in resolved)
+        assertTrue("ser_db" in resolved)
+        assertTrue("ep_prefix_1" in resolved)
+        assertTrue("ser_title" in resolved)
+        assertFalse("ser_new" in resolved)
+    }
+
+    @Test
+    fun appStrings_providesPreviousPageExitAndWatchedBadgeInArabicAndEnglish() {
+        val ar = resolveStrings(AppLanguage.ARABIC)
+        val en = resolveStrings(AppLanguage.ENGLISH)
+
+        assertTrue(ar.isArabic)
+        assertTrue(ar.watchedBadgeLabel.contains("✓"))
+        assertTrue(ar.confirmExitPlaybackMessage.contains("الصفحة السابقة"))
+        assertTrue(ar.confirmExitAction.contains("للصفحة السابقة"))
+
+        assertFalse(en.isArabic)
+        assertTrue(en.watchedBadgeLabel.contains("✓"))
+        assertTrue(en.confirmExitPlaybackMessage.lowercase().contains("previous page"))
+        assertTrue(en.confirmExitAction.lowercase().contains("previous page"))
     }
 }

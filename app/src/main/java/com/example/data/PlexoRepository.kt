@@ -50,7 +50,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicBoolean
@@ -72,10 +74,16 @@ class PlexoRepository(private val context: Context) {
     fun observeProfiles(serverId: Long): Flow<List<UserProfileEntity>> = dao.observeProfiles(serverId)
 
     fun observeCatalog(serverId: Long): Flow<List<MediaItem>> =
-        dao.observeMediaForServer(serverId).map { list -> list.map { it.toDomain() } }
+        dao.observeMediaForServer(serverId)
+            .conflate()
+            .map { list -> list.map { it.toDomain() } }
+            .flowOn(Dispatchers.Default)
 
     fun observeEpisodes(serverId: Long, seriesId: String): Flow<List<EpisodeItem>> =
-        dao.observeEpisodesForSeries(serverId, seriesId).map { list -> list.map { it.toDomain() } }
+        dao.observeEpisodesForSeries(serverId, seriesId)
+            .conflate()
+            .map { list -> list.map { it.toDomain() } }
+            .flowOn(Dispatchers.Default)
 
     fun observeFavoriteIds(profileId: Long): Flow<Set<String>> =
         dao.observeFavoriteIds(profileId).map { it.toSet() }
@@ -87,6 +95,15 @@ class PlexoRepository(private val context: Context) {
 
     fun observeWatchHistory(profileId: Long): Flow<List<WatchHistoryEntity>> =
         dao.observeWatchHistory(profileId)
+
+    suspend fun getWatchedSeriesIds(episodeIds: List<String>): Set<String> = withContext(Dispatchers.IO) {
+        if (episodeIds.isEmpty()) return@withContext emptySet()
+        val result = HashSet<String>()
+        episodeIds.chunked(500).forEach { chunk ->
+            result.addAll(dao.getSeriesIdsForEpisodes(chunk))
+        }
+        result
+    }
 
     fun observeDownloads(profileId: Long): Flow<List<OfflineDownloadEntity>> =
         dao.observeDownloads(profileId)
@@ -345,6 +362,7 @@ class PlexoRepository(private val context: Context) {
                             server = savedEntity,
                             localM3uUri = localM3uUri,
                             isArabic = isArabic,
+                            isFreshConnection = true,
                             onFastBatchReady = {
                                 gotAnyBatch.set(true)
                                 firstBatchDeferred.complete(Unit)
@@ -412,6 +430,7 @@ class PlexoRepository(private val context: Context) {
         server: ServerConnectionEntity,
         localM3uUri: Uri? = null,
         isArabic: Boolean = true,
+        isFreshConnection: Boolean = false,
         onFastBatchReady: (() -> Unit)? = null,
     ): Result<Int> = withContext(Dispatchers.IO) {
         try {
@@ -457,8 +476,8 @@ class PlexoRepository(private val context: Context) {
                 return@withContext Result.success(parsed.size)
             }
 
-            val previousIds = dao.getMediaIdsForServer(serverId).toHashSet()
-            val clearedForStream = AtomicBoolean(false)
+            val previousIds = if (isFreshConnection) emptySet() else dao.getMediaIdsForServer(serverId).toHashSet()
+            val clearedForStream = AtomicBoolean(isFreshConnection)
             val signaledFast = AtomicBoolean(false)
             val progressiveBatchHandler: suspend (MediaType, List<MediaItemEntity>) -> Unit = { _, batch ->
                 if (batch.isNotEmpty()) {
@@ -519,12 +538,14 @@ class PlexoRepository(private val context: Context) {
                         lastSyncedAt = System.currentTimeMillis(),
                     )
                 )
-                if (!clearedForStream.get()) {
+                if (!clearedForStream.get() && catalog.mediaItems.isNotEmpty()) {
                     dao.replaceServerMedia(serverId, catalog.mediaItems)
                 }
-                emitNewAdditionNotifications(serverId, previousIds, catalog.mediaItems, isArabic)
+                if (previousIds.isNotEmpty() && catalog.mediaItems.isNotEmpty()) {
+                    emitNewAdditionNotifications(serverId, previousIds, catalog.mediaItems, isArabic)
+                }
                 onFastBatchReady?.invoke()
-                return@withContext Result.success(catalog.mediaItems.size)
+                return@withContext Result.success(catalog.totalSyncedCount)
             }
 
             val targetUrl = if (method == AuthMethod.ACTIVATION_CODE_12 && server.serverUrl.isBlank()) {
@@ -556,12 +577,14 @@ class PlexoRepository(private val context: Context) {
                     lastSyncedAt = System.currentTimeMillis(),
                 )
             )
-            if (!clearedForStream.get()) {
+            if (!clearedForStream.get() && catalog.mediaItems.isNotEmpty()) {
                 dao.replaceServerMedia(serverId, catalog.mediaItems)
             }
-            emitNewAdditionNotifications(serverId, previousIds, catalog.mediaItems, isArabic)
+            if (previousIds.isNotEmpty() && catalog.mediaItems.isNotEmpty()) {
+                emitNewAdditionNotifications(serverId, previousIds, catalog.mediaItems, isArabic)
+            }
             onFastBatchReady?.invoke()
-            Result.success(catalog.mediaItems.size)
+            Result.success(catalog.totalSyncedCount)
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -720,7 +743,7 @@ class PlexoRepository(private val context: Context) {
                 seriesId = item.seriesId,
             )
             if (eps.isNotEmpty()) {
-                dao.insertEpisodes(eps)
+                dao.replaceEpisodesForSeries(item.serverId, item.seriesId, eps)
             }
         }
         item
@@ -982,6 +1005,26 @@ class PlexoRepository(private val context: Context) {
     }
 }
 
+private fun fastSplitCsv(csv: String): List<String> {
+    if (csv.isEmpty()) return emptyList()
+    if (!csv.contains(',')) {
+        val t = csv.trim()
+        return if (t.isEmpty()) emptyList() else listOf(t)
+    }
+    val out = ArrayList<String>(4)
+    var start = 0
+    val len = csv.length
+    while (start <= len) {
+        val comma = csv.indexOf(',', start)
+        val end = if (comma == -1) len else comma
+        val token = csv.substring(start, end).trim()
+        if (token.isNotEmpty()) out.add(token)
+        if (comma == -1) break
+        start = comma + 1
+    }
+    return out
+}
+
 private fun MediaItemEntity.toDomain(): MediaItem = MediaItem(
     id = id,
     serverId = serverId,
@@ -995,14 +1038,14 @@ private fun MediaItemEntity.toDomain(): MediaItem = MediaItem(
     backdropUrl = backdropUrl,
     overview = overview,
     overviewAr = overviewAr,
-    genres = genresCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() },
+    genres = fastSplitCsv(genresCsv),
     year = year,
     rating = rating,
     durationMinutes = durationMinutes,
     qualityLabel = qualityLabel,
-    audioLanguages = audioLanguagesCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() },
-    subtitleLanguages = subtitleLanguagesCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() },
-    cast = castCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() },
+    audioLanguages = fastSplitCsv(audioLanguagesCsv),
+    subtitleLanguages = fastSplitCsv(subtitleLanguagesCsv),
+    cast = fastSplitCsv(castCsv),
     director = director,
     addedTimestamp = addedTimestamp,
     seriesId = seriesId,

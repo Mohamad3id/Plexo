@@ -22,9 +22,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -32,6 +34,7 @@ import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AcUnit
 import androidx.compose.material.icons.filled.Cast
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChildCare
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Close
@@ -44,6 +47,7 @@ import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Thunderstorm
 import androidx.compose.material.icons.filled.Tv
@@ -72,6 +76,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -129,6 +135,10 @@ fun HomeScreen(
     pickedSeries: List<MediaItem>,
     watchHistory: List<WatchHistoryEntity>,
     favoriteIds: Set<String>,
+    watchedIds: Set<String> = emptySet(),
+    listState: LazyListState = rememberLazyListState(),
+    lastFocusedKey: String? = null,
+    onRememberFocusedKey: (String) -> Unit = {},
     isKidsMode: Boolean = false,
     activeServer: ServerConnectionEntity? = null,
     weatherInfo: WeatherInfo? = null,
@@ -144,6 +154,7 @@ fun HomeScreen(
     onSeeAllLive: () -> Unit,
     onSeeAllMovies: () -> Unit,
     onSeeAllSeries: () -> Unit,
+    onOpenSmartSearch: () -> Unit = {},
     onOpenFavorites: () -> Unit,
     onOpenQrPairing: () -> Unit,
     onOpenShareAppQr: () -> Unit = {},
@@ -163,6 +174,17 @@ fun HomeScreen(
         catalog.filter { it.id in favoriteIds }
     }
 
+    val activeRestoreKey = remember(lastFocusedKey, strings.isArabic) {
+        lastFocusedKey ?: if (strings.isArabic) "quick_live" else null
+    }
+    val restoreFocusRequester = remember(activeRestoreKey) { FocusRequester() }
+    LaunchedEffect(activeRestoreKey) {
+        if (activeRestoreKey != null) {
+            delay(90L)
+            runCatching { restoreFocusRequester.requestFocus() }
+        }
+    }
+
     var focusedPromoMovieId by remember { mutableStateOf<String?>(null) }
     val focusedPromoMovie = remember(catalog, focusedPromoMovieId) {
         focusedPromoMovieId?.let { id ->
@@ -177,6 +199,7 @@ fun HomeScreen(
     }
 
     LazyColumn(
+        state = listState,
         modifier = Modifier
             .fillMaxSize()
             .background(ObsidianBlack),
@@ -362,9 +385,14 @@ fun HomeScreen(
                         title = strings.navLive,
                         subtitle = if (isCompact) "" else (if (strings.isArabic) "فتح شاشة القنوات" else "Open Channels"),
                         accent = LiveEmerald,
-                        onClick = onSeeAllLive,
+                        onClick = {
+                            onRememberFocusedKey("quick_live")
+                            onSeeAllLive()
+                        },
                         testTag = "home_open_live_screen",
                         compact = isCompact,
+                        focusRequester = if (activeRestoreKey == "quick_live") restoreFocusRequester else null,
+                        onFocused = { onRememberFocusedKey("quick_live") },
                         modifier = Modifier.weight(1f),
                     )
                     HomeInfoChip(
@@ -372,9 +400,14 @@ fun HomeScreen(
                         title = strings.navMovies,
                         subtitle = if (isCompact) "" else (if (strings.isArabic) "فتح مكتبة الأفلام" else "Open Movies"),
                         accent = PlexoCrimson,
-                        onClick = onSeeAllMovies,
+                        onClick = {
+                            onRememberFocusedKey("quick_movies")
+                            onSeeAllMovies()
+                        },
                         testTag = "home_open_movies_screen",
                         compact = isCompact,
+                        focusRequester = if (activeRestoreKey == "quick_movies") restoreFocusRequester else null,
+                        onFocused = { onRememberFocusedKey("quick_movies") },
                         modifier = Modifier.weight(1f),
                     )
                     HomeInfoChip(
@@ -382,9 +415,29 @@ fun HomeScreen(
                         title = strings.navSeries,
                         subtitle = if (isCompact) "" else (if (strings.isArabic) "فتح مكتبة المسلسلات" else "Open Series"),
                         accent = RoyalGold,
-                        onClick = onSeeAllSeries,
+                        onClick = {
+                            onRememberFocusedKey("quick_series")
+                            onSeeAllSeries()
+                        },
                         testTag = "home_open_series_screen",
                         compact = isCompact,
+                        focusRequester = if (activeRestoreKey == "quick_series") restoreFocusRequester else null,
+                        onFocused = { onRememberFocusedKey("quick_series") },
+                        modifier = Modifier.weight(1f),
+                    )
+                    HomeInfoChip(
+                        icon = Icons.Default.Search,
+                        title = strings.smartSearchActionLabel,
+                        subtitle = if (isCompact) "" else (if (strings.isArabic) "بحث في السيرفر" else "Search Server"),
+                        accent = ElectricSky,
+                        onClick = {
+                            onRememberFocusedKey("quick_search")
+                            onOpenSmartSearch()
+                        },
+                        testTag = "home_smart_search_button",
+                        compact = isCompact,
+                        focusRequester = if (activeRestoreKey == "quick_search") restoreFocusRequester else null,
+                        onFocused = { onRememberFocusedKey("quick_search") },
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -493,12 +546,20 @@ fun HomeScreen(
                     itemsIndexed(watchHistory.take(12), key = { idx, h -> "hist_${h.profileId}_${h.mediaId}_$idx" }) { _, h ->
                         val progress = if (h.durationMs > 0L) (h.positionMs.toFloat() / h.durationMs).coerceIn(0f, 1f) else 0f
                         var isHistoryFocused by remember { mutableStateOf(false) }
+                        val histKey = "hist_${h.mediaId}"
                         Card(
                             modifier = Modifier
                                 .width(200.dp)
-                                .onFocusChanged { isHistoryFocused = it.isFocused || it.hasFocus }
+                                .let { if (activeRestoreKey == histKey) it.focusRequester(restoreFocusRequester) else it }
+                                .onFocusChanged {
+                                    isHistoryFocused = it.isFocused || it.hasFocus
+                                    if (isHistoryFocused) onRememberFocusedKey(histKey)
+                                }
                                 .tvFocusHighlight(RoundedCornerShape(14.dp), borderColor = LiveEmerald)
-                                .clickable { onResumeHistory(h) },
+                                .clickable {
+                                    onRememberFocusedKey(histKey)
+                                    onResumeHistory(h)
+                                },
                             colors = CardDefaults.cardColors(
                                 containerColor = if (isHistoryFocused) LiveEmerald.copy(alpha = 0.16f) else ElevatedSlate,
                             ),
@@ -520,6 +581,22 @@ fun HomeScreen(
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier.fillMaxSize(),
                                     )
+                                    Surface(
+                                        color = LiveEmerald,
+                                        shape = RoundedCornerShape(6.dp),
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(6.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.CheckCircle,
+                                            contentDescription = strings.watchedBadgeLabel,
+                                            tint = ObsidianBlack,
+                                            modifier = Modifier
+                                                .padding(3.dp)
+                                                .size(13.dp),
+                                        )
+                                    }
                                     Box(
                                         modifier = Modifier
                                             .align(Alignment.Center)
@@ -565,13 +642,22 @@ fun HomeScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                 ) {
                     itemsIndexed(pickedMovies, key = { idx, pick -> "picked_m_${pick.id}_$idx" }) { _, pick ->
+                        val cardKey = "picked_m_${pick.id}"
                         MediaPosterCard(
                             item = pick,
                             isFavorite = pick.id in favoriteIds,
+                            isWatched = pick.id in watchedIds,
                             cardWidth = posterCardWidth,
-                            onClick = { onSelectMedia(pick.id) },
+                            focusRequester = if (activeRestoreKey == cardKey) restoreFocusRequester else null,
+                            onClick = {
+                                onRememberFocusedKey(cardKey)
+                                onSelectMedia(pick.id)
+                            },
                             onToggleFavorite = { onToggleFavorite(pick.id) },
-                            onFocused = { focusedPromoMovieId = pick.id },
+                            onFocused = {
+                                onRememberFocusedKey(cardKey)
+                                focusedPromoMovieId = pick.id
+                            },
                         )
                     }
                 }
@@ -593,12 +679,19 @@ fun HomeScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                 ) {
                     itemsIndexed(pickedSeries, key = { idx, pick -> "picked_s_${pick.id}_$idx" }) { _, pick ->
+                        val cardKey = "picked_s_${pick.id}"
                         MediaPosterCard(
                             item = pick,
                             isFavorite = pick.id in favoriteIds,
+                            isWatched = pick.id in watchedIds,
                             cardWidth = posterCardWidth,
-                            onClick = { onSelectMedia(pick.id) },
+                            focusRequester = if (activeRestoreKey == cardKey) restoreFocusRequester else null,
+                            onClick = {
+                                onRememberFocusedKey(cardKey)
+                                onSelectMedia(pick.id)
+                            },
                             onToggleFavorite = { onToggleFavorite(pick.id) },
+                            onFocused = { onRememberFocusedKey(cardKey) },
                         )
                     }
                 }
@@ -620,16 +713,21 @@ fun HomeScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                 ) {
                     itemsIndexed(favoriteItems, key = { idx, fav -> "home_fav_${fav.id}_$idx" }) { _, fav ->
+                        val cardKey = "home_fav_${fav.id}"
                         MediaPosterCard(
                             item = fav,
                             isFavorite = true,
+                            isWatched = fav.id in watchedIds,
                             cardWidth = posterCardWidth,
+                            focusRequester = if (activeRestoreKey == cardKey) restoreFocusRequester else null,
                             onClick = {
+                                onRememberFocusedKey(cardKey)
                                 if (fav.type == MediaType.LIVE) onPlayNow(fav)
                                 else onSelectMedia(fav.id)
                             },
                             onToggleFavorite = { onToggleFavorite(fav.id) },
                             onFocused = {
+                                onRememberFocusedKey(cardKey)
                                 if (fav.type == MediaType.MOVIE) focusedPromoMovieId = fav.id
                             },
                         )
@@ -974,6 +1072,8 @@ private fun HomeInfoChip(
     onClick: (() -> Unit)? = null,
     testTag: String,
     compact: Boolean = false,
+    focusRequester: FocusRequester? = null,
+    onFocused: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val content: @Composable () -> Unit = {
@@ -1031,6 +1131,10 @@ private fun HomeInfoChip(
             border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
             shape = shape,
             modifier = modifier
+                .let { if (focusRequester != null) it.focusRequester(focusRequester) else it }
+                .onFocusChanged {
+                    if (it.isFocused || it.hasFocus) onFocused?.invoke()
+                }
                 .tvFocusHighlight(shape)
                 .testTag(testTag),
             content = content,

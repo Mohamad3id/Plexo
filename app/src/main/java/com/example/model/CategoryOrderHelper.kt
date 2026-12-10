@@ -194,67 +194,129 @@ object CategoryOrderHelper {
         searchInterests: List<String>,
         limit: Int = 18,
     ): List<MediaItem> {
-        val vodCatalog = visibleCatalog.filter { it.type != MediaType.LIVE }
-        val pool = vodCatalog.ifEmpty { visibleCatalog }
+        val pool = visibleCatalog.filter { it.type != MediaType.LIVE }.ifEmpty { visibleCatalog }
         if (pool.isEmpty()) return emptyList()
 
-        val watchedIds = watchHistory.map { it.mediaId }.toSet()
-        val historyTitles = watchHistory.map { it.title.lowercase(Locale.ROOT) }
+        val watchedIds = watchHistory.map { it.mediaId }.toHashSet()
+        val historyTitles = watchHistory.map { it.title.trim() }.filter { it.isNotEmpty() }
         val seedItems = visibleCatalog.filter { it.id in favoriteIds || it.id in watchedIds }
 
-        val seedGenres = seedItems.flatMap { it.genres }.map { it.trim().lowercase(Locale.ROOT) }.filter { it.isNotEmpty() }.toSet()
-        val seedCategories = seedItems.map { it.categoryName.trim().lowercase(Locale.ROOT) }.filter { it.isNotEmpty() }.toSet()
-        val seedPeople = (seedItems.map { it.director } + seedItems.flatMap { it.cast })
-            .map { it.trim().lowercase(Locale.ROOT) }
-            .filter { it.isNotEmpty() }
-            .toSet()
-        val normalizedSearches = searchInterests.map { it.trim().lowercase(Locale.ROOT) }.filter { it.length >= 2 }
-
-        val hasSignals = seedItems.isNotEmpty() || normalizedSearches.isNotEmpty()
-        if (!hasSignals) {
-            return pool.sortedWith(
-                compareByDescending<MediaItem> { it.rating }.thenByDescending { it.addedTimestamp }
-            ).distinctBy { it.groupKey }.take(limit)
-        }
-
-        val scored = pool
-            .filter { candidate ->
-                candidate.id !in watchedIds &&
-                    historyTitles.none { ht -> ht.startsWith(candidate.title.lowercase(Locale.ROOT)) }
+        val seedGenres = HashSet<String>()
+        val seedCategories = HashSet<String>()
+        val seedPeople = HashSet<String>()
+        for (seed in seedItems) {
+            for (g in seed.genres) {
+                val trimmed = g.trim()
+                if (trimmed.isNotEmpty()) seedGenres.add(trimmed.lowercase(Locale.ROOT))
             }
-            .ifEmpty { pool }
-            .map { candidate ->
-                var score = 0.0
-                val genres = candidate.genres.map { it.trim().lowercase(Locale.ROOT) }
-                val cat = candidate.categoryName.trim().lowercase(Locale.ROOT)
-                val title = "${candidate.title} ${candidate.originalTitle}".lowercase(Locale.ROOT)
-                val director = candidate.director.trim().lowercase(Locale.ROOT)
-                val cast = candidate.cast.map { it.trim().lowercase(Locale.ROOT) }
-                val overview = "${candidate.overview} ${candidate.overviewAr}".lowercase(Locale.ROOT)
+            val cat = seed.categoryName.trim()
+            if (cat.isNotEmpty()) seedCategories.add(cat.lowercase(Locale.ROOT))
+            val dir = seed.director.trim()
+            if (dir.isNotEmpty()) seedPeople.add(dir.lowercase(Locale.ROOT))
+            for (actor in seed.cast) {
+                val a = actor.trim()
+                if (a.isNotEmpty()) seedPeople.add(a.lowercase(Locale.ROOT))
+            }
+        }
+        val cleanSearches = searchInterests.map { it.trim() }.filter { it.length >= 2 }
+        val hasSignals = seedGenres.isNotEmpty() || seedCategories.isNotEmpty() || seedPeople.isNotEmpty() || cleanSearches.isNotEmpty()
 
-                score += genres.count { it in seedGenres } * 4.5
-                if (cat in seedCategories) score += 2.5
-                if (director.isNotBlank() && director in seedPeople) score += 3.5
-                score += cast.count { it in seedPeople } * 3.0
-
-                normalizedSearches.forEachIndexed { idx, term ->
-                    val recencyWeight = ((normalizedSearches.size - idx).toDouble() / normalizedSearches.size.coerceAtLeast(1)) + 0.5
-                    if (title.contains(term) || cat.contains(term) || genres.any { it.contains(term) } ||
-                        director.contains(term) || cast.any { it.contains(term) } || overview.contains(term)
-                    ) {
-                        score += 5.5 * recencyWeight
+        // Fast bounded pre-filter when catalog is huge (30k-100k items)
+        val stride = if (pool.size > 4000 && !hasSignals) (pool.size / 1800).coerceAtLeast(1) else 1
+        if (!hasSignals) {
+            val topCandidates = ArrayList<MediaItem>(64)
+            var minRatingInTop = -1.0
+            var idx = 0
+            while (idx < pool.size) {
+                val item = pool[idx]
+                idx += stride
+                if (topCandidates.size < 48 || item.rating >= minRatingInTop) {
+                    topCandidates.add(item)
+                    if (topCandidates.size > 96) {
+                        topCandidates.sortWith(compareByDescending<MediaItem> { it.rating }.thenByDescending { it.addedTimestamp })
+                        while (topCandidates.size > 48) topCandidates.removeAt(topCandidates.lastIndex)
+                        minRatingInTop = topCandidates.lastOrNull()?.rating ?: 0.0
                     }
                 }
-
-                if (candidate.id in favoriteIds) score += 1.5
-                score += (candidate.rating / 10.0)
-                candidate to score
             }
+            return topCandidates
+                .sortedWith(compareByDescending<MediaItem> { it.rating }.thenByDescending { it.addedTimestamp })
+                .distinctBy { it.groupKey }
+                .take(limit)
+        }
+
+        val scoredTop = ArrayList<Pair<MediaItem, Double>>(256)
+        val candidateCap = 2400
+        var scanned = 0
+        for (candidate in pool) {
+            if (candidate.id in watchedIds) continue
+            var alreadyWatchedTitle = false
+            for (ht in historyTitles) {
+                if (ht.startsWith(candidate.title, ignoreCase = true)) {
+                    alreadyWatchedTitle = true
+                    break
+                }
+            }
+            if (alreadyWatchedTitle) continue
+
+            var score = 0.0
+            for (g in candidate.genres) {
+                if (g.trim().lowercase(Locale.ROOT) in seedGenres) score += 4.5
+            }
+            if (candidate.categoryName.isNotBlank() &&
+                candidate.categoryName.trim().lowercase(Locale.ROOT) in seedCategories
+            ) {
+                score += 2.5
+            }
+            if (candidate.director.isNotBlank() &&
+                candidate.director.trim().lowercase(Locale.ROOT) in seedPeople
+            ) {
+                score += 3.5
+            }
+            for (actor in candidate.cast) {
+                if (actor.trim().lowercase(Locale.ROOT) in seedPeople) score += 3.0
+            }
+
+            if (cleanSearches.isNotEmpty()) {
+                cleanSearches.forEachIndexed { idx, term ->
+                    val recencyWeight = ((cleanSearches.size - idx).toDouble() / cleanSearches.size.coerceAtLeast(1)) + 0.5
+                    val hit = candidate.title.contains(term, ignoreCase = true) ||
+                        candidate.originalTitle.contains(term, ignoreCase = true) ||
+                        candidate.categoryName.contains(term, ignoreCase = true) ||
+                        candidate.director.contains(term, ignoreCase = true) ||
+                        candidate.genres.any { it.contains(term, ignoreCase = true) } ||
+                        candidate.cast.any { it.contains(term, ignoreCase = true) }
+                    if (hit) score += 5.5 * recencyWeight
+                }
+            }
+
+            if (candidate.id in favoriteIds) score += 1.5
+            if (score > 0.0 || scoredTop.size < limit * 2) {
+                score += (candidate.rating / 10.0)
+                scoredTop.add(candidate to score)
+                scanned++
+                if (scoredTop.size >= candidateCap) {
+                    scoredTop.sortByDescending { it.second }
+                    while (scoredTop.size > limit * 4) scoredTop.removeAt(scoredTop.lastIndex)
+                }
+            }
+            if (scanned >= candidateCap * 2 && scoredTop.size >= limit * 2) break
+        }
+
+        if (scoredTop.isEmpty()) {
+            return pool.take(limit * 2)
+                .sortedWith(compareByDescending<MediaItem> { it.rating }.thenByDescending { it.addedTimestamp })
+                .distinctBy { it.groupKey }
+                .take(limit)
+        }
+
+        return scoredTop
             .sortedByDescending { it.second }
+            .asSequence()
             .map { it.first }
             .distinctBy { it.groupKey }
-
-        return scored.take(limit)
+            .take(limit)
+            .toList()
     }
 
     fun buildPickedMovies(
@@ -429,6 +491,42 @@ object CategoryOrderHelper {
             val iter = orderedIterators[originalSlot.type]
             if (iter != null && iter.hasNext()) {
                 result.add(iter.next())
+            }
+        }
+        return result
+    }
+
+    fun isHistoryEntryWatched(entry: WatchHistoryEntity): Boolean {
+        return entry.positionMs >= 5_000L || (entry.durationMs > 0L && entry.positionMs >= entry.durationMs)
+    }
+
+    fun resolveWatchedMediaIds(
+        catalog: List<MediaItem>,
+        watchHistory: List<WatchHistoryEntity>,
+        dbWatchedSeriesIds: Set<String> = emptySet(),
+    ): Set<String> {
+        val watchedEntries = watchHistory.filter(::isHistoryEntryWatched)
+        if (watchedEntries.isEmpty()) return emptySet()
+
+        val result = HashSet<String>(watchedEntries.size * 2)
+        val watchedTitlePrefixes = HashSet<String>()
+        watchedEntries.forEach { entry ->
+            result.add(entry.mediaId)
+            val sepIdx = entry.title.indexOf(" • ")
+            if (sepIdx > 0) {
+                watchedTitlePrefixes.add(entry.title.substring(0, sepIdx).trim())
+            }
+        }
+
+        if (dbWatchedSeriesIds.isNotEmpty() || watchedTitlePrefixes.isNotEmpty()) {
+            catalog.forEach { item ->
+                if (item.type == MediaType.SERIES) {
+                    if ((item.seriesId.isNotBlank() && item.seriesId in dbWatchedSeriesIds) ||
+                        item.title.trim() in watchedTitlePrefixes
+                    ) {
+                        result.add(item.id)
+                    }
+                }
             }
         }
         return result

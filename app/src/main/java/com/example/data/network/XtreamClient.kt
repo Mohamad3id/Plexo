@@ -36,6 +36,7 @@ data class XtreamCatalogResult(
     val episodes: List<EpisodeEntity>,
     val expDateMs: Long = 0L,
     val accountStatus: String = "Active",
+    val totalSyncedCount: Int = mediaItems.size,
 )
 
 data class XtreamVodRichDetails(
@@ -71,13 +72,14 @@ class XtreamClient {
     }
 
     private val sharedDispatcher = Dispatcher().apply {
-        maxRequests = 28
-        maxRequestsPerHost = 12
+        maxRequests = 40
+        maxRequestsPerHost = 16
     }
 
     val httpClient: OkHttpClient = OkHttpClient.Builder()
         .dispatcher(sharedDispatcher)
-        .connectTimeout(12, TimeUnit.SECONDS)
+        .connectionPool(okhttp3.ConnectionPool(12, 60, TimeUnit.SECONDS))
+        .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(25, TimeUnit.SECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
@@ -88,8 +90,8 @@ class XtreamClient {
             maxRequests = 32
             maxRequestsPerHost = 12
         })
-        .connectTimeout(2500, TimeUnit.MILLISECONDS)
-        .readTimeout(3500, TimeUnit.MILLISECONDS)
+        .connectTimeout(2000, TimeUnit.MILLISECONDS)
+        .readTimeout(2800, TimeUnit.MILLISECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
         .build()
@@ -413,13 +415,21 @@ class XtreamClient {
             val serverInfo = authJson.optJSONObject("server_info")
             val serverTitle = serverInfo?.optString("url")?.takeIf { it.isNotBlank() } ?: baseUrl
 
+            val pendingFlushChannel = kotlinx.coroutines.channels.Channel<Pair<MediaType, List<MediaItemEntity>>>(capacity = 32)
             val items = coroutineScope {
+                val collectorJob = launch(Dispatchers.IO) {
+                    for ((batchType, batchItems) in pendingFlushChannel) {
+                        if (batchItems.isNotEmpty()) {
+                            onBatchReady?.invoke(batchType, batchItems)
+                        }
+                    }
+                }
                 val liveDeferred = async(Dispatchers.IO) {
-                    val catsDeferred = async { getCategoryMap("$baseUrl/player_api.php?username=$encUser&password=$encPass&action=get_live_categories") }
-                    val cats = catsDeferred.await()
+                    val cats = getCategoryMap("$baseUrl/player_api.php?username=$encUser&password=$encPass&action=get_live_categories")
                     val catRankMap = cats.keys.withIndex().associate { it.value to it.index }
-                    val out = ArrayList<MediaItemEntity>(512)
-                    val perCatCounter = HashMap<String, Int>()
+                    val chunk = ArrayList<MediaItemEntity>(300)
+                    var emittedInitial = false
+                    var totalCount = 0
                     var rawIndex = 0
                     streamJsonArrayObjects(
                         "$baseUrl/player_api.php?username=$encUser&password=$encPass&action=get_live_streams"
@@ -440,7 +450,7 @@ class XtreamClient {
                         val catRank = catRankMap[catId] ?: (cats.size + 1)
                         val orderKey = (catRank.toLong() * 100_000L + rawIndex.toLong()).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
                         rawIndex++
-                        out.add(
+                        chunk.add(
                             MediaItemEntity(
                                 id = "xtream_live_${serverId}_$streamId",
                                 serverId = serverId,
@@ -469,17 +479,30 @@ class XtreamClient {
                                 serverOrder = orderKey,
                             )
                         )
+                        totalCount++
+                        val threshold = if (!emittedInitial) 250 else 2500
+                        if (chunk.size >= threshold) {
+                            emittedInitial = true
+                            pendingFlushChannel.trySend(MediaType.LIVE to chunk.toList()).isSuccess || run {
+                                kotlinx.coroutines.runBlocking { pendingFlushChannel.send(MediaType.LIVE to chunk.toList()) }
+                                true
+                            }
+                            chunk.clear()
+                        }
                     }
-                    onBatchReady?.invoke(MediaType.LIVE, out)
-                    out
+                    if (chunk.isNotEmpty()) {
+                        pendingFlushChannel.send(MediaType.LIVE to chunk.toList())
+                        chunk.clear()
+                    }
+                    totalCount
                 }
 
                 val vodDeferred = async(Dispatchers.IO) {
-                    val catsDeferred = async { getCategoryMap("$baseUrl/player_api.php?username=$encUser&password=$encPass&action=get_vod_categories") }
-                    val cats = catsDeferred.await()
+                    val cats = getCategoryMap("$baseUrl/player_api.php?username=$encUser&password=$encPass&action=get_vod_categories")
                     val catRankMap = cats.keys.withIndex().associate { it.value to it.index }
-                    val out = ArrayList<MediaItemEntity>(512)
-                    val perCatCounter = HashMap<String, Int>()
+                    val chunk = ArrayList<MediaItemEntity>(300)
+                    var emittedInitial = false
+                    var totalCount = 0
                     var rawIndex = 0
                     streamJsonArrayObjects(
                         "$baseUrl/player_api.php?username=$encUser&password=$encPass&action=get_vod_streams"
@@ -490,13 +513,17 @@ class XtreamClient {
                         val catId = fields["category_id"].orEmpty()
                         val catName = cats[catId] ?: "Movies"
                         val rawGenre = fields["genre"].orEmpty().trim()
-                        val genresCsv = listOf(rawGenre, catName)
-                            .flatMap { it.split(",", "/") }
-                            .map { it.trim() }
-                            .filter { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
-                            .distinct()
-                            .joinToString(",")
-                            .ifBlank { catName }
+                        val genresCsv = if (rawGenre.isBlank()) {
+                            catName
+                        } else {
+                            listOf(rawGenre, catName)
+                                .flatMap { it.split(",", "/") }
+                                .map { it.trim() }
+                                .filter { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
+                                .distinct()
+                                .joinToString(",")
+                                .ifBlank { catName }
+                        }
                         val poster = fields["stream_icon"].orEmpty()
                         val ext = fields["container_extension"].orEmpty().ifBlank { "mp4" }
                         val rating = fields["rating"]?.toDoubleOrNull()
@@ -512,7 +539,7 @@ class XtreamClient {
                         val catRank = catRankMap[catId] ?: (cats.size + 1)
                         val orderKey = (catRank.toLong() * 100_000L + rawIndex.toLong()).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
                         rawIndex++
-                        out.add(
+                        chunk.add(
                             MediaItemEntity(
                                 id = "xtream_vod_${serverId}_$streamId",
                                 serverId = serverId,
@@ -541,17 +568,30 @@ class XtreamClient {
                                 serverOrder = orderKey,
                             )
                         )
+                        totalCount++
+                        val threshold = if (!emittedInitial) 250 else 2500
+                        if (chunk.size >= threshold) {
+                            emittedInitial = true
+                            val batch = chunk.toList()
+                            if (!pendingFlushChannel.trySend(MediaType.MOVIE to batch).isSuccess) {
+                                kotlinx.coroutines.runBlocking { pendingFlushChannel.send(MediaType.MOVIE to batch) }
+                            }
+                            chunk.clear()
+                        }
                     }
-                    onBatchReady?.invoke(MediaType.MOVIE, out)
-                    out
+                    if (chunk.isNotEmpty()) {
+                        pendingFlushChannel.send(MediaType.MOVIE to chunk.toList())
+                        chunk.clear()
+                    }
+                    totalCount
                 }
 
                 val seriesDeferred = async(Dispatchers.IO) {
-                    val catsDeferred = async { getCategoryMap("$baseUrl/player_api.php?username=$encUser&password=$encPass&action=get_series_categories") }
-                    val cats = catsDeferred.await()
+                    val cats = getCategoryMap("$baseUrl/player_api.php?username=$encUser&password=$encPass&action=get_series_categories")
                     val catRankMap = cats.keys.withIndex().associate { it.value to it.index }
-                    val out = ArrayList<MediaItemEntity>(512)
-                    val perCatCounter = HashMap<String, Int>()
+                    val chunk = ArrayList<MediaItemEntity>(300)
+                    var emittedInitial = false
+                    var totalCount = 0
                     var rawIndex = 0
                     streamJsonArrayObjects(
                         "$baseUrl/player_api.php?username=$encUser&password=$encPass&action=get_series"
@@ -566,13 +606,17 @@ class XtreamClient {
                         val cast = fields["cast"].orEmpty()
                         val director = fields["director"].orEmpty()
                         val rawGenre = fields["genre"].orEmpty().trim()
-                        val genre = listOf(rawGenre, catName)
-                            .flatMap { it.split(",", "/") }
-                            .map { it.trim() }
-                            .filter { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
-                            .distinct()
-                            .joinToString(",")
-                            .ifBlank { catName }
+                        val genre = if (rawGenre.isBlank()) {
+                            catName
+                        } else {
+                            listOf(rawGenre, catName)
+                                .flatMap { it.split(",", "/") }
+                                .map { it.trim() }
+                                .filter { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
+                                .distinct()
+                                .joinToString(",")
+                                .ifBlank { catName }
+                        }
                         val releaseDate = fields["releaseDate"].orEmpty()
                         val year = MediaGroupingUtils.extractYear("$name $releaseDate")
                         val rating = fields["rating"]?.toDoubleOrNull()
@@ -581,7 +625,7 @@ class XtreamClient {
                         val catRank = catRankMap[catId] ?: (cats.size + 1)
                         val orderKey = (catRank.toLong() * 100_000L + rawIndex.toLong()).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
                         rawIndex++
-                        out.add(
+                        chunk.add(
                             MediaItemEntity(
                                 id = "xtream_series_${serverId}_$seriesId",
                                 serverId = serverId,
@@ -610,21 +654,40 @@ class XtreamClient {
                                 serverOrder = orderKey,
                             )
                         )
+                        totalCount++
+                        val threshold = if (!emittedInitial) 250 else 2500
+                        if (chunk.size >= threshold) {
+                            emittedInitial = true
+                            val batch = chunk.toList()
+                            if (!pendingFlushChannel.trySend(MediaType.SERIES to batch).isSuccess) {
+                                kotlinx.coroutines.runBlocking { pendingFlushChannel.send(MediaType.SERIES to batch) }
+                            }
+                            chunk.clear()
+                        }
                     }
-                    onBatchReady?.invoke(MediaType.SERIES, out)
-                    out
+                    if (chunk.isNotEmpty()) {
+                        pendingFlushChannel.send(MediaType.SERIES to chunk.toList())
+                        chunk.clear()
+                    }
+                    totalCount
                 }
 
-                liveDeferred.await() + vodDeferred.await() + seriesDeferred.await()
+                val liveTotal = liveDeferred.await()
+                val vodTotal = vodDeferred.await()
+                val seriesTotal = seriesDeferred.await()
+                pendingFlushChannel.close()
+                collectorJob.join()
+                emptyList<MediaItemEntity>() to (liveTotal + vodTotal + seriesTotal)
             }
 
             Result.success(
                 XtreamCatalogResult(
                     serverTitle = serverTitle,
-                    mediaItems = items,
+                    mediaItems = items.first,
                     episodes = emptyList(),
                     expDateMs = expDateMs,
                     accountStatus = status,
+                    totalSyncedCount = items.second,
                 )
             )
         } catch (e: Exception) {
@@ -732,15 +795,22 @@ class XtreamClient {
                 ?: return@withContext emptyList()
             val episodesObj = root.optJSONObject("episodes") ?: return@withContext emptyList()
             val out = mutableListOf<EpisodeEntity>()
+            val seenIds = HashSet<String>()
             val keys = episodesObj.keys()
             while (keys.hasNext()) {
                 val seasonKey = keys.next()
-                val seasonNum = seasonKey.toIntOrNull() ?: 1
+                val parsedKeyDigits = seasonKey.filter { it.isDigit() }.toIntOrNull()
                 val arr = episodesObj.optJSONArray(seasonKey) ?: continue
                 for (i in 0 until arr.length()) {
                     val ep = arr.optJSONObject(i) ?: continue
-                    val epId = ep.optString("id")
-                    val epNum = ep.optInt("episode_num", i + 1)
+                    val rawEpId = ep.optString("id").trim()
+                    val epNum = ep.optInt("episode_num", i + 1).coerceAtLeast(1)
+                    val epSeasonJson = ep.optInt("season", 0)
+                    val resolvedSeason = when {
+                        epSeasonJson > 0 -> epSeasonJson
+                        parsedKeyDigits != null && parsedKeyDigits >= 0 -> parsedKeyDigits
+                        else -> 1
+                    }
                     val title = ep.optString("title", "Episode $epNum")
                     val ext = ep.optString("container_extension", "mp4").ifBlank { "mp4" }
                     val epInfo = ep.optJSONObject("info")
@@ -748,14 +818,17 @@ class XtreamClient {
                     val resolvedEpUrl = if (directSource.startsWith("http://") || directSource.startsWith("https://")) {
                         directSource
                     } else {
-                        "$baseUrl/series/$pathUser/$pathPass/$epId.$ext"
+                        val streamEpId = rawEpId.ifBlank { epNum.toString() }
+                        "$baseUrl/series/$pathUser/$pathPass/$streamEpId.$ext"
                     }
+                    val uniqueId = "xtream_ep_${serverId}_${seriesId}_s${resolvedSeason}_e${epNum}_${rawEpId.ifBlank { i.toString() }}"
+                    if (!seenIds.add(uniqueId)) continue
                     out.add(
                         EpisodeEntity(
-                            id = "xtream_ep_${serverId}_$epId",
+                            id = uniqueId,
                             serverId = serverId,
                             seriesId = seriesId,
-                            seasonNumber = seasonNum,
+                            seasonNumber = resolvedSeason,
                             episodeNumber = epNum,
                             title = title,
                             overview = epInfo?.optString("plot").orEmpty(),
@@ -767,7 +840,7 @@ class XtreamClient {
                     )
                 }
             }
-            out
+            out.sortedWith(compareBy({ it.seasonNumber }, { it.episodeNumber }, { it.id }))
         } catch (_: Exception) {
             emptyList()
         }

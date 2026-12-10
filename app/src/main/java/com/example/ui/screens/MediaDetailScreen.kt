@@ -19,14 +19,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.BookmarkAdd
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -47,13 +50,17 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.graphics.StrokeCap
+import com.example.ui.theme.LocalPlexoPalette
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -62,6 +69,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -76,6 +85,7 @@ import com.example.data.local.WatchlistEntity
 import com.example.data.translation.LocalMetadataTranslator
 import com.example.data.translation.LocalizedMediaMetadata
 import com.example.localization.PlexoStrings
+import com.example.model.CategoryOrderHelper
 import com.example.model.EpisodeItem
 import com.example.model.MediaItem
 import com.example.model.MediaType
@@ -93,6 +103,36 @@ import com.example.ui.theme.RoyalGold
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 
+private sealed interface PendingPlayPrompt {
+    data class Movie(
+        val item: MediaItem,
+        val overrideUrl: String?,
+        val subtitle: String,
+        val history: WatchHistoryEntity,
+    ) : PendingPlayPrompt
+
+    data class Episode(
+        val item: MediaItem,
+        val episode: EpisodeItem,
+        val nextEpisode: EpisodeItem?,
+        val history: WatchHistoryEntity,
+    ) : PendingPlayPrompt
+}
+
+private fun hasResumableProgress(history: WatchHistoryEntity?): Boolean {
+    if (history == null || history.positionMs < 5_000L) return false
+    return history.durationMs <= 0L || history.positionMs < (history.durationMs * 0.96f).toLong().coerceAtLeast(history.durationMs - 10_000L)
+}
+
+private fun formatDurationCompact(ms: Long): String {
+    val totalSec = (ms / 1000L).coerceAtLeast(0L)
+    val hrs = totalSec / 3600L
+    val mins = (totalSec % 3600L) / 60L
+    val secs = totalSec % 60L
+    return if (hrs > 0L) String.format(java.util.Locale.US, "%d:%02d:%02d", hrs, mins, secs)
+    else String.format(java.util.Locale.US, "%d:%02d", mins, secs)
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MediaDetailScreen(
@@ -104,12 +144,17 @@ fun MediaDetailScreen(
     similarItems: List<MediaItem>,
     watchlists: List<WatchlistEntity>,
     watchHistory: List<WatchHistoryEntity> = emptyList(),
+    activePersonName: String? = null,
     isFavorite: Boolean,
     favoriteIds: Set<String>,
+    watchedIds: Set<String> = emptySet(),
+    listState: LazyListState = rememberLazyListState(),
+    lastFocusedKey: String? = null,
+    onRememberFocusedKey: (String) -> Unit = {},
     onBack: () -> Unit,
-    onPlayMedia: (MediaItem, String?, String) -> Unit,
+    onPlayMedia: (MediaItem, String?, String, Boolean) -> Unit,
     onWatchTrailer: (MediaItem) -> Unit = {},
-    onPlayEpisode: (MediaItem, EpisodeItem, EpisodeItem?) -> Unit,
+    onPlayEpisode: (MediaItem, EpisodeItem, EpisodeItem?, Boolean) -> Unit,
     onToggleFavorite: (String) -> Unit,
     onDownload: (String, String, String, String, String) -> Unit,
     onAddToWatchlist: (Long, String) -> Unit,
@@ -119,39 +164,77 @@ fun MediaDetailScreen(
 ) {
     BackHandler(onBack = onBack)
 
-    var showWatchlistDialog by remember { mutableStateOf(false) }
-    val resumeEpisodeIndex = remember(episodes, watchHistory) {
-        if (episodes.isEmpty()) {
+    val palette = LocalPlexoPalette.current
+    val actorHighlightColor = palette.emerald
+    var showWatchlistDialog by remember(item.id) { mutableStateOf(false) }
+    var pendingResumePrompt by remember(item.id) { mutableStateOf<PendingPlayPrompt?>(null) }
+    var localSelectedPerson by remember(item.id) { mutableStateOf<String?>(null) }
+
+    val restoreFocusKey = remember(item.id, lastFocusedKey) { lastFocusedKey ?: "detail_play" }
+    val targetFocusRequester = remember(item.id, restoreFocusKey) { FocusRequester() }
+    LaunchedEffect(item.id, restoreFocusKey) {
+        kotlinx.coroutines.delay(90L)
+        runCatching { targetFocusRequester.requestFocus() }
+    }
+
+    val watchHistoryMap = remember(watchHistory) {
+        watchHistory.associateBy { it.mediaId }
+    }
+    val seriesScopedEpisodes = remember(episodes, item.seriesId) {
+        val base = if (item.seriesId.isNotBlank()) episodes.filter { it.seriesId == item.seriesId } else episodes
+        base.sortedWith(compareBy({ it.seasonNumber }, { it.episodeNumber }, { it.id }))
+    }
+    val resumeEpisodeIndex = remember(item.id, seriesScopedEpisodes, watchHistoryMap) {
+        if (seriesScopedEpisodes.isEmpty()) {
             -1
         } else {
-            val episodeIds = episodes.map { it.id }.toSet()
-            val latestWatched = watchHistory
-                .filter { it.mediaId in episodeIds }
-                .maxByOrNull { it.lastWatchedAt }
+            val latestWatched = seriesScopedEpisodes
+                .mapNotNull { ep -> watchHistoryMap[ep.id]?.let { ep to it } }
+                .maxByOrNull { it.second.lastWatchedAt }
             if (latestWatched != null) {
-                episodes.indexOfFirst { it.id == latestWatched.mediaId }.coerceAtLeast(0)
+                seriesScopedEpisodes.indexOfFirst { it.id == latestWatched.first.id }.coerceAtLeast(0)
             } else {
                 0
             }
         }
     }
-    val seasons = remember(episodes) { episodes.map { it.seasonNumber }.distinct().sorted() }
-    var selectedSeason by remember(seasons, resumeEpisodeIndex) {
+    val seasons = remember(item.id, seriesScopedEpisodes) {
+        seriesScopedEpisodes.map { it.seasonNumber }.distinct().sorted()
+    }
+    var selectedSeason by remember(item.id, seasons, resumeEpisodeIndex) {
         mutableIntStateOf(
-            episodes.getOrNull(resumeEpisodeIndex)?.seasonNumber ?: seasons.firstOrNull() ?: 1
+            seriesScopedEpisodes.getOrNull(resumeEpisodeIndex)?.seasonNumber ?: seasons.firstOrNull() ?: 1
         )
     }
-    var selectedEpisodeId by remember(episodes, resumeEpisodeIndex) {
-        mutableStateOf(episodes.getOrNull(resumeEpisodeIndex)?.id)
+    var selectedEpisodeId by remember(item.id, seriesScopedEpisodes, resumeEpisodeIndex) {
+        mutableStateOf(seriesScopedEpisodes.getOrNull(resumeEpisodeIndex)?.id)
     }
     var selectedVersionId by remember(item.id) {
         mutableStateOf(item.id)
     }
-    val seasonEpisodes = remember(episodes, selectedSeason) {
-        episodes.filter { it.seasonNumber == selectedSeason }
+    val seasonEpisodes = remember(seriesScopedEpisodes, selectedSeason) {
+        seriesScopedEpisodes.filter { it.seasonNumber == selectedSeason }
+    }
+
+    val launchMovieWithPromptCheck: (MediaItem, String?, String, String) -> Unit = { media, urlOverride, sub, historyKey ->
+        val hist = watchHistoryMap[historyKey] ?: watchHistoryMap[media.id]
+        if (hasResumableProgress(hist)) {
+            pendingResumePrompt = PendingPlayPrompt.Movie(media, urlOverride, sub, hist!!)
+        } else {
+            onPlayMedia(media, urlOverride, sub, false)
+        }
+    }
+    val launchEpisodeWithPromptCheck: (MediaItem, EpisodeItem, EpisodeItem?) -> Unit = { media, ep, nextEp ->
+        val hist = watchHistoryMap[ep.id]
+        if (hasResumableProgress(hist)) {
+            pendingResumePrompt = PendingPlayPrompt.Episode(media, ep, nextEp, hist!!)
+        } else {
+            onPlayEpisode(media, ep, nextEp, false)
+        }
     }
 
     LazyColumn(
+        state = listState,
         modifier = Modifier
             .fillMaxSize()
             .background(ObsidianBlack),
@@ -250,7 +333,35 @@ fun MediaDetailScreen(
                         val displayGenres = remember(localized?.genres, item.genres, strings.isArabic) {
                             (localized?.genres ?: LocalMetadataTranslator.translateGenres(item.genres, strings.isArabic))
                         }
+                        val isItemWatched = item.id in watchedIds ||
+                            (watchHistoryMap[item.id]?.let { CategoryOrderHelper.isHistoryEntryWatched(it) } == true)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            if (isItemWatched) {
+                                Surface(
+                                    color = LiveEmerald,
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier.testTag("detail_watched_badge"),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.CheckCircle,
+                                            contentDescription = null,
+                                            tint = ObsidianBlack,
+                                            modifier = Modifier.size(13.dp),
+                                        )
+                                        Text(
+                                            text = strings.watchedBadgeLabel,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = ObsidianBlack,
+                                            fontWeight = FontWeight.ExtraBold,
+                                        )
+                                    }
+                                }
+                            }
                             if (item.categoryName.isNotBlank()) {
                                 Surface(
                                     color = PlexoCrimson.copy(alpha = 0.25f),
@@ -293,29 +404,40 @@ fun MediaDetailScreen(
                 ) {
                     Button(
                         onClick = {
-                            if (item.type == MediaType.SERIES && episodes.isNotEmpty()) {
-                                val startIdx = resumeEpisodeIndex.coerceIn(0, episodes.lastIndex)
-                                onPlayEpisode(item, episodes[startIdx], episodes.getOrNull(startIdx + 1))
+                            onRememberFocusedKey("detail_play")
+                            if (item.type == MediaType.SERIES && seriesScopedEpisodes.isNotEmpty()) {
+                                val startIdx = resumeEpisodeIndex.coerceIn(0, seriesScopedEpisodes.lastIndex)
+                                launchEpisodeWithPromptCheck(
+                                    item,
+                                    seriesScopedEpisodes[startIdx],
+                                    seriesScopedEpisodes.getOrNull(startIdx + 1),
+                                )
                             } else {
-                                onPlayMedia(item, null, item.qualityLabel)
+                                launchMovieWithPromptCheck(item, null, item.qualityLabel, item.id)
                             }
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = PlexoCrimson),
                         modifier = Modifier
+                            .let { if (restoreFocusKey == "detail_play") it.focusRequester(targetFocusRequester) else it }
+                            .onFocusChanged { if (it.isFocused || it.hasFocus) onRememberFocusedKey("detail_play") }
                             .height(48.dp)
                             .tvFocusHighlight(RoundedCornerShape(12.dp), borderColor = LiveEmerald)
                             .testTag("detail_play_button"),
                     ) {
                         Icon(Icons.Default.PlayArrow, contentDescription = null)
                         Spacer(modifier = Modifier.width(6.dp))
-                        val resumedEp = if (item.type == MediaType.SERIES && resumeEpisodeIndex > 0) {
-                            episodes.getOrNull(resumeEpisodeIndex)
+                        val resumedEp = if (item.type == MediaType.SERIES && resumeEpisodeIndex >= 0) {
+                            seriesScopedEpisodes.getOrNull(resumeEpisodeIndex)
                         } else null
+                        val hasEpResumable = resumedEp != null && hasResumableProgress(watchHistoryMap[resumedEp.id])
+                        val hasMovieResumable = item.type == MediaType.MOVIE && hasResumableProgress(watchHistoryMap[item.id])
                         Text(
-                            text = if (resumedEp != null) {
-                                if (strings.isArabic) "استكمال S${resumedEp.seasonNumber}•E${resumedEp.episodeNumber}" else "Resume S${resumedEp.seasonNumber}•E${resumedEp.episodeNumber}"
-                            } else {
-                                strings.watchNow
+                            text = when {
+                                resumedEp != null && hasEpResumable ->
+                                    if (strings.isArabic) "▶️ استكمال S${resumedEp.seasonNumber}•E${resumedEp.episodeNumber}" else "▶️ Resume S${resumedEp.seasonNumber}•E${resumedEp.episodeNumber}"
+                                hasMovieResumable ->
+                                    if (strings.isArabic) "▶️ استكمال المشاهدة" else "▶️ Resume Movie"
+                                else -> strings.watchNow
                             },
                             maxLines = 1,
                         )
@@ -393,18 +515,29 @@ fun MediaDetailScreen(
             itemsIndexed(versions, key = { idx, ver -> "ver_${ver.mediaId}_$idx" }) { _, ver ->
                 var isVerFocused by remember { mutableStateOf(false) }
                 val isVerActive = isVerFocused || ver.mediaId == selectedVersionId
+                val verKey = "ver_${ver.mediaId}"
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .let { if (restoreFocusKey == verKey) it.focusRequester(targetFocusRequester) else it }
                         .onFocusChanged { focusState ->
                             isVerFocused = focusState.isFocused || focusState.hasFocus
-                            if (isVerFocused) selectedVersionId = ver.mediaId
+                            if (isVerFocused) {
+                                selectedVersionId = ver.mediaId
+                                onRememberFocusedKey(verKey)
+                            }
                         }
                         .tvFocusHighlight(RoundedCornerShape(14.dp), borderColor = LiveEmerald)
                         .clickable {
                             selectedVersionId = ver.mediaId
-                            onPlayMedia(item, ver.streamUrl, "${ver.categoryName} • ${ver.qualityBadge}")
+                            onRememberFocusedKey(verKey)
+                            launchMovieWithPromptCheck(
+                                item,
+                                ver.streamUrl,
+                                "${ver.categoryName} • ${ver.qualityBadge}",
+                                ver.mediaId,
+                            )
                         }
                         .testTag("server_version_${ver.mediaId}"),
                     colors = CardDefaults.cardColors(
@@ -468,27 +601,77 @@ fun MediaDetailScreen(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     if (item.director.isNotBlank()) {
+                        var isDirFocused by remember { mutableStateOf(false) }
+                        val isDirSelected = isDirFocused || activePersonName == item.director || localSelectedPerson == item.director
                         AssistChip(
-                            onClick = { onSelectPerson(item.director, true) },
-                            label = { Text("${strings.directorLabel}: ${item.director}") },
-                            leadingIcon = { Icon(Icons.Default.Person, contentDescription = null, tint = RoyalGold, modifier = Modifier.size(16.dp)) },
-                            colors = AssistChipDefaults.assistChipColors(
-                                containerColor = MidnightSurface,
-                                labelColor = RoyalGold,
+                            onClick = {
+                                localSelectedPerson = item.director
+                                onSelectPerson(item.director, true)
+                            },
+                            label = {
+                                Text(
+                                    text = "${strings.directorLabel}: ${item.director}",
+                                    color = if (isDirSelected) actorHighlightColor else RoyalGold,
+                                    fontWeight = if (isDirSelected) FontWeight.Bold else FontWeight.Normal,
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.Person,
+                                    contentDescription = item.director,
+                                    tint = if (isDirSelected) actorHighlightColor else RoyalGold,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            },
+                            border = BorderStroke(
+                                width = if (isDirSelected) 2.dp else 1.dp,
+                                color = if (isDirSelected) actorHighlightColor else BorderSubtle,
                             ),
-                            modifier = Modifier.testTag("director_chip_${item.director}"),
+                            colors = AssistChipDefaults.assistChipColors(
+                                containerColor = if (isDirSelected) actorHighlightColor.copy(alpha = 0.22f) else MidnightSurface,
+                                labelColor = if (isDirSelected) actorHighlightColor else RoyalGold,
+                            ),
+                            modifier = Modifier
+                                .onFocusChanged { isDirFocused = it.isFocused || it.hasFocus }
+                                .tvFocusHighlight(RoundedCornerShape(10.dp), borderColor = actorHighlightColor)
+                                .testTag("director_chip_${item.director}"),
                         )
                     }
                     item.cast.forEach { actor ->
+                        var isActorFocused by remember { mutableStateOf(false) }
+                        val isActorSelected = isActorFocused || activePersonName == actor || localSelectedPerson == actor
                         AssistChip(
-                            onClick = { onSelectPerson(actor, false) },
-                            label = { Text(actor) },
-                            leadingIcon = { Icon(Icons.Default.Person, contentDescription = null, tint = PlexoCrimson, modifier = Modifier.size(16.dp)) },
-                            colors = AssistChipDefaults.assistChipColors(
-                                containerColor = ElevatedSlate,
-                                labelColor = TextPrimary,
+                            onClick = {
+                                localSelectedPerson = actor
+                                onSelectPerson(actor, false)
+                            },
+                            label = {
+                                Text(
+                                    text = actor,
+                                    color = if (isActorSelected) actorHighlightColor else TextPrimary,
+                                    fontWeight = if (isActorSelected) FontWeight.Bold else FontWeight.Normal,
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.Person,
+                                    contentDescription = actor,
+                                    tint = if (isActorSelected) actorHighlightColor else PlexoCrimson,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            },
+                            border = BorderStroke(
+                                width = if (isActorSelected) 2.dp else 1.dp,
+                                color = if (isActorSelected) actorHighlightColor else BorderSubtle,
                             ),
-                            modifier = Modifier.testTag("actor_chip_$actor"),
+                            colors = AssistChipDefaults.assistChipColors(
+                                containerColor = if (isActorSelected) actorHighlightColor.copy(alpha = 0.22f) else ElevatedSlate,
+                                labelColor = if (isActorSelected) actorHighlightColor else TextPrimary,
+                            ),
+                            modifier = Modifier
+                                .onFocusChanged { isActorFocused = it.isFocused || it.hasFocus }
+                                .tvFocusHighlight(RoundedCornerShape(10.dp), borderColor = actorHighlightColor)
+                                .testTag("actor_chip_$actor"),
                         )
                     }
                 }
@@ -496,15 +679,15 @@ fun MediaDetailScreen(
         }
 
         // Episodes (for Series)
-        if (item.type == MediaType.SERIES && episodes.isNotEmpty()) {
-            item(key = "episodes_header") {
+        if (item.type == MediaType.SERIES && seriesScopedEpisodes.isNotEmpty()) {
+            item(key = "episodes_header_${item.id}") {
                 Spacer(modifier = Modifier.height(14.dp))
-                SectionHeader(title = strings.episodesTitle)
+                SectionHeader(title = "${strings.episodesTitle} (${seriesScopedEpisodes.size})")
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                 ) {
-                    itemsIndexed(seasons, key = { idx, s -> "season_${s}_$idx" }) { _, s ->
+                    itemsIndexed(seasons, key = { idx, s -> "season_${item.id}_${s}_$idx" }) { _, s ->
                         FilterChip(
                             selected = selectedSeason == s,
                             onClick = { selectedSeason = s },
@@ -520,23 +703,37 @@ fun MediaDetailScreen(
                     }
                 }
             }
-            itemsIndexed(seasonEpisodes, key = { idx, ep -> "ep_${ep.id}_$idx" }) { idx, ep ->
+            itemsIndexed(seasonEpisodes, key = { idx, ep -> "ep_${item.id}_${ep.id}_$idx" }) { idx, ep ->
                 val nextEp = seasonEpisodes.getOrNull(idx + 1)
                 var isEpFocused by remember { mutableStateOf(false) }
                 val isEpHighlighted = isEpFocused || selectedEpisodeId == ep.id
+                val epHistory = watchHistoryMap[ep.id]
+                val epTotalMs = (epHistory?.durationMs ?: 0L).takeIf { it > 0L }
+                    ?: (ep.durationMinutes.coerceAtLeast(1) * 60_000L)
+                val epWatchedMs = (epHistory?.positionMs ?: 0L).coerceAtLeast(0L)
+                val epProgress = (epWatchedMs.toFloat() / epTotalMs.toFloat()).coerceIn(0f, 1f)
+                val epPercent = (epProgress * 100f).toInt().coerceIn(0, 100)
+                val isEpWatched = ep.id in watchedIds || (epHistory != null && CategoryOrderHelper.isHistoryEntryWatched(epHistory))
+                val epFocusKey = "ep_${ep.id}"
+
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 5.dp)
+                        .let { if (restoreFocusKey == epFocusKey) it.focusRequester(targetFocusRequester) else it }
                         .onFocusChanged { focusState ->
                             val focused = focusState.isFocused || focusState.hasFocus
                             isEpFocused = focused
-                            if (focused) selectedEpisodeId = ep.id
+                            if (focused) {
+                                selectedEpisodeId = ep.id
+                                onRememberFocusedKey(epFocusKey)
+                            }
                         }
                         .tvFocusHighlight(RoundedCornerShape(14.dp), borderColor = LiveEmerald)
                         .clickable {
                             selectedEpisodeId = ep.id
-                            onPlayEpisode(item, ep, nextEp)
+                            onRememberFocusedKey(epFocusKey)
+                            launchEpisodeWithPromptCheck(item, ep, nextEp)
                         }
                         .testTag("episode_card_${ep.id}"),
                     colors = CardDefaults.cardColors(
@@ -548,63 +745,138 @@ fun MediaDetailScreen(
                     ),
                     shape = RoundedCornerShape(14.dp),
                 ) {
-                    Row(
-                        modifier = Modifier.padding(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        AsyncImage(
-                            model = ep.stillUrl.ifBlank { item.posterUrl },
-                            contentDescription = ep.title,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .width(108.dp)
-                                .height(64.dp)
-                                .clip(RoundedCornerShape(8.dp)),
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    Column(modifier = Modifier.fillMaxWidth().padding(10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(108.dp)
+                                    .height(64.dp)
+                                    .clip(RoundedCornerShape(8.dp)),
                             ) {
-                                Text(
-                                    text = ep.title,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = if (isEpHighlighted) LiveEmerald else TextPrimary,
-                                    fontWeight = if (isEpHighlighted) FontWeight.Bold else FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false),
+                                AsyncImage(
+                                    model = ep.stillUrl.ifBlank { item.posterUrl },
+                                    contentDescription = ep.title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
                                 )
-                                if (isEpHighlighted) {
+                                if (isEpWatched) {
                                     Surface(
                                         color = LiveEmerald,
-                                        shape = RoundedCornerShape(6.dp),
+                                        shape = CircleShape,
+                                        modifier = Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .padding(4.dp)
+                                            .testTag("episode_watched_badge_${ep.id}"),
                                     ) {
-                                        Text(
-                                            text = strings.selectedEpisodeBadge,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = ObsidianBlack,
-                                            fontWeight = FontWeight.Bold,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                        Icon(
+                                            imageVector = Icons.Default.CheckCircle,
+                                            contentDescription = strings.watchedBadgeLabel,
+                                            tint = ObsidianBlack,
+                                            modifier = Modifier
+                                                .padding(2.dp)
+                                                .size(14.dp),
                                         )
                                     }
                                 }
                             }
-                            val epSummary = ep.overview.ifBlank {
-                                if (strings.isArabic) "الحلقة ${ep.episodeNumber} • ${ep.durationMinutes} دقيقة"
-                                else "Episode ${ep.episodeNumber} • ${ep.durationMinutes}m"
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text(
+                                        text = ep.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = if (isEpHighlighted) LiveEmerald else TextPrimary,
+                                        fontWeight = if (isEpHighlighted) FontWeight.Bold else FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                    )
+                                    if (isEpWatched) {
+                                        Surface(
+                                            color = LiveEmerald.copy(alpha = 0.2f),
+                                            border = BorderStroke(1.dp, LiveEmerald.copy(alpha = 0.7f)),
+                                            shape = RoundedCornerShape(6.dp),
+                                        ) {
+                                            Text(
+                                                text = strings.watchedBadgeLabel,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = LiveEmerald,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                            )
+                                        }
+                                    }
+                                    if (isEpHighlighted) {
+                                        Surface(
+                                            color = LiveEmerald,
+                                            shape = RoundedCornerShape(6.dp),
+                                        ) {
+                                            Text(
+                                                text = strings.selectedEpisodeBadge,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = ObsidianBlack,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                                val epSummary = ep.overview.ifBlank {
+                                    if (strings.isArabic) "الحلقة ${ep.episodeNumber} • ${ep.durationMinutes} دقيقة"
+                                    else "Episode ${ep.episodeNumber} • ${ep.durationMinutes}m"
+                                }
+                                Text(epSummary, style = MaterialTheme.typography.bodySmall, color = TextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
-                            Text(epSummary, style = MaterialTheme.typography.bodySmall, color = TextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            IconButton(
+                                onClick = {
+                                    onDownload(ep.id, "${item.title} - ${ep.title}", ep.stillUrl.ifBlank { item.posterUrl }, ep.streamUrl, ep.qualityLabel)
+                                },
+                                modifier = Modifier.tvFocusHighlight(CircleShape, borderColor = LiveEmerald),
+                            ) {
+                                Icon(Icons.Default.Download, contentDescription = strings.downloadOffline, tint = LiveEmerald)
+                            }
                         }
-                        IconButton(
-                            onClick = {
-                                onDownload(ep.id, "${item.title} - ${ep.title}", ep.stillUrl.ifBlank { item.posterUrl }, ep.streamUrl, ep.qualityLabel)
-                            },
-                            modifier = Modifier.tvFocusHighlight(CircleShape, borderColor = LiveEmerald),
+
+                        // Episode watch progress bar underneath every episode
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Icon(Icons.Default.Download, contentDescription = strings.downloadOffline, tint = LiveEmerald)
+                            Text(
+                                text = if (epWatchedMs >= 5_000L) {
+                                    "⏱️ ${formatDurationCompact(epWatchedMs)} / ${formatDurationCompact(epTotalMs)}"
+                                } else {
+                                    "⏱️ 0:00 / ${ep.durationMinutes} ${if (strings.isArabic) "د" else "m"}"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (epWatchedMs >= 5_000L) LiveEmerald else TextSecondary,
+                            )
+                            Text(
+                                text = if (epWatchedMs >= 5_000L) "$epPercent%" else "0%",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (epWatchedMs >= 5_000L) RoyalGold else TextSecondary,
+                                fontWeight = FontWeight.SemiBold,
+                            )
                         }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        LinearProgressIndicator(
+                            progress = { epProgress },
+                            color = if (epWatchedMs >= 5_000L) LiveEmerald else BorderSubtle.copy(alpha = 0.7f),
+                            trackColor = ObsidianBlack.copy(alpha = 0.65f),
+                            strokeCap = StrokeCap.Round,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(5.dp)
+                                .testTag("episode_progress_${ep.id}"),
+                        )
                     }
                 }
             }
@@ -622,10 +894,17 @@ fun MediaDetailScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                 ) {
                     itemsIndexed(similarItems, key = { idx, sim -> "sim_${sim.id}_$idx" }) { _, sim ->
+                        val simKey = "sim_${sim.id}"
                         MediaPosterCard(
                             item = sim,
                             isFavorite = sim.id in favoriteIds,
-                            onClick = { onSelectSimilar(sim.id) },
+                            isWatched = sim.id in watchedIds,
+                            focusRequester = if (restoreFocusKey == simKey) targetFocusRequester else null,
+                            onFocused = { onRememberFocusedKey(simKey) },
+                            onClick = {
+                                onRememberFocusedKey(simKey)
+                                onSelectSimilar(sim.id)
+                            },
                             onToggleFavorite = { onToggleFavorite(sim.id) },
                         )
                     }
@@ -681,6 +960,87 @@ fun MediaDetailScreen(
             dismissButton = {
                 TextButton(onClick = { showWatchlistDialog = false }) {
                     Text(if (strings.isArabic) "إغلاق" else "Close")
+                }
+            },
+        )
+    }
+
+    val activePrompt = pendingResumePrompt
+    if (activePrompt != null) {
+        val historyEntry = when (activePrompt) {
+            is PendingPlayPrompt.Movie -> activePrompt.history
+            is PendingPlayPrompt.Episode -> activePrompt.history
+        }
+        val posLabel = formatDurationCompact(historyEntry.positionMs)
+        val totalLabel = if (historyEntry.durationMs > 0L) " / ${formatDurationCompact(historyEntry.durationMs)}" else ""
+        AlertDialog(
+            onDismissRequest = { pendingResumePrompt = null },
+            containerColor = MidnightSurface,
+            title = {
+                Text(
+                    text = strings.resumeOrRestartTitle,
+                    color = TextPrimary,
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = strings.resumeOrRestartMessage,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextSecondary,
+                    )
+                    Surface(
+                        color = ElevatedSlate,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, LiveEmerald.copy(alpha = 0.5f)),
+                    ) {
+                        Text(
+                            text = "⏱️ $posLabel$totalLabel",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = LiveEmerald,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        when (activePrompt) {
+                            is PendingPlayPrompt.Movie ->
+                                onPlayMedia(activePrompt.item, activePrompt.overrideUrl, activePrompt.subtitle, false)
+                            is PendingPlayPrompt.Episode ->
+                                onPlayEpisode(activePrompt.item, activePrompt.episode, activePrompt.nextEpisode, false)
+                        }
+                        pendingResumePrompt = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = LiveEmerald),
+                    modifier = Modifier
+                        .tvFocusHighlight(RoundedCornerShape(10.dp))
+                        .testTag("resume_watching_button"),
+                ) {
+                    Text(strings.resumeWatchingAction, color = ObsidianBlack, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                OutlinedButton(
+                    onClick = {
+                        when (activePrompt) {
+                            is PendingPlayPrompt.Movie ->
+                                onPlayMedia(activePrompt.item, activePrompt.overrideUrl, activePrompt.subtitle, true)
+                            is PendingPlayPrompt.Episode ->
+                                onPlayEpisode(activePrompt.item, activePrompt.episode, activePrompt.nextEpisode, true)
+                        }
+                        pendingResumePrompt = null
+                    },
+                    border = BorderStroke(1.dp, RoyalGold),
+                    modifier = Modifier
+                        .tvFocusHighlight(RoundedCornerShape(10.dp), borderColor = RoyalGold)
+                        .testTag("restart_watching_button"),
+                ) {
+                    Text(strings.startFromBeginningAction, color = RoyalGold, fontWeight = FontWeight.SemiBold)
                 }
             },
         )

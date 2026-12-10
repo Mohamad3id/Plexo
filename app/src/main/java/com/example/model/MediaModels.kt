@@ -50,6 +50,7 @@ enum class OriginRegion {
 }
 
 enum class PlayerEngineMode {
+    ULTRA_4K,
     EXOPLAYER,
     VLC,
     SYSTEM,

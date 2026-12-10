@@ -21,7 +21,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ReleaseNotificationEntity::class,
         ProfileCategoryConfigEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = false,
 )
 abstract class PlexoDatabase : RoomDatabase() {
@@ -44,6 +44,15 @@ abstract class PlexoDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_media_items_serverId_type_serverOrder ON media_items (serverId, type, serverOrder)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_media_items_serverId_serverOrder_id ON media_items (serverId, serverOrder, id)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_media_items_serverId_groupKey ON media_items (serverId, groupKey)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_episodes_serverId_seriesId_seasonNumber_episodeNumber ON episodes (serverId, seriesId, seasonNumber, episodeNumber)")
+            }
+        }
+
         fun getInstance(context: Context): PlexoDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -51,7 +60,7 @@ abstract class PlexoDatabase : RoomDatabase() {
                     PlexoDatabase::class.java,
                     "plexo_database.db"
                 )
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { INSTANCE = it }

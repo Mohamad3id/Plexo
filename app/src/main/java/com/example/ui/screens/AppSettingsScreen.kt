@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Person
@@ -51,6 +52,7 @@ import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SettingsRemote
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Speed
@@ -109,12 +111,14 @@ import com.example.model.RemoteColorButton
 import com.example.model.RemoteColorShortcutsConfig
 import com.example.model.ServerSpeedReport
 import com.example.ui.components.ParentalPinDialog
+import com.example.ui.components.ThemeArtworkBadge
 import com.example.ui.components.tvFocusHighlight
 import com.example.ui.theme.BorderSubtle
 import com.example.ui.theme.ElectricSky
 import com.example.ui.theme.ElevatedSlate
 import com.example.ui.theme.ErrorRose
 import com.example.ui.theme.LiveEmerald
+import com.example.ui.theme.LocalPlexoPalette
 import com.example.ui.theme.MidnightSurface
 import com.example.ui.theme.ObsidianBlack
 import com.example.ui.theme.PlexoCrimson
@@ -122,6 +126,7 @@ import com.example.ui.theme.PlexoThemeCatalog
 import com.example.ui.theme.RoyalGold
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.ThemeNavPlacement
 import com.example.ui.theme.VibrantViolet
 
 private enum class SettingsSection {
@@ -426,20 +431,15 @@ fun AppSettingsScreen(
                                                 verticalArrangement = Arrangement.SpaceBetween,
                                                 horizontalAlignment = Alignment.Start,
                                             ) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(44.dp)
-                                                        .clip(MaterialTheme.shapes.medium)
-                                                        .background(accent.copy(alpha = 0.16f)),
-                                                    contentAlignment = Alignment.Center,
-                                                ) {
-                                                    Icon(
-                                                        imageVector = icon,
-                                                        contentDescription = title,
-                                                        tint = accent,
-                                                        modifier = Modifier.size(24.dp),
-                                                    )
-                                                }
+                                                ThemeArtworkBadge(
+                                                    icon = icon,
+                                                    contentDescription = title,
+                                                    tint = accent,
+                                                    iconStyle = LocalPlexoPalette.current.iconStyle,
+                                                    secondaryTint = LocalPlexoPalette.current.secondary,
+                                                    badgeSize = 46.dp,
+                                                    iconSize = 24.dp,
+                                                )
                                                 Column {
                                                     Text(
                                                         text = title,
@@ -645,6 +645,19 @@ fun AppSettingsScreen(
                         ) {
                             PlexoThemeCatalog.allThemes.forEach { spec ->
                                 val isSelected = selectedTheme == spec.id
+                                val themeEmoji = when (spec.id) {
+                                    PlexoAppTheme.CRIMSON_CINEMA -> "🎬"
+                                    PlexoAppTheme.EMERALD_MATRIX -> "⚡"
+                                    PlexoAppTheme.ROYAL_GOLD_LUXE -> "👑"
+                                    PlexoAppTheme.OCEAN_SAPPHIRE -> "💎"
+                                    PlexoAppTheme.AMETHYST_NEON -> "🔮"
+                                    PlexoAppTheme.SLATE_MONO -> "🛡️"
+                                }
+                                val navBadge = when (spec.navPlacement) {
+                                    ThemeNavPlacement.TOP_PILL -> if (strings.isArabic) "⬆️ علوي" else "⬆️ Top"
+                                    ThemeNavPlacement.BOTTOM_FLOAT_BAR -> if (strings.isArabic) "⬇️ سفلي" else "⬇️ Bottom"
+                                    ThemeNavPlacement.SIDE_RAIL -> if (strings.isArabic) "⬅️ جانبي" else "⬅️ Side"
+                                }
                                 Surface(
                                     onClick = { onSetAppTheme(spec.id) },
                                     color = spec.elevatedSlate,
@@ -654,35 +667,39 @@ fun AppSettingsScreen(
                                     ),
                                     shape = spec.shapes.medium,
                                     modifier = Modifier
-                                        .width(164.dp)
+                                        .width(176.dp)
                                         .tvFocusHighlight(spec.shapes.medium, borderColor = spec.emerald)
                                         .testTag("theme_option_${spec.id.name}"),
                                 ) {
                                     Column(
                                         modifier = Modifier.padding(12.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
-                                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Text(themeEmoji, style = MaterialTheme.typography.titleMedium)
                                                 Box(
                                                     modifier = Modifier
-                                                        .size(16.dp)
+                                                        .size(13.dp)
                                                         .clip(spec.shapes.small)
                                                         .background(spec.primary),
                                                 )
                                                 Box(
                                                     modifier = Modifier
-                                                        .size(16.dp)
+                                                        .size(13.dp)
                                                         .clip(spec.shapes.small)
                                                         .background(spec.secondary),
                                                 )
                                                 Box(
                                                     modifier = Modifier
-                                                        .size(16.dp)
+                                                        .size(13.dp)
                                                         .clip(spec.shapes.small)
                                                         .background(spec.emerald),
                                                 )
@@ -694,7 +711,51 @@ fun AppSettingsScreen(
                                                     tint = spec.emerald,
                                                     modifier = Modifier.size(18.dp),
                                                 )
+                                            } else {
+                                                Text(
+                                                    text = navBadge,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = spec.textSecondary,
+                                                )
                                             }
+                                        }
+                                        // Custom Theme Icon Artwork Showcase Row
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(spec.shapes.small)
+                                                .background(spec.midnightSurface.copy(alpha = 0.85f))
+                                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                                            horizontalArrangement = Arrangement.SpaceEvenly,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            ThemeArtworkBadge(
+                                                icon = Icons.Default.LiveTv,
+                                                contentDescription = null,
+                                                tint = spec.emerald,
+                                                iconStyle = spec.iconStyle,
+                                                secondaryTint = spec.secondary,
+                                                badgeSize = 32.dp,
+                                                iconSize = 17.dp,
+                                            )
+                                            ThemeArtworkBadge(
+                                                icon = Icons.Default.Movie,
+                                                contentDescription = null,
+                                                tint = spec.primary,
+                                                iconStyle = spec.iconStyle,
+                                                secondaryTint = spec.secondary,
+                                                badgeSize = 32.dp,
+                                                iconSize = 17.dp,
+                                            )
+                                            ThemeArtworkBadge(
+                                                icon = Icons.Default.Search,
+                                                contentDescription = null,
+                                                tint = spec.sky,
+                                                iconStyle = spec.iconStyle,
+                                                secondaryTint = spec.secondary,
+                                                badgeSize = 32.dp,
+                                                iconSize = 17.dp,
+                                            )
                                         }
                                         Text(
                                             text = if (strings.isArabic) spec.titleAr else spec.titleEn,
@@ -912,6 +973,7 @@ fun AppSettingsScreen(
                         }
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             listOf(
+                                PlayerEngineMode.ULTRA_4K to strings.ultra4kPlayerLabel,
                                 PlayerEngineMode.EXOPLAYER to strings.exoPlayerLabel,
                                 PlayerEngineMode.SYSTEM to strings.systemPlayerLabel,
                                 PlayerEngineMode.VLC to strings.vlcPlayerLabel,

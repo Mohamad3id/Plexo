@@ -35,14 +35,18 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Download
@@ -96,6 +100,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
@@ -263,11 +268,15 @@ fun PlexoRootApp(
     val activeProfile by viewModel.activeProfile.collectAsStateWithLifecycle()
     val fullCatalog by viewModel.catalog.collectAsStateWithLifecycle()
     val visibleCatalog by viewModel.visibleCatalog.collectAsStateWithLifecycle()
+    val liveCatalog by viewModel.liveCatalog.collectAsStateWithLifecycle()
+    val moviesCatalog by viewModel.moviesCatalog.collectAsStateWithLifecycle()
+    val seriesCatalog by viewModel.seriesCatalog.collectAsStateWithLifecycle()
     val pickedForYou by viewModel.pickedForYou.collectAsStateWithLifecycle()
     val pickedMovies by viewModel.pickedMovies.collectAsStateWithLifecycle()
     val pickedSeries by viewModel.pickedSeries.collectAsStateWithLifecycle()
     val categoryConfigs by viewModel.categoryConfigs.collectAsStateWithLifecycle()
     val favoriteIds by viewModel.favoriteIds.collectAsStateWithLifecycle()
+    val watchedIds by viewModel.watchedMediaIds.collectAsStateWithLifecycle()
     val watchlists by viewModel.watchlists.collectAsStateWithLifecycle()
     val watchlistItems by viewModel.watchlistItems.collectAsStateWithLifecycle()
     val watchHistory by viewModel.watchHistory.collectAsStateWithLifecycle()
@@ -297,6 +306,7 @@ fun PlexoRootApp(
 
     var currentTab by remember { mutableStateOf(PlexoTab.HOME) }
     var showSearchScreen by remember { mutableStateOf(false) }
+    var searchInitialType by remember { mutableStateOf<MediaType?>(null) }
     var voiceSearchTriggerNonce by remember { mutableIntStateOf(0) }
     var showDetailScreen by remember { mutableStateOf(false) }
     var showSettingsScreen by remember { mutableStateOf(false) }
@@ -313,6 +323,13 @@ fun PlexoRootApp(
     var pinDialogError by remember { mutableStateOf<String?>(null) }
     var lastHomeBackPressMs by remember { mutableLongStateOf(0L) }
 
+    val homeListState = rememberLazyListState()
+    var homeLastFocusedKey by remember { mutableStateOf<String?>(null) }
+    var movieLastFocusedId by remember { mutableStateOf<String?>(null) }
+    var seriesLastFocusedId by remember { mutableStateOf<String?>(null) }
+    val detailScrollMemory = remember { mutableMapOf<String, Pair<Int, Int>>() }
+    val detailFocusMemory = remember { mutableMapOf<String, String>() }
+
     val movieGridState = rememberLazyGridState()
     val seriesGridState = rememberLazyGridState()
     val liveBouquetListState = rememberLazyListState()
@@ -326,6 +343,13 @@ fun PlexoRootApp(
                 val cat = item.categoryName.trim()
                 cat !in lockedCategories || cat in unlockedCategories
             }
+        }
+    }
+    val unlockedLiveChannels = remember(liveCatalog, lockedCategories, unlockedCategories) {
+        if (lockedCategories.isEmpty()) liveCatalog
+        else liveCatalog.filter { item ->
+            val cat = item.categoryName.trim()
+            cat !in lockedCategories || cat in unlockedCategories
         }
     }
 
@@ -363,6 +387,11 @@ fun PlexoRootApp(
             showProfileSheet = false
             showNotificationsSheet = false
             showQrPairingSheet = false
+            homeLastFocusedKey = null
+            movieLastFocusedId = null
+            seriesLastFocusedId = null
+            detailScrollMemory.clear()
+            detailFocusMemory.clear()
         }
         previousServerId = activeServerId
     }
@@ -416,6 +445,16 @@ fun PlexoRootApp(
     }
 
     val layoutDirection = if (strings.isArabic) LayoutDirection.Rtl else LayoutDirection.Ltr
+    val hostView = LocalView.current
+    LaunchedEffect(strings.isArabic) {
+        val dir = if (strings.isArabic) {
+            android.view.View.LAYOUT_DIRECTION_RTL
+        } else {
+            android.view.View.LAYOUT_DIRECTION_LTR
+        }
+        hostView.rootView?.layoutDirection = dir
+        (context as? Activity)?.window?.decorView?.layoutDirection = dir
+    }
 
     val performLogout: () -> Unit = {
         showSearchScreen = false
@@ -506,6 +545,7 @@ fun PlexoRootApp(
                     showSettingsScreen = false
                     showDownloadsScreen = false
                     showProfileDetailsScreen = false
+                    searchInitialType = null
                     showSearchScreen = true
                 }
             }
@@ -520,12 +560,14 @@ fun PlexoRootApp(
             }
             RemoteColorAction.SWITCH_PLAYER_ENGINE -> {
                 val nextEngine = when (playerEngine) {
+                    PlayerEngineMode.ULTRA_4K -> PlayerEngineMode.EXOPLAYER
                     PlayerEngineMode.EXOPLAYER -> PlayerEngineMode.SYSTEM
                     PlayerEngineMode.SYSTEM -> PlayerEngineMode.VLC
-                    PlayerEngineMode.VLC -> PlayerEngineMode.EXOPLAYER
+                    PlayerEngineMode.VLC -> PlayerEngineMode.ULTRA_4K
                 }
                 viewModel.setPlayerEngine(nextEngine)
                 val label = when (nextEngine) {
+                    PlayerEngineMode.ULTRA_4K -> strings.ultra4kPlayerLabel
                     PlayerEngineMode.EXOPLAYER -> strings.exoPlayerLabel
                     PlayerEngineMode.SYSTEM -> strings.systemPlayerLabel
                     PlayerEngineMode.VLC -> strings.vlcPlayerLabel
@@ -582,6 +624,7 @@ fun PlexoRootApp(
                             showProfileSheet = false
                             showNotificationsSheet = false
                             showQrPairingSheet = false
+                            searchInitialType = null
                             showSearchScreen = true
                             voiceSearchTriggerNonce++
                             return@onPreviewKeyEvent true
@@ -608,16 +651,13 @@ fun PlexoRootApp(
             val preset = PicturePreset.entries.firstOrNull {
                 it.name == activeProfile?.picturePreset
             } ?: PicturePreset.ULTRA_SHARP_LIVE
-            val liveChannels = remember(unlockedVisibleCatalog) {
-                unlockedVisibleCatalog.filter { it.type == MediaType.LIVE }
-            }
             PlayerScreen(
                 strings = strings,
                 config = activePlayback!!,
                 initialPreset = preset,
                 initialSpeed = activeProfile?.defaultPlaybackSpeed ?: 1.0f,
                 playerEngine = playerEngine,
-                liveChannels = liveChannels,
+                liveChannels = unlockedLiveChannels,
                 epgMap = channelEpgMap,
                 subtitleStyle = subtitleStyle,
                 isInPipMode = isInPipMode,
@@ -638,6 +678,9 @@ fun PlexoRootApp(
                 onResolutionMeasured = viewModel::updateMeasuredMediaResolution,
                 onRefreshServer = { viewModel.refreshServerCatalog() },
                 onClose = { viewModel.closePlayer() },
+                onConfirmExitToHome = {
+                    viewModel.closePlayer()
+                },
             )
         } else if (showSpeedTestScreen) {
             Scaffold(containerColor = ObsidianBlack) { innerPadding ->
@@ -683,6 +726,21 @@ fun PlexoRootApp(
                 }
             }
         } else if (showDetailScreen && detailItem != null) {
+            val currentItemId = detailItem!!.id
+            val savedDetailScroll = detailScrollMemory[currentItemId] ?: (0 to 0)
+            val detailListState = remember(currentItemId) {
+                LazyListState(savedDetailScroll.first, savedDetailScroll.second)
+            }
+            var detailFocusedKey by remember(currentItemId) {
+                mutableStateOf(detailFocusMemory[currentItemId])
+            }
+            DisposableEffect(currentItemId, detailListState) {
+                onDispose {
+                    detailScrollMemory[currentItemId] =
+                        detailListState.firstVisibleItemIndex to detailListState.firstVisibleItemScrollOffset
+                    detailFocusedKey?.let { detailFocusMemory[currentItemId] = it }
+                }
+            }
             Scaffold(containerColor = ObsidianBlack) { innerPadding ->
                 Box(modifier = Modifier.padding(innerPadding)) {
                     MediaDetailScreen(
@@ -696,15 +754,33 @@ fun PlexoRootApp(
                         watchHistory = watchHistory,
                         isFavorite = detailItem!!.id in favoriteIds,
                         favoriteIds = favoriteIds,
+                        watchedIds = watchedIds,
+                        listState = detailListState,
+                        lastFocusedKey = detailFocusedKey,
+                        onRememberFocusedKey = { key ->
+                            detailFocusedKey = key
+                            detailFocusMemory[currentItemId] = key
+                        },
+                        activePersonName = selectedPerson?.personName,
                         onBack = { showDetailScreen = false },
-                        onPlayMedia = { media, urlOverride, sub ->
-                            viewModel.startPlayback(media, overrideStreamUrl = urlOverride, overrideSubtitle = sub)
+                        onPlayMedia = { media, urlOverride, sub, forceRestart ->
+                            viewModel.startPlayback(
+                                media,
+                                overrideStreamUrl = urlOverride,
+                                overrideSubtitle = sub,
+                                forceStartFromBeginning = forceRestart,
+                            )
                         },
                         onWatchTrailer = { media ->
                             viewModel.watchTrailer(media, context)
                         },
-                        onPlayEpisode = { media, ep, nextEp ->
-                            viewModel.startPlayback(media, episodeItem = ep, nextEpisode = nextEp)
+                        onPlayEpisode = { media, ep, nextEp, forceRestart ->
+                            viewModel.startPlayback(
+                                media,
+                                episodeItem = ep,
+                                nextEpisode = nextEp,
+                                forceStartFromBeginning = forceRestart,
+                            )
                         },
                         onToggleFavorite = viewModel::toggleFavorite,
                         onDownload = viewModel::startOfflineDownload,
@@ -825,13 +901,206 @@ fun PlexoRootApp(
                     )
                 }
             }
+        } else if (showSearchScreen) {
+            BackHandler {
+                showSearchScreen = false
+                searchInitialType = null
+            }
+            Scaffold(containerColor = ObsidianBlack) { innerPadding ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                        .background(ObsidianBlack),
+                ) {
+                    SmartSearchScreen(
+                        strings = strings,
+                        catalog = unlockedVisibleCatalog,
+                        favoriteIds = favoriteIds,
+                        watchedIds = watchedIds,
+                        initialTypeFilter = searchInitialType,
+                        voiceSearchTriggerNonce = voiceSearchTriggerNonce,
+                        onBack = {
+                            showSearchScreen = false
+                            searchInitialType = null
+                        },
+                        onSelectMedia = { id ->
+                            viewModel.openMediaDetail(id)
+                            showDetailScreen = true
+                        },
+                        onPlayLiveChannel = { ch -> viewModel.startPlayback(ch) },
+                        onSelectPerson = viewModel::openPersonCredits,
+                        onToggleFavorite = viewModel::toggleFavorite,
+                        onRecordInterest = viewModel::recordUserInterest,
+                    )
+                }
+            }
+        } else if (currentTab == PlexoTab.LIVE) {
+            val isKids = activeProfile?.isKidsMode == true
+            BackHandler {
+                when {
+                    pendingUnlockCategory != null -> {
+                        pendingUnlockCategory = null
+                        pinDialogError = null
+                    }
+                    else -> currentTab = PlexoTab.HOME
+                }
+            }
+            Scaffold(containerColor = ObsidianBlack) { innerPadding ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                        .background(ObsidianBlack),
+                ) {
+                    LiveTvScreen(
+                        strings = strings,
+                        catalog = liveCatalog,
+                        categoryConfigs = categoryConfigs,
+                        favoriteIds = favoriteIds,
+                        isKidsMode = isKids,
+                        playerEngine = playerEngine,
+                        epgMap = channelEpgMap,
+                        scheduledReminderIds = epgReminderIds,
+                        lockedCategories = lockedCategories,
+                        unlockedCategories = unlockedCategories,
+                        initialChannelId = lastLiveChannelId,
+                        initialCategory = lastLiveCategory,
+                        bouquetListState = liveBouquetListState,
+                        channelListState = liveChannelListState,
+                        onBack = { currentTab = PlexoTab.HOME },
+                        onOpenSmartSearch = {
+                            searchInitialType = MediaType.LIVE
+                            showSearchScreen = true
+                        },
+                        onPreviewChannelChanged = { ch ->
+                            viewModel.setLastLiveChannel(ch.id, ch.categoryName)
+                        },
+                        onLoadEpgForChannels = viewModel::loadEpgForChannels,
+                        onToggleReminder = viewModel::toggleEpgReminder,
+                        onRequestUnlockCategory = { cat ->
+                            pinDialogError = null
+                            pendingUnlockCategory = cat
+                        },
+                        onPlayChannel = { ch -> viewModel.startPlayback(ch) },
+                        onToggleFavorite = viewModel::toggleFavorite,
+                    )
+                }
+            }
+        } else if (currentTab == PlexoTab.MOVIES) {
+            val isKids = activeProfile?.isKidsMode == true
+            BackHandler {
+                when {
+                    pendingUnlockCategory != null -> {
+                        pendingUnlockCategory = null
+                        pinDialogError = null
+                    }
+                    else -> currentTab = PlexoTab.HOME
+                }
+            }
+            Scaffold(containerColor = ObsidianBlack) { innerPadding ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                        .background(ObsidianBlack),
+                ) {
+                    CatalogGridScreen(
+                        mediaType = MediaType.MOVIE,
+                        strings = strings,
+                        catalog = moviesCatalog,
+                        categoryConfigs = categoryConfigs,
+                        favoriteIds = favoriteIds,
+                        watchedIds = watchedIds,
+                        isKidsMode = isKids,
+                        lockedCategories = lockedCategories,
+                        unlockedCategories = unlockedCategories,
+                        initialCategory = lastMovieCategory,
+                        gridState = movieGridState,
+                        lastFocusedItemKey = movieLastFocusedId,
+                        onRememberFocusedItem = { movieLastFocusedId = it },
+                        onCategoryChanged = viewModel::setLastMovieCategory,
+                        onBack = { currentTab = PlexoTab.HOME },
+                        onOpenSmartSearch = { targetType ->
+                            searchInitialType = targetType
+                            showSearchScreen = true
+                        },
+                        onRequestUnlockCategory = { cat ->
+                            pinDialogError = null
+                            pendingUnlockCategory = cat
+                        },
+                        onSelectMedia = { id ->
+                            viewModel.openMediaDetail(id)
+                            showDetailScreen = true
+                        },
+                        onPlayNow = { media -> viewModel.startPlayback(media) },
+                        onWatchTrailer = { media -> viewModel.watchTrailer(media, context) },
+                        onEnrichFocusedMovie = { movie -> viewModel.enrichMoviePromoMetadata(movie) },
+                        onToggleFavorite = viewModel::toggleFavorite,
+                    )
+                }
+            }
+        } else if (currentTab == PlexoTab.SERIES) {
+            val isKids = activeProfile?.isKidsMode == true
+            BackHandler {
+                when {
+                    pendingUnlockCategory != null -> {
+                        pendingUnlockCategory = null
+                        pinDialogError = null
+                    }
+                    else -> currentTab = PlexoTab.HOME
+                }
+            }
+            Scaffold(containerColor = ObsidianBlack) { innerPadding ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                        .background(ObsidianBlack),
+                ) {
+                    CatalogGridScreen(
+                        mediaType = MediaType.SERIES,
+                        strings = strings,
+                        catalog = seriesCatalog,
+                        categoryConfigs = categoryConfigs,
+                        favoriteIds = favoriteIds,
+                        watchedIds = watchedIds,
+                        isKidsMode = isKids,
+                        lockedCategories = lockedCategories,
+                        unlockedCategories = unlockedCategories,
+                        initialCategory = lastSeriesCategory,
+                        gridState = seriesGridState,
+                        lastFocusedItemKey = seriesLastFocusedId,
+                        onRememberFocusedItem = { seriesLastFocusedId = it },
+                        onCategoryChanged = viewModel::setLastSeriesCategory,
+                        onBack = { currentTab = PlexoTab.HOME },
+                        onOpenSmartSearch = { targetType ->
+                            searchInitialType = targetType
+                            showSearchScreen = true
+                        },
+                        onRequestUnlockCategory = { cat ->
+                            pinDialogError = null
+                            pendingUnlockCategory = cat
+                        },
+                        onSelectMedia = { id ->
+                            viewModel.openMediaDetail(id)
+                            showDetailScreen = true
+                        },
+                        onWatchTrailer = { media -> viewModel.watchTrailer(media, context) },
+                        onToggleFavorite = viewModel::toggleFavorite,
+                    )
+                }
+            }
         } else {
-            // Safe Back button handling: close search, return to Home tab, require double-back to exit
+            // Safe Back button handling: close sheets, return to Home tab, require double-back to exit
             BackHandler {
                 when {
                     showNotificationsSheet -> showNotificationsSheet = false
                     showProfileSheet -> showProfileSheet = false
-                    showSearchScreen -> showSearchScreen = false
+                    showSearchScreen -> {
+                        showSearchScreen = false
+                        searchInitialType = null
+                    }
                     currentTab != PlexoTab.HOME -> currentTab = PlexoTab.HOME
                     else -> {
                         val now = System.currentTimeMillis()
@@ -871,6 +1140,7 @@ fun PlexoRootApp(
                         testTag = tab.testTag,
                         onClick = {
                             showSearchScreen = false
+                            searchInitialType = null
                             currentTab = tab
                         },
                     )
@@ -887,6 +1157,7 @@ fun PlexoRootApp(
                                 shadowElevation = 10.dp,
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .navigationBarsPadding()
                                     .padding(horizontal = 14.dp, vertical = 8.dp),
                             ) {
                                 NavigationBar(
@@ -898,6 +1169,7 @@ fun PlexoRootApp(
                                             selected = !showSearchScreen && currentTab == tab,
                                             onClick = {
                                                 showSearchScreen = false
+                                                searchInitialType = null
                                                 currentTab = tab
                                             },
                                             icon = { Icon(tab.icon, contentDescription = tabLabels[tab]) },
@@ -909,7 +1181,9 @@ fun PlexoRootApp(
                                                 unselectedIconColor = TextSecondary,
                                                 unselectedTextColor = TextSecondary,
                                             ),
-                                            modifier = Modifier.testTag(tab.testTag),
+                                            modifier = Modifier
+                                                .tvFocusHighlight(MaterialTheme.shapes.medium)
+                                                .testTag(tab.testTag),
                                         )
                                     }
                                 }
@@ -929,8 +1203,17 @@ fun PlexoRootApp(
                             unreadNotifications = unreadCount,
                             navTabs = topNavItems,
                             showNavTabs = showInlineTopNavTabs,
-                            onOpenSearch = { showSearchScreen = !showSearchScreen },
+                            onOpenSearch = {
+                                if (showSearchScreen) {
+                                    showSearchScreen = false
+                                    searchInitialType = null
+                                } else {
+                                    searchInitialType = null
+                                    showSearchScreen = true
+                                }
+                            },
                             onVoiceSearch = {
+                                searchInitialType = null
                                 showSearchScreen = true
                                 voiceSearchTriggerNonce++
                             },
@@ -949,11 +1232,15 @@ fun PlexoRootApp(
                         )
 
                         if (showCompactTopNavStrip) {
+                            val compactNavScrollState = rememberScrollState()
+                            LaunchedEffect(layoutDirection, showCompactTopNavStrip) {
+                                compactNavScrollState.scrollTo(0)
+                            }
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .background(MidnightSurface.copy(alpha = 0.7f))
-                                    .horizontalScroll(rememberScrollState())
+                                    .horizontalScroll(compactNavScrollState)
                                     .padding(horizontal = 12.dp, vertical = 6.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -968,11 +1255,12 @@ fun PlexoRootApp(
                                         ),
                                         shape = MaterialTheme.shapes.large,
                                         modifier = Modifier
+                                            .heightIn(min = 48.dp)
                                             .tvFocusHighlight(MaterialTheme.shapes.large)
                                             .testTag(tab.testTag),
                                     ) {
                                         Row(
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         ) {
@@ -1001,7 +1289,8 @@ fun PlexoRootApp(
                                     containerColor = MidnightSurface.copy(alpha = 0.94f),
                                     modifier = Modifier
                                         .fillMaxHeight()
-                                        .widthIn(max = 76.dp),
+                                        .widthIn(max = 80.dp)
+                                        .verticalScroll(rememberScrollState()),
                                 ) {
                                     Spacer(modifier = Modifier.height(6.dp))
                                     PlexoTab.entries.forEach { tab ->
@@ -1009,6 +1298,7 @@ fun PlexoRootApp(
                                             selected = !showSearchScreen && currentTab == tab,
                                             onClick = {
                                                 showSearchScreen = false
+                                                searchInitialType = null
                                                 currentTab = tab
                                             },
                                             icon = { Icon(tab.icon, contentDescription = tabLabels[tab]) },
@@ -1026,164 +1316,77 @@ fun PlexoRootApp(
                                                 unselectedIconColor = TextSecondary,
                                                 unselectedTextColor = TextSecondary,
                                             ),
-                                            modifier = Modifier.testTag(tab.testTag),
+                                            modifier = Modifier
+                                                .tvFocusHighlight(MaterialTheme.shapes.medium)
+                                                .testTag(tab.testTag),
                                         )
                                     }
                                 }
                             }
 
                             Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                                if (showSearchScreen) {
-                                    SmartSearchScreen(
+                                val isKids = activeProfile?.isKidsMode == true
+                                when (currentTab) {
+                                    PlexoTab.FAVORITES -> FavoritesScreen(
                                         strings = strings,
                                         catalog = unlockedVisibleCatalog,
                                         favoriteIds = favoriteIds,
-                                        voiceSearchTriggerNonce = voiceSearchTriggerNonce,
+                                        watchedIds = watchedIds,
                                         onSelectMedia = { id ->
                                             viewModel.openMediaDetail(id)
                                             showDetailScreen = true
                                         },
                                         onPlayLiveChannel = { ch -> viewModel.startPlayback(ch) },
-                                        onSelectPerson = viewModel::openPersonCredits,
                                         onToggleFavorite = viewModel::toggleFavorite,
-                                        onRecordInterest = viewModel::recordUserInterest,
                                     )
-                                } else {
-                                    val isKids = activeProfile?.isKidsMode == true
-                                    when (currentTab) {
-                                        PlexoTab.HOME -> HomeScreen(
-                                            strings = strings,
-                                            catalog = unlockedVisibleCatalog,
-                                            pickedMovies = pickedMovies.filter {
-                                                val cat = it.categoryName.trim()
-                                                cat !in lockedCategories || cat in unlockedCategories
-                                            },
-                                            pickedSeries = pickedSeries.filter {
-                                                val cat = it.categoryName.trim()
-                                                cat !in lockedCategories || cat in unlockedCategories
-                                            },
-                                            watchHistory = watchHistory,
-                                            favoriteIds = favoriteIds,
-                                            isKidsMode = isKids,
-                                            activeServer = activeServer,
-                                            weatherInfo = weatherInfo,
-                                            appUpdateInfo = appUpdateInfo,
-                                            onRefreshWeather = viewModel::refreshWeatherInfo,
-                                            onOpenAppUpdateDialog = viewModel::openAppUpdateDialog,
-                                            onSelectMedia = { id ->
-                                                viewModel.openMediaDetail(id)
-                                                showDetailScreen = true
-                                            },
-                                            onPlayNow = { media -> viewModel.startPlayback(media) },
-                                            onWatchTrailer = { media -> viewModel.watchTrailer(media, context) },
-                                            onEnrichFocusedMovie = { movie -> viewModel.enrichMoviePromoMetadata(movie) },
-                                            onResumeHistory = { entry -> viewModel.playFromHistory(entry) },
-                                            onToggleFavorite = viewModel::toggleFavorite,
-                                            onSeeAllLive = { currentTab = PlexoTab.LIVE },
-                                            onSeeAllMovies = { currentTab = PlexoTab.MOVIES },
-                                            onSeeAllSeries = { currentTab = PlexoTab.SERIES },
-                                            onOpenFavorites = { currentTab = PlexoTab.FAVORITES },
-                                            onOpenQrPairing = { openQrModal(QrSheetTab.PAIR_SHOW) },
-                                            onOpenShareAppQr = { openQrModal(QrSheetTab.SHARE_APP) },
-                                            onOpenSpeedTest = { showSpeedTestScreen = true },
-                                            onOpenScreenCast = if (!isTvDevice) ({ showScreenCastSheet = true }) else null,
-                                            onOpenSettings = { showSettingsScreen = true },
-                                            onSwitchServer = performLogout,
-                                            onExitApp = performExitApp,
-                                        )
-
-                                        PlexoTab.LIVE -> LiveTvScreen(
-                                            strings = strings,
-                                            catalog = visibleCatalog,
-                                            categoryConfigs = categoryConfigs,
-                                            favoriteIds = favoriteIds,
-                                            isKidsMode = isKids,
-                                            epgMap = channelEpgMap,
-                                            scheduledReminderIds = epgReminderIds,
-                                            lockedCategories = lockedCategories,
-                                            unlockedCategories = unlockedCategories,
-                                            initialChannelId = lastLiveChannelId,
-                                            initialCategory = lastLiveCategory,
-                                            bouquetListState = liveBouquetListState,
-                                            channelListState = liveChannelListState,
-                                            onBack = { currentTab = PlexoTab.HOME },
-                                            onPreviewChannelChanged = { ch ->
-                                                viewModel.setLastLiveChannel(ch.id, ch.categoryName)
-                                            },
-                                            onLoadEpgForChannels = viewModel::loadEpgForChannels,
-                                            onToggleReminder = viewModel::toggleEpgReminder,
-                                            onRequestUnlockCategory = { cat ->
-                                                pinDialogError = null
-                                                pendingUnlockCategory = cat
-                                            },
-                                            onPlayChannel = { ch -> viewModel.startPlayback(ch) },
-                                            onToggleFavorite = viewModel::toggleFavorite,
-                                        )
-
-                                        PlexoTab.MOVIES -> CatalogGridScreen(
-                                            mediaType = MediaType.MOVIE,
-                                            strings = strings,
-                                            catalog = visibleCatalog,
-                                            categoryConfigs = categoryConfigs,
-                                            favoriteIds = favoriteIds,
-                                            isKidsMode = isKids,
-                                            lockedCategories = lockedCategories,
-                                            unlockedCategories = unlockedCategories,
-                                            initialCategory = lastMovieCategory,
-                                            gridState = movieGridState,
-                                            onCategoryChanged = viewModel::setLastMovieCategory,
-                                            onBack = { currentTab = PlexoTab.HOME },
-                                            onRequestUnlockCategory = { cat ->
-                                                pinDialogError = null
-                                                pendingUnlockCategory = cat
-                                            },
-                                            onSelectMedia = { id ->
-                                                viewModel.openMediaDetail(id)
-                                                showDetailScreen = true
-                                            },
-                                            onPlayNow = { media -> viewModel.startPlayback(media) },
-                                            onWatchTrailer = { media -> viewModel.watchTrailer(media, context) },
-                                            onEnrichFocusedMovie = { movie -> viewModel.enrichMoviePromoMetadata(movie) },
-                                            onToggleFavorite = viewModel::toggleFavorite,
-                                        )
-
-                                        PlexoTab.SERIES -> CatalogGridScreen(
-                                            mediaType = MediaType.SERIES,
-                                            strings = strings,
-                                            catalog = visibleCatalog,
-                                            categoryConfigs = categoryConfigs,
-                                            favoriteIds = favoriteIds,
-                                            isKidsMode = isKids,
-                                            lockedCategories = lockedCategories,
-                                            unlockedCategories = unlockedCategories,
-                                            initialCategory = lastSeriesCategory,
-                                            gridState = seriesGridState,
-                                            onCategoryChanged = viewModel::setLastSeriesCategory,
-                                            onBack = { currentTab = PlexoTab.HOME },
-                                            onRequestUnlockCategory = { cat ->
-                                                pinDialogError = null
-                                                pendingUnlockCategory = cat
-                                            },
-                                            onSelectMedia = { id ->
-                                                viewModel.openMediaDetail(id)
-                                                showDetailScreen = true
-                                            },
-                                            onWatchTrailer = { media -> viewModel.watchTrailer(media, context) },
-                                            onToggleFavorite = viewModel::toggleFavorite,
-                                        )
-
-                                        PlexoTab.FAVORITES -> FavoritesScreen(
-                                            strings = strings,
-                                            catalog = unlockedVisibleCatalog,
-                                            favoriteIds = favoriteIds,
-                                            onSelectMedia = { id ->
-                                                viewModel.openMediaDetail(id)
-                                                showDetailScreen = true
-                                            },
-                                            onPlayLiveChannel = { ch -> viewModel.startPlayback(ch) },
-                                            onToggleFavorite = viewModel::toggleFavorite,
-                                        )
-                                    }
+                                    else -> HomeScreen(
+                                        strings = strings,
+                                        catalog = unlockedVisibleCatalog,
+                                        pickedMovies = pickedMovies.filter {
+                                            val cat = it.categoryName.trim()
+                                            cat !in lockedCategories || cat in unlockedCategories
+                                        },
+                                        pickedSeries = pickedSeries.filter {
+                                            val cat = it.categoryName.trim()
+                                            cat !in lockedCategories || cat in unlockedCategories
+                                        },
+                                        watchHistory = watchHistory,
+                                        favoriteIds = favoriteIds,
+                                        watchedIds = watchedIds,
+                                        listState = homeListState,
+                                        lastFocusedKey = homeLastFocusedKey,
+                                        onRememberFocusedKey = { homeLastFocusedKey = it },
+                                        isKidsMode = isKids,
+                                        activeServer = activeServer,
+                                        weatherInfo = weatherInfo,
+                                        appUpdateInfo = appUpdateInfo,
+                                        onRefreshWeather = viewModel::refreshWeatherInfo,
+                                        onOpenAppUpdateDialog = viewModel::openAppUpdateDialog,
+                                        onSelectMedia = { id ->
+                                            viewModel.openMediaDetail(id)
+                                            showDetailScreen = true
+                                        },
+                                        onPlayNow = { media -> viewModel.startPlayback(media) },
+                                        onWatchTrailer = { media -> viewModel.watchTrailer(media, context) },
+                                        onEnrichFocusedMovie = { movie -> viewModel.enrichMoviePromoMetadata(movie) },
+                                        onResumeHistory = { entry -> viewModel.playFromHistory(entry) },
+                                        onToggleFavorite = viewModel::toggleFavorite,
+                                        onOpenSmartSearch = {
+                                            searchInitialType = null
+                                            showSearchScreen = true
+                                        },
+                                        onSeeAllLive = { currentTab = PlexoTab.LIVE },
+                                        onSeeAllMovies = { currentTab = PlexoTab.MOVIES },
+                                        onSeeAllSeries = { currentTab = PlexoTab.SERIES },
+                                        onOpenFavorites = { currentTab = PlexoTab.FAVORITES },
+                                        onOpenQrPairing = { openQrModal(QrSheetTab.PAIR_SHOW) },
+                                        onOpenShareAppQr = { openQrModal(QrSheetTab.SHARE_APP) },
+                                        onOpenSpeedTest = { showSpeedTestScreen = true },
+                                        onOpenScreenCast = if (!isTvDevice) ({ showScreenCastSheet = true }) else null,
+                                        onOpenSettings = { showSettingsScreen = true },
+                                        onSwitchServer = performLogout,
+                                        onExitApp = performExitApp,
+                                    )
                                 }
                             }
                         }
@@ -1197,6 +1400,7 @@ fun PlexoRootApp(
                 personCredits = selectedPerson!!,
                 strings = strings,
                 favoriteIds = favoriteIds,
+                watchedIds = watchedIds,
                 onDismiss = viewModel::closePersonCredits,
                 onSelectMedia = { id ->
                     viewModel.openMediaDetail(id)

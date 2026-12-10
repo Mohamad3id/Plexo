@@ -1,6 +1,7 @@
 package com.example.data.local
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 
 enum class ServerExpiryState {
@@ -56,7 +57,14 @@ data class UserProfileEntity(
     val createdAt: Long = System.currentTimeMillis(),
 )
 
-@Entity(tableName = "media_items")
+@Entity(
+    tableName = "media_items",
+    indices = [
+        Index(value = ["serverId", "type", "serverOrder"]),
+        Index(value = ["serverId", "serverOrder", "id"]),
+        Index(value = ["serverId", "groupKey"]),
+    ],
+)
 data class MediaItemEntity(
     @PrimaryKey val id: String,
     val serverId: Long,
@@ -86,7 +94,12 @@ data class MediaItemEntity(
     val trailerUrl: String = "",
 )
 
-@Entity(tableName = "episodes")
+@Entity(
+    tableName = "episodes",
+    indices = [
+        Index(value = ["serverId", "seriesId", "seasonNumber", "episodeNumber"]),
+    ],
+)
 data class EpisodeEntity(
     @PrimaryKey val id: String,
     val serverId: Long,

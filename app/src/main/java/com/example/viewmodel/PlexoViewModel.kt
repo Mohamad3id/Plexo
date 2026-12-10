@@ -51,6 +51,7 @@ import com.example.update.InAppUpdateManager
 import com.example.update.InAppUpdateState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -58,6 +59,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -120,7 +122,7 @@ class PlexoViewModel @JvmOverloads constructor(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     val playerEngine: StateFlow<PlayerEngineMode> = repository.prefs.playerEngine
-        .stateIn(viewModelScope, SharingStarted.Eagerly, PlayerEngineMode.EXOPLAYER)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, PlayerEngineMode.ULTRA_4K)
 
     val remoteShortcuts: StateFlow<RemoteColorShortcutsConfig> = repository.prefs.remoteShortcuts
         .stateIn(viewModelScope, SharingStarted.Eagerly, RemoteColorShortcutsConfig())
@@ -147,6 +149,7 @@ class PlexoViewModel @JvmOverloads constructor(
 
     val catalog: StateFlow<List<MediaItem>> = activeServerId
         .flatMapLatest { sid -> if (sid == null) flowOf(emptyList()) else repository.observeCatalog(sid) }
+        .conflate()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val categoryConfigs: StateFlow<List<ProfileCategoryConfigEntity>> = activeProfileId
@@ -161,8 +164,44 @@ class PlexoViewModel @JvmOverloads constructor(
         val kidsFiltered = CategoryOrderHelper.filterForKidsProfile(items, profile?.isKidsMode == true)
         CategoryOrderHelper.applyCategoryFilterAndOrder(kidsFiltered, configs)
     }
+        .conflate()
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    data class CatalogPartitions(
+        val live: List<MediaItem> = emptyList(),
+        val movies: List<MediaItem> = emptyList(),
+        val series: List<MediaItem> = emptyList(),
+    )
+
+    val partitionedCatalog: StateFlow<CatalogPartitions> = visibleCatalog
+        .map { items ->
+            val liveList = ArrayList<MediaItem>(items.size / 3 + 16)
+            val movieList = ArrayList<MediaItem>(items.size / 2 + 16)
+            val seriesList = ArrayList<MediaItem>(items.size / 6 + 16)
+            for (item in items) {
+                when (item.type) {
+                    MediaType.LIVE -> liveList.add(item)
+                    MediaType.MOVIE -> movieList.add(item)
+                    MediaType.SERIES -> seriesList.add(item)
+                }
+            }
+            CatalogPartitions(live = liveList, movies = movieList, series = seriesList)
+        }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), CatalogPartitions())
+
+    val liveCatalog: StateFlow<List<MediaItem>> = partitionedCatalog
+        .map { it.live }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val moviesCatalog: StateFlow<List<MediaItem>> = partitionedCatalog
+        .map { it.movies }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val seriesCatalog: StateFlow<List<MediaItem>> = partitionedCatalog
+        .map { it.series }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val searchInterests: StateFlow<List<String>> = repository.prefs.searchInterests
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -198,6 +237,28 @@ class PlexoViewModel @JvmOverloads constructor(
         .flatMapLatest { pid -> if (pid == null) flowOf(emptyList()) else repository.observeWatchHistory(pid) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val watchedMediaIds: StateFlow<Set<String>> = combine(
+        watchHistory,
+        catalog,
+    ) { history, items ->
+        if (history.isEmpty()) {
+            emptySet()
+        } else {
+            val watchedEpisodeIds = history
+                .filter { CategoryOrderHelper.isHistoryEntryWatched(it) }
+                .map { it.mediaId }
+            val dbSeriesIds = repository.getWatchedSeriesIds(watchedEpisodeIds)
+            CategoryOrderHelper.resolveWatchedMediaIds(
+                catalog = items,
+                watchHistory = history,
+                dbWatchedSeriesIds = dbSeriesIds,
+            )
+        }
+    }
+        .conflate()
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
+
     val downloads: StateFlow<List<OfflineDownloadEntity>> = activeProfileId
         .flatMapLatest { pid -> if (pid == null) flowOf(emptyList()) else repository.observeDownloads(pid) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -219,38 +280,41 @@ class PlexoViewModel @JvmOverloads constructor(
             searchInterests = searches,
         )
     }
+        .conflate()
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val pickedMovies: StateFlow<List<MediaItem>> = combine(
-        visibleCatalog,
+        moviesCatalog,
         watchHistory,
         favoriteIds,
         searchInterests,
-    ) { visible, history, favs, searches ->
-        CategoryOrderHelper.buildPickedMovies(
-            visibleCatalog = visible,
+    ) { movies, history, favs, searches ->
+        CategoryOrderHelper.buildPersonalizedRecommendations(
+            visibleCatalog = movies,
             watchHistory = history,
             favoriteIds = favs,
             searchInterests = searches,
         )
     }
+        .conflate()
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val pickedSeries: StateFlow<List<MediaItem>> = combine(
-        visibleCatalog,
+        seriesCatalog,
         watchHistory,
         favoriteIds,
         searchInterests,
-    ) { visible, history, favs, searches ->
-        CategoryOrderHelper.buildPickedSeries(
-            visibleCatalog = visible,
+    ) { series, history, favs, searches ->
+        CategoryOrderHelper.buildPersonalizedRecommendations(
+            visibleCatalog = series,
             watchHistory = history,
             favoriteIds = favs,
             searchInterests = searches,
         )
     }
+        .conflate()
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -281,6 +345,8 @@ class PlexoViewModel @JvmOverloads constructor(
 
     private val _selectedPerson = MutableStateFlow<PersonCredits?>(null)
     val selectedPerson: StateFlow<PersonCredits?> = _selectedPerson.asStateFlow()
+
+    private var detailLoadJob: Job? = null
 
     private val _isManualRefreshing = MutableStateFlow(false)
     val isRefreshingCatalog: StateFlow<Boolean> = combine(_isManualRefreshing, repository.isBackgroundSyncing) { manual, bg ->
@@ -554,7 +620,11 @@ class PlexoViewModel @JvmOverloads constructor(
     }
 
     fun openMediaDetail(mediaId: String) {
-        viewModelScope.launch {
+        detailLoadJob?.cancel()
+        _episodes.value = emptyList()
+        _serverVersions.value = emptyList()
+        _similarItems.value = emptyList()
+        detailLoadJob = viewModelScope.launch {
             val baseItem = catalog.value.firstOrNull { it.id == mediaId } ?: return@launch
             baseItem.genres.firstOrNull()?.let { repository.prefs.recordSearchInterest(it) }
             _selectedDetailItem.value = baseItem
@@ -567,8 +637,12 @@ class PlexoViewModel @JvmOverloads constructor(
             _localizedDetail.value = repository.translator.localizeMetadata(enriched, strings.value.isArabic)
 
             if (enriched.type == MediaType.SERIES && enriched.seriesId.isNotBlank()) {
-                repository.observeEpisodes(enriched.serverId, enriched.seriesId).collect { eps ->
+                val targetSeriesId = enriched.seriesId
+                repository.observeEpisodes(enriched.serverId, targetSeriesId).collect { eps ->
                     _episodes.value = eps
+                        .filter { it.seriesId == targetSeriesId }
+                        .distinctBy { it.id }
+                        .sortedWith(compareBy({ it.seasonNumber }, { it.episodeNumber }, { it.id }))
                 }
             } else {
                 _episodes.value = emptyList()
@@ -603,17 +677,20 @@ class PlexoViewModel @JvmOverloads constructor(
         overrideSubtitle: String = "",
         episodeItem: EpisodeItem? = null,
         nextEpisode: EpisodeItem? = null,
+        forceStartFromBeginning: Boolean = false,
     ) {
         val url = episodeItem?.streamUrl ?: overrideStreamUrl ?: mediaItem.streamUrl
         if (url.isBlank()) return
 
         mediaItem.genres.firstOrNull()?.let { recordUserInterest(it) }
 
+        val targetMediaId = episodeItem?.id ?: mediaItem.id
         val historyMatch = watchHistory.value.firstOrNull {
-            it.mediaId == (episodeItem?.id ?: mediaItem.id)
+            it.mediaId == targetMediaId
         }
-        val resumeMs = if (mediaItem.type != MediaType.LIVE && historyMatch != null &&
-            historyMatch.durationMs > 0 && historyMatch.positionMs < historyMatch.durationMs - 10_000L
+        val resumeMs = if (!forceStartFromBeginning && mediaItem.type != MediaType.LIVE && historyMatch != null &&
+            historyMatch.positionMs >= 5_000L &&
+            (historyMatch.durationMs <= 0L || historyMatch.positionMs < historyMatch.durationMs - 10_000L)
         ) {
             historyMatch.positionMs
         } else {
@@ -627,7 +704,7 @@ class PlexoViewModel @JvmOverloads constructor(
         }
 
         _activePlayback.value = PlaybackConfig(
-            mediaId = episodeItem?.id ?: mediaItem.id,
+            mediaId = targetMediaId,
             title = episodeItem?.let { "${mediaItem.title} • ${it.title}" } ?: mediaItem.title,
             subtitle = overrideSubtitle.ifBlank { mediaItem.categoryName },
             streamUrl = url,
@@ -779,7 +856,8 @@ class PlexoViewModel @JvmOverloads constructor(
 
     fun savePlaybackProgress(config: PlaybackConfig, positionMs: Long, durationMs: Long) {
         val pid = activeProfile.value?.id ?: return
-        if (config.isLive || config.isTrailerPreview || durationMs <= 0L) return
+        if (config.isLive || config.isTrailerPreview || (durationMs <= 0L && positionMs <= 0L)) return
+        val safeDuration = durationMs.coerceAtLeast(positionMs).coerceAtLeast(1_000L)
         viewModelScope.launch {
             repository.saveWatchProgress(
                 profileId = pid,
@@ -788,8 +866,8 @@ class PlexoViewModel @JvmOverloads constructor(
                 posterUrl = config.posterUrl,
                 streamUrl = config.streamUrl,
                 mediaType = config.mediaType,
-                positionMs = positionMs,
-                durationMs = durationMs,
+                positionMs = positionMs.coerceAtLeast(0L),
+                durationMs = safeDuration,
                 subtitle = config.subtitle,
             )
         }

@@ -391,18 +391,55 @@ class LocalMetadataTranslator : MetadataTranslationRepository {
             val yearQuery: Int?,
             val ratingQuery: Double?,
         ) {
-            fun matchesPrepared(doc: PreparedSearchDoc): Boolean {
-                if (rawClean.isEmpty()) return true
-                if (yearQuery != null && doc.item.year == yearQuery) return true
+            fun scorePrepared(doc: PreparedSearchDoc): Int {
+                if (rawClean.isEmpty()) return 1
+                var score = 0
+                val lowerQ = expandedVariants.firstOrNull().orEmpty()
+                val normQ = expandedVariants.getOrNull(1) ?: lowerQ
+
+                // Exact or prefix title boost
+                if (doc.lowerTitle == lowerQ || doc.normTitle == normQ) {
+                    score += 1000
+                } else if (doc.lowerTitle.startsWith(lowerQ) || doc.normTitle.startsWith(normQ)) {
+                    score += 550
+                } else if (doc.lowerTitle.contains(lowerQ) || doc.normTitle.contains(normQ)) {
+                    score += 350
+                }
+
+                // Bilingual synonym / translated variant match on title vs people vs category/genre
+                for (q in expandedVariants) {
+                    if (doc.normTitle.contains(q) || doc.lowerTitle.contains(q)) {
+                        score += 240
+                        break
+                    } else if (doc.normText.contains(q) || doc.lowerText.contains(q)) {
+                        val inPeople = doc.item.director.contains(q, ignoreCase = true) ||
+                            doc.item.cast.any { it.contains(q, ignoreCase = true) }
+                        score += if (inPeople) 160 else 110
+                        break
+                    }
+                }
+
+                if (yearQuery != null && doc.item.year == yearQuery) {
+                    score += 180
+                }
                 if (ratingQuery != null &&
                     (doc.formattedRating.contains(rawClean) || doc.item.rating >= ratingQuery)
-                ) return true
-                for (q in expandedVariants) {
-                    if (doc.normText.contains(q) || doc.lowerText.contains(q)) return true
+                ) {
+                    score += 110
                 }
-                if (phoneticTokens.isEmpty() || doc.phoneticCompact.length < 3) return false
-                return phoneticTokens.all { tok -> doc.phoneticCompact.contains(tok) }
+
+                if (score > 0) return score
+
+                // Lazy phonetic check only on items that missed fast substring/bilingual match
+                if (phoneticTokens.isEmpty()) return 0
+                val titleSkel = doc.phoneticTitleCompact ?: canonicalPhoneticSkeleton(doc.item.title).replace(" ", "")
+                if (titleSkel.length >= 3 && phoneticTokens.all { tok -> titleSkel.contains(tok) }) {
+                    return 90
+                }
+                return 0
             }
+
+            fun matchesPrepared(doc: PreparedSearchDoc): Boolean = scorePrepared(doc) > 0
 
             fun matchesItem(item: MediaItem): Boolean {
                 if (rawClean.isEmpty()) return true
@@ -435,9 +472,11 @@ class LocalMetadataTranslator : MetadataTranslationRepository {
 
         data class PreparedSearchDoc(
             val item: MediaItem,
+            val lowerTitle: String,
+            val normTitle: String,
             val lowerText: String,
             val normText: String,
-            val phoneticCompact: String,
+            val phoneticTitleCompact: String?,
             val formattedRating: String,
         )
 
@@ -462,22 +501,31 @@ class LocalMetadataTranslator : MetadataTranslationRepository {
         }
 
         fun prepareSearchIndex(items: List<MediaItem>): List<PreparedSearchDoc> {
+            val computePhonetic = items.size <= 3000
             return items.map { item ->
-                val rawAll = buildString {
-                    append(item.title).append(' ')
-                    if (item.originalTitle.isNotBlank() && item.originalTitle != item.title) {
-                        append(item.originalTitle).append(' ')
+                val rawTitle = if (item.originalTitle.isNotBlank() && item.originalTitle != item.title) {
+                    "${item.title} ${item.originalTitle}"
+                } else {
+                    item.title
+                }
+                val rawMeta = buildString(96) {
+                    append(rawTitle)
+                    if (item.categoryName.isNotBlank()) append(' ').append(item.categoryName)
+                    if (item.director.isNotBlank()) append(' ').append(item.director)
+                    if (item.cast.isNotEmpty()) {
+                        for (c in item.cast) append(' ').append(c)
                     }
-                    if (item.categoryName.isNotBlank()) append(item.categoryName).append(' ')
-                    if (item.director.isNotBlank()) append(item.director).append(' ')
-                    if (item.cast.isNotEmpty()) append(item.cast.joinToString(" ")).append(' ')
-                    if (item.genres.isNotEmpty()) append(item.genres.joinToString(" "))
+                    if (item.genres.isNotEmpty()) {
+                        for (g in item.genres) append(' ').append(g)
+                    }
                 }
                 PreparedSearchDoc(
                     item = item,
-                    lowerText = rawAll.lowercase(Locale.ROOT),
-                    normText = normalizeArabic(rawAll),
-                    phoneticCompact = canonicalPhoneticSkeleton(rawAll).replace(" ", ""),
+                    lowerTitle = rawTitle.lowercase(Locale.ROOT),
+                    normTitle = normalizeArabic(rawTitle),
+                    lowerText = rawMeta.lowercase(Locale.ROOT),
+                    normText = normalizeArabic(rawMeta),
+                    phoneticTitleCompact = if (computePhonetic) canonicalPhoneticSkeleton(rawTitle).replace(" ", "") else null,
                     formattedRating = String.format(Locale.US, "%.1f", item.rating),
                 )
             }

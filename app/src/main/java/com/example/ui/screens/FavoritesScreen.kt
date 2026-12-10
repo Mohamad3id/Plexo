@@ -80,6 +80,7 @@ fun FavoritesScreen(
     strings: PlexoStrings,
     catalog: List<MediaItem>,
     favoriteIds: Set<String>,
+    watchedIds: Set<String> = emptySet(),
     onSelectMedia: (String) -> Unit,
     onPlayLiveChannel: (MediaItem) -> Unit,
     onToggleFavorite: (String) -> Unit,
@@ -279,6 +280,7 @@ fun FavoritesScreen(
                                 MediaPosterCard(
                                     item = item,
                                     isFavorite = true,
+                                    isWatched = item.id in watchedIds,
                                     onClick = { onSelectMedia(item.id) },
                                     onToggleFavorite = { onToggleFavorite(item.id) },
                                 )
@@ -301,6 +303,7 @@ fun FavoritesScreen(
                                 MediaPosterCard(
                                     item = item,
                                     isFavorite = true,
+                                    isWatched = item.id in watchedIds,
                                     onClick = { onSelectMedia(item.id) },
                                     onToggleFavorite = { onToggleFavorite(item.id) },
                                 )
@@ -324,6 +327,7 @@ fun FavoritesScreen(
                         MediaPosterCard(
                             item = item,
                             isFavorite = true,
+                            isWatched = item.id in watchedIds,
                             onClick = { onPlayLiveChannel(item) },
                             onToggleFavorite = { onToggleFavorite(item.id) },
                             cardWidth = null,
@@ -333,6 +337,7 @@ fun FavoritesScreen(
                         MediaPosterCard(
                             item = item,
                             isFavorite = true,
+                            isWatched = item.id in watchedIds,
                             onClick = { onSelectMedia(item.id) },
                             onToggleFavorite = { onToggleFavorite(item.id) },
                             cardWidth = null,

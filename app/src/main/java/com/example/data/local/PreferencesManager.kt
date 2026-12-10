@@ -102,8 +102,8 @@ class PreferencesManager(private val context: Context) {
     }
 
     val playerEngine: Flow<PlayerEngineMode> = context.dataStore.data.map { prefs ->
-        val raw = prefs[Keys.PLAYER_ENGINE] ?: PlayerEngineMode.EXOPLAYER.name
-        PlayerEngineMode.entries.firstOrNull { it.name == raw } ?: PlayerEngineMode.EXOPLAYER
+        val raw = prefs[Keys.PLAYER_ENGINE] ?: PlayerEngineMode.ULTRA_4K.name
+        PlayerEngineMode.entries.firstOrNull { it.name == raw } ?: PlayerEngineMode.ULTRA_4K
     }
 
     val skippedUpdateFingerprint: Flow<String> = context.dataStore.data.map { prefs ->

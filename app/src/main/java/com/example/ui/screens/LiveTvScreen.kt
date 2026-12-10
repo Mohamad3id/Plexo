@@ -45,6 +45,7 @@ import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
@@ -63,6 +64,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -92,6 +94,7 @@ import com.example.model.ChannelEpgSummary
 import com.example.model.EpgProgram
 import com.example.model.MediaItem
 import com.example.model.MediaType
+import com.example.model.PlayerEngineMode
 import com.example.player.PlexoPlayerFactory
 import com.example.ui.components.tvFocusHighlight
 import com.example.ui.theme.BorderSubtle
@@ -107,6 +110,8 @@ import com.example.ui.theme.TextSecondary
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -116,6 +121,7 @@ fun LiveTvScreen(
     categoryConfigs: List<ProfileCategoryConfigEntity>,
     favoriteIds: Set<String>,
     isKidsMode: Boolean = false,
+    playerEngine: PlayerEngineMode = PlayerEngineMode.ULTRA_4K,
     epgMap: Map<String, ChannelEpgSummary> = emptyMap(),
     scheduledReminderIds: Set<String> = emptySet(),
     lockedCategories: Set<String> = emptySet(),
@@ -125,6 +131,7 @@ fun LiveTvScreen(
     bouquetListState: LazyListState = rememberLazyListState(),
     channelListState: LazyListState = rememberLazyListState(),
     onBack: () -> Unit = {},
+    onOpenSmartSearch: () -> Unit = {},
     onPreviewChannelChanged: (MediaItem) -> Unit = {},
     onLoadEpgForChannels: (List<MediaItem>) -> Unit = {},
     onToggleReminder: (MediaItem, EpgProgram) -> Unit = { _, _ -> },
@@ -133,32 +140,50 @@ fun LiveTvScreen(
     onToggleFavorite: (String) -> Unit,
 ) {
     val context = LocalContext.current
-    val channels = remember(catalog) { catalog.filter { it.type == MediaType.LIVE } }
-    val categoryCounts = remember(channels) {
-        channels.groupingBy { it.categoryName.trim() }.eachCount()
-    }
-    val visibleChannels = remember(channels, lockedCategories, unlockedCategories) {
-        channels.filter { ch ->
-            val cat = ch.categoryName.trim()
-            cat !in lockedCategories || cat in unlockedCategories
-        }
-    }
-    val favoriteChannelsCount = remember(visibleChannels, favoriteIds) {
-        visibleChannels.count { it.id in favoriteIds }
-    }
     val favFilterKey = "__LIVE_FAVORITES__"
-    val orderedCategories = remember(channels, categoryConfigs) {
-        CategoryOrderHelper.orderedVisibleCategories(channels, categoryConfigs, MediaType.LIVE)
-    }
-    val bouquetEntries = remember(orderedCategories, categoryCounts, visibleChannels.size, favoriteChannelsCount, strings.allLabel, strings.channelFavoritesTitle) {
-        buildList {
-            add(Triple(favFilterKey, strings.channelFavoritesTitle, favoriteChannelsCount))
-            add(Triple(strings.allLabel, strings.allLabel, visibleChannels.size))
-            orderedCategories.forEach { cat ->
-                add(Triple(cat, cat, categoryCounts[cat] ?: 0))
+    val preparedLive by produceState(
+        initialValue = Triple(
+            emptyList<MediaItem>(),
+            emptyList<MediaItem>(),
+            listOf(
+                Triple(favFilterKey, strings.channelFavoritesTitle, 0),
+                Triple(strings.allLabel, strings.allLabel, 0),
+            ),
+        ),
+        catalog,
+        categoryConfigs,
+        favoriteIds,
+        lockedCategories,
+        unlockedCategories,
+        strings.allLabel,
+        strings.channelFavoritesTitle,
+    ) {
+        value = withContext(Dispatchers.Default) {
+            val chList = catalog.filter { it.type == MediaType.LIVE }
+            val counts = chList.groupingBy { it.categoryName.trim() }.eachCount()
+            val visible = if (lockedCategories.isEmpty()) {
+                chList
+            } else {
+                chList.filter { ch ->
+                    val cat = ch.categoryName.trim()
+                    cat !in lockedCategories || cat in unlockedCategories
+                }
             }
+            val favCount = if (favoriteIds.isEmpty()) 0 else visible.count { it.id in favoriteIds }
+            val orderedCats = CategoryOrderHelper.orderedVisibleCategories(chList, categoryConfigs, MediaType.LIVE)
+            val entries = buildList {
+                add(Triple(favFilterKey, strings.channelFavoritesTitle, favCount))
+                add(Triple(strings.allLabel, strings.allLabel, visible.size))
+                orderedCats.forEach { cat ->
+                    add(Triple(cat, cat, counts[cat] ?: 0))
+                }
+            }
+            Triple(chList, visible, entries)
         }
     }
+    val channels = preparedLive.first
+    val visibleChannels = preparedLive.second
+    val bouquetEntries = preparedLive.third
 
     val savedChannelFallbackCat = remember(initialChannelId, initialCategory, channels) {
         initialCategory?.trim()?.takeIf { it.isNotBlank() }
@@ -171,13 +196,24 @@ fun LiveTvScreen(
     }
     var showListsOverlay by remember { mutableStateOf(true) }
 
-    val filtered = remember(channels, visibleChannels, selectedCategory, strings.allLabel, favoriteIds, lockedCategories, unlockedCategories) {
-        when (selectedCategory) {
-            favFilterKey -> visibleChannels.filter { it.id in favoriteIds }
-            strings.allLabel -> visibleChannels
-            else -> {
-                val isCatLocked = selectedCategory in lockedCategories && selectedCategory !in unlockedCategories
-                if (isCatLocked) emptyList() else channels.filter { it.categoryName.trim() == selectedCategory }
+    val filtered by produceState(
+        initialValue = visibleChannels,
+        channels,
+        visibleChannels,
+        selectedCategory,
+        strings.allLabel,
+        favoriteIds,
+        lockedCategories,
+        unlockedCategories,
+    ) {
+        value = withContext(Dispatchers.Default) {
+            when (selectedCategory) {
+                favFilterKey -> visibleChannels.filter { it.id in favoriteIds }
+                strings.allLabel -> visibleChannels
+                else -> {
+                    val isCatLocked = selectedCategory in lockedCategories && selectedCategory !in unlockedCategories
+                    if (isCatLocked) emptyList() else channels.filter { it.categoryName.trim() == selectedCategory }
+                }
             }
         }
     }
@@ -215,9 +251,10 @@ fun LiveTvScreen(
 
     var isPreviewMuted by remember { mutableStateOf(false) }
 
+    val isUltra4k = playerEngine == PlayerEngineMode.ULTRA_4K
     // Dedicated Fullscreen Background Live Preview Player (released immediately on exit or fullscreen)
-    val previewController = remember(context) {
-        runCatching { PlexoPlayerFactory.createController(context) }.getOrNull()
+    val previewController = remember(context, isUltra4k) {
+        runCatching { PlexoPlayerFactory.createController(context, ultra4kMode = isUltra4k) }.getOrNull()
     }
     var previewError by remember { mutableStateOf(false) }
 
@@ -254,7 +291,14 @@ fun LiveTvScreen(
         } else {
             runCatching {
                 previewController.setUserAgent(PlexoPlayerFactory.UA_IPTV_SMARTERS)
-                player.setMediaItem(PlexoPlayerFactory.buildMediaItem(ch.streamUrl, isOffline = false))
+                player.setMediaItem(
+                    PlexoPlayerFactory.buildMediaItem(
+                        streamUrl = ch.streamUrl,
+                        isOffline = false,
+                        isLive = true,
+                        ultra4kMode = isUltra4k,
+                    )
+                )
                 player.prepare()
                 player.playWhenReady = true
             }
@@ -367,7 +411,37 @@ fun LiveTvScreen(
                         style = MaterialTheme.typography.titleMedium,
                         color = RoyalGold,
                         fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f),
                     )
+                    Surface(
+                        onClick = onOpenSmartSearch,
+                        color = MidnightSurface.copy(alpha = 0.85f),
+                        border = BorderStroke(1.dp, ElectricSky.copy(alpha = 0.65f)),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .tvFocusHighlight(RoundedCornerShape(12.dp), borderColor = LiveEmerald)
+                            .testTag("live_smart_search_button"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Search,
+                                contentDescription = strings.smartSearchActionLabel,
+                                tint = ElectricSky,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = strings.smartSearchActionLabel,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = TextPrimary,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                            )
+                        }
+                    }
                 }
             }
 

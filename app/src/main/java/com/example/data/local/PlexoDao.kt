@@ -90,8 +90,24 @@ interface PlexoDao {
     @Query("SELECT * FROM episodes WHERE serverId = :serverId AND seriesId = :seriesId ORDER BY seasonNumber ASC, episodeNumber ASC")
     suspend fun getEpisodesOnce(serverId: Long, seriesId: String): List<EpisodeEntity>
 
+    @Query("SELECT DISTINCT seriesId FROM episodes WHERE id IN (:episodeIds)")
+    suspend fun getSeriesIdsForEpisodes(episodeIds: List<String>): List<String>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertEpisodes(episodes: List<EpisodeEntity>)
+
+    @Query("DELETE FROM episodes WHERE serverId = :serverId AND seriesId = :seriesId")
+    suspend fun clearEpisodesForSeries(serverId: Long, seriesId: String)
+
+    @Transaction
+    suspend fun replaceEpisodesForSeries(serverId: Long, seriesId: String, episodes: List<EpisodeEntity>) {
+        clearEpisodesForSeries(serverId, seriesId)
+        if (episodes.isNotEmpty()) {
+            episodes.chunked(500).forEach { chunk ->
+                insertEpisodes(chunk)
+            }
+        }
+    }
 
     @Query("DELETE FROM episodes WHERE serverId = :serverId")
     suspend fun clearEpisodesForServer(serverId: Long)

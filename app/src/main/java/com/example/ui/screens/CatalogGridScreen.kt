@@ -2,6 +2,8 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -13,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -53,11 +56,15 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -75,7 +82,6 @@ import com.example.model.MediaType
 import com.example.model.OriginRegion
 import com.example.ui.components.MediaPosterCard
 import com.example.ui.components.SectionHeader
-import com.example.ui.components.TvOkTextField
 import com.example.ui.components.UnifiedFilterModal
 import com.example.ui.components.tvFocusHighlight
 import com.example.ui.theme.BorderSubtle
@@ -90,6 +96,8 @@ import com.example.ui.theme.RoyalGold
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.VibrantViolet
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 fun CatalogGridScreen(
@@ -98,13 +106,17 @@ fun CatalogGridScreen(
     catalog: List<MediaItem>,
     categoryConfigs: List<ProfileCategoryConfigEntity>,
     favoriteIds: Set<String>,
+    watchedIds: Set<String> = emptySet(),
     isKidsMode: Boolean = false,
     lockedCategories: Set<String> = emptySet(),
     unlockedCategories: Set<String> = emptySet(),
     initialCategory: String? = null,
     gridState: LazyGridState = rememberLazyGridState(),
+    lastFocusedItemKey: String? = null,
+    onRememberFocusedItem: (String) -> Unit = {},
     onCategoryChanged: (String) -> Unit = {},
     onBack: () -> Unit = {},
+    onOpenSmartSearch: (MediaType) -> Unit = {},
     onRequestUnlockCategory: (String) -> Unit = {},
     onSelectMedia: (String) -> Unit,
     onPlayNow: (MediaItem) -> Unit = {},
@@ -113,24 +125,44 @@ fun CatalogGridScreen(
     onToggleFavorite: (String) -> Unit,
 ) {
     val isMovies = mediaType == MediaType.MOVIE
-    val orderedItems = remember(catalog, mediaType, lockedCategories, unlockedCategories) {
-        catalog.filter {
-            it.type == mediaType && (it.categoryName.trim() !in lockedCategories || it.categoryName.trim() in unlockedCategories)
+    val isSeries = mediaType == MediaType.SERIES
+    var showSideCategories by remember(mediaType) { mutableStateOf(true) }
+
+    val preparedData by produceState(
+        initialValue = Triple(
+            emptyList<MediaItem>(),
+            emptyMap<String, Int>(),
+            listOf(strings.allLabel),
+        ),
+        catalog,
+        mediaType,
+        lockedCategories,
+        unlockedCategories,
+        categoryConfigs,
+        strings.allLabel,
+    ) {
+        value = withContext(Dispatchers.Default) {
+            val ofType = catalog.filter { it.type == mediaType }
+            val unlocked = if (lockedCategories.isEmpty()) {
+                ofType
+            } else {
+                ofType.filter {
+                    val cat = it.categoryName.trim()
+                    cat !in lockedCategories || cat in unlockedCategories
+                }
+            }
+            val counts = ofType.groupingBy { it.categoryName.trim() }.eachCount()
+            val visibleCats = CategoryOrderHelper.orderedVisibleCategories(ofType, categoryConfigs, mediaType)
+            Triple(unlocked, counts, listOf(strings.allLabel) + visibleCats)
         }
     }
-    val allCatalogOfType = remember(catalog, mediaType) { catalog.filter { it.type == mediaType } }
-    val categoryCounts = remember(allCatalogOfType) {
-        allCatalogOfType.groupingBy { it.categoryName.trim() }.eachCount()
-    }
-    val categories = remember(allCatalogOfType, categoryConfigs, mediaType, strings.allLabel) {
-        val visibleCats = CategoryOrderHelper.orderedVisibleCategories(allCatalogOfType, categoryConfigs, mediaType)
-        listOf(strings.allLabel) + visibleCats
-    }
+    val orderedItems = preparedData.first
+    val categoryCounts = preparedData.second
+    val categories = preparedData.third
     var selectedCategory by remember(mediaType, strings.allLabel) {
         val validInitial = initialCategory?.takeIf { it.isNotBlank() && it in categories }
         mutableStateOf(validInitial ?: strings.allLabel)
     }
-    var scopedSearchQuery by remember(mediaType) { mutableStateOf("") }
     var sortMode by remember(mediaType) { mutableStateOf(CatalogSortMode.SERVER_ORDER) }
     var quickFilter by remember(mediaType) { mutableStateOf(CatalogQuickFilter.ALL) }
     var originFilter by remember(mediaType) { mutableStateOf(OriginRegion.ALL) }
@@ -139,6 +171,21 @@ fun CatalogGridScreen(
     var minRating by remember(mediaType) { mutableDoubleStateOf(0.0) }
     var showUnifiedFilterModal by remember(mediaType) { mutableStateOf(false) }
     var focusedPromoMovieId by remember(mediaType) { mutableStateOf<String?>(null) }
+
+    val effectiveRestoreKey = remember(mediaType, lastFocusedItemKey, strings.isArabic, selectedCategory, showSideCategories) {
+        lastFocusedItemKey ?: when {
+            strings.isArabic && showSideCategories -> "cat_${selectedCategory}"
+            strings.isArabic -> "top_back"
+            else -> null
+        }
+    }
+    val restoreFocusRequester = remember(mediaType, effectiveRestoreKey) { FocusRequester() }
+    LaunchedEffect(mediaType, effectiveRestoreKey, orderedItems.size) {
+        if (effectiveRestoreKey != null) {
+            kotlinx.coroutines.delay(90L)
+            runCatching { restoreFocusRequester.requestFocus() }
+        }
+    }
 
     val focusedPromoMovie = remember(isMovies, catalog, focusedPromoMovieId) {
         if (!isMovies) null
@@ -151,19 +198,33 @@ fun CatalogGridScreen(
         onEnrichFocusedMovie(m)
     }
 
-    val sectionFavorites = remember(orderedItems, favoriteIds) {
-        orderedItems.filter { it.id in favoriteIds }
+    val sectionFavorites by produceState(
+        initialValue = emptyList<MediaItem>(),
+        orderedItems,
+        favoriteIds,
+    ) {
+        value = withContext(Dispatchers.Default) {
+            if (favoriteIds.isEmpty()) emptyList() else orderedItems.filter { it.id in favoriteIds }
+        }
     }
-    val latestAddedStrip = remember(orderedItems, selectedCategory, strings.allLabel) {
-        CategoryOrderHelper.latestAddedInCategory(
-            items = orderedItems,
-            selectedCategory = selectedCategory,
-            allLabel = strings.allLabel,
-            limit = 15,
-        )
+    val latestAddedStrip by produceState(
+        initialValue = emptyList<MediaItem>(),
+        orderedItems,
+        selectedCategory,
+        strings.allLabel,
+    ) {
+        value = withContext(Dispatchers.Default) {
+            CategoryOrderHelper.latestAddedInCategory(
+                items = orderedItems,
+                selectedCategory = selectedCategory,
+                allLabel = strings.allLabel,
+                limit = 15,
+            )
+        }
     }
 
-    val filtered = remember(
+    val filtered by produceState(
+        initialValue = orderedItems,
         orderedItems,
         sortMode,
         quickFilter,
@@ -174,29 +235,24 @@ fun CatalogGridScreen(
         genreFilter,
         yearFilter,
         minRating,
-        scopedSearchQuery,
     ) {
-        val base = CategoryOrderHelper.applyCatalogSortAndFilter(
-            items = orderedItems,
-            sortMode = sortMode,
-            quickFilter = quickFilter,
-            favoriteIds = favoriteIds,
-            selectedCategory = selectedCategory,
-            allLabel = strings.allLabel,
-            yearFilter = yearFilter,
-            minRating = minRating,
-            originFilter = originFilter,
-            genreFilter = genreFilter,
-        )
-        val trimmedQuery = scopedSearchQuery.trim()
-        if (trimmedQuery.isEmpty()) base
-        else {
-            val compiled = LocalMetadataTranslator.compileSearchQuery(trimmedQuery)
-            base.filter { compiled.matchesItem(it) }
+        value = withContext(Dispatchers.Default) {
+            CategoryOrderHelper.applyCatalogSortAndFilter(
+                items = orderedItems,
+                sortMode = sortMode,
+                quickFilter = quickFilter,
+                favoriteIds = favoriteIds,
+                selectedCategory = selectedCategory,
+                allLabel = strings.allLabel,
+                yearFilter = yearFilter,
+                minRating = minRating,
+                originFilter = originFilter,
+                genreFilter = genreFilter,
+            )
         }
     }
 
-    val activeFilterCount = remember(quickFilter, originFilter, genreFilter, yearFilter, minRating, sortMode, scopedSearchQuery) {
+    val activeFilterCount = remember(quickFilter, originFilter, genreFilter, yearFilter, minRating, sortMode) {
         var count = 0
         if (quickFilter != CatalogQuickFilter.ALL) count++
         if (originFilter != OriginRegion.ALL) count++
@@ -204,7 +260,6 @@ fun CatalogGridScreen(
         if (yearFilter != "ALL") count++
         if (minRating > 0.0) count++
         if (sortMode != CatalogSortMode.SERVER_ORDER) count++
-        if (scopedSearchQuery.isNotBlank()) count++
         count
     }
 
@@ -249,97 +304,171 @@ fun CatalogGridScreen(
             }
         }
 
-        // Compact Top Library Bar with SINGLE Unified Filter Button
-        Card(
+        // Streamlined Full-Screen Header Bar with Compact Small Search Icon Only
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 6.dp),
-            colors = CardDefaults.cardColors(containerColor = MidnightSurface),
-            border = BorderStroke(1.dp, accentColor.copy(alpha = 0.45f)),
-            shape = MaterialTheme.shapes.large,
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(
-                        Brush.horizontalGradient(
-                            listOf(
-                                accentColor.copy(alpha = 0.18f),
-                                secondaryAccent.copy(alpha = 0.08f),
-                                Color.Transparent,
-                            )
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(
+                            MidnightSurface,
+                            accentColor.copy(alpha = 0.20f),
+                            MidnightSurface,
                         )
                     )
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                    IconButton(
-                        onClick = onBack,
+                )
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                IconButton(
+                    onClick = {
+                        onRememberFocusedItem("top_back")
+                        onBack()
+                    },
+                    modifier = Modifier
+                        .size(48.dp)
+                        .let { if (effectiveRestoreKey == "top_back") it.focusRequester(restoreFocusRequester) else it }
+                        .onFocusChanged { if (it.isFocused || it.hasFocus) onRememberFocusedItem("top_back") }
+                        .tvFocusHighlight(CircleShape, borderColor = LiveEmerald)
+                        .testTag("catalog_back_button"),
+                ) {
+                    Box(
                         modifier = Modifier
-                            .size(44.dp)
+                            .size(38.dp)
                             .clip(CircleShape)
-                            .background(ElevatedSlate)
-                            .tvFocusHighlight(CircleShape, borderColor = LiveEmerald)
-                            .testTag("catalog_back_button"),
+                            .background(ElevatedSlate),
+                        contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = strings.backLabel,
                             tint = TextPrimary,
+                            modifier = Modifier.size(20.dp),
                         )
                     }
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Surface(
-                        color = accentColor.copy(alpha = 0.22f),
-                        shape = MaterialTheme.shapes.small,
-                        modifier = Modifier.size(38.dp),
+                }
+                Spacer(modifier = Modifier.width(4.dp))
+                Icon(
+                    imageVector = if (isMovies) Icons.Default.Movie else Icons.Default.Tv,
+                    contentDescription = null,
+                    tint = accentColor,
+                    modifier = Modifier.size(20.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Column {
+                    Text(
+                        text = if (isMovies) strings.navMovies else strings.navSeries,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = TextPrimary,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                    )
+                    Text(
+                        text = "$sortLabel • ${filtered.size}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = secondaryAccent,
+                        maxLines = 1,
+                    )
+                }
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                val activeCatDisplay = if (selectedCategory == strings.allLabel) {
+                    strings.allBouquetsToggleLabel
+                } else {
+                    LocalMetadataTranslator.translateLabel(selectedCategory, strings.isArabic)
+                }
+                Button(
+                    onClick = {
+                        onRememberFocusedItem("top_bouquets")
+                        showSideCategories = !showSideCategories
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (showSideCategories || selectedCategory != strings.allLabel) accentColor.copy(alpha = 0.85f) else ElevatedSlate,
+                        contentColor = Color.White,
+                    ),
+                    border = BorderStroke(1.dp, if (showSideCategories || selectedCategory != strings.allLabel) RoyalGold else BorderSubtle),
+                    shape = MaterialTheme.shapes.medium,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .let { if (effectiveRestoreKey == "top_bouquets") it.focusRequester(restoreFocusRequester) else it }
+                        .onFocusChanged { if (it.isFocused || it.hasFocus) onRememberFocusedItem("top_bouquets") }
+                        .tvFocusHighlight(MaterialTheme.shapes.medium)
+                        .testTag(if (isSeries) "series_bouquets_toggle_button" else "movies_bouquets_toggle_button"),
+                ) {
+                    Icon(Icons.Default.List, contentDescription = strings.allBouquetsToggleLabel, tint = RoyalGold, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = activeCatDisplay,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                // Compact small circular Search icon only (reclaiming full-screen space)
+                IconButton(
+                    onClick = {
+                        onRememberFocusedItem("top_search")
+                        onOpenSmartSearch(mediaType)
+                    },
+                    modifier = Modifier
+                        .size(48.dp)
+                        .let { if (effectiveRestoreKey == "top_search") it.focusRequester(restoreFocusRequester) else it }
+                        .onFocusChanged { if (it.isFocused || it.hasFocus) onRememberFocusedItem("top_search") }
+                        .tvFocusHighlight(CircleShape, borderColor = LiveEmerald)
+                        .testTag(if (isMovies) "movies_smart_search_button" else "series_smart_search_button"),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(ElevatedSlate)
+                            .border(1.dp, ElectricSky.copy(alpha = 0.72f), CircleShape),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = if (isMovies) Icons.Default.Movie else Icons.Default.Tv,
-                                contentDescription = null,
-                                tint = accentColor,
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column {
-                        Text(
-                            text = if (isMovies) strings.navMovies else strings.navSeries,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = TextPrimary,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Text(
-                            text = "$sortLabel • ${filtered.size}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = secondaryAccent,
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = strings.smartSearchActionLabel,
+                            tint = ElectricSky,
+                            modifier = Modifier.size(19.dp),
                         )
                     }
                 }
 
                 // SINGLE UNIFIED FILTER & SORT BUTTON
                 Button(
-                    onClick = { showUnifiedFilterModal = true },
+                    onClick = {
+                        onRememberFocusedItem("top_filter")
+                        showUnifiedFilterModal = true
+                    },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (activeFilterCount > 0) PlexoCrimson else ElevatedSlate,
                         contentColor = Color.White,
                     ),
                     border = BorderStroke(1.dp, if (activeFilterCount > 0) RoyalGold else BorderSubtle),
                     shape = MaterialTheme.shapes.medium,
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                     modifier = Modifier
-                        .height(48.dp)
+                        .heightIn(min = 48.dp)
+                        .let { if (effectiveRestoreKey == "top_filter") it.focusRequester(restoreFocusRequester) else it }
+                        .onFocusChanged { if (it.isFocused || it.hasFocus) onRememberFocusedItem("top_filter") }
                         .tvFocusHighlight(MaterialTheme.shapes.medium)
                         .testTag("catalog_unified_filter_button"),
                 ) {
-                    Icon(Icons.Default.FilterList, contentDescription = strings.filterButtonLabel, tint = RoyalGold, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Icon(Icons.Default.FilterList, contentDescription = strings.filterButtonLabel, tint = RoyalGold, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = if (activeFilterCount > 0) "${strings.filterButtonLabel} ($activeFilterCount)" else strings.filterButtonLabel,
-                        style = MaterialTheme.typography.labelLarge,
+                        style = MaterialTheme.typography.labelMedium,
                         color = TextPrimary,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
@@ -347,72 +476,51 @@ fun CatalogGridScreen(
                 }
             }
         }
+        HorizontalDivider(color = BorderSubtle.copy(alpha = 0.65f))
 
-        // Scoped Bilingual Search Bar (Searches ONLY Movies inside Movies, ONLY Series inside Series)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            TvOkTextField(
-                value = scopedSearchQuery,
-                onValueChange = { scopedSearchQuery = it },
-                label = if (isMovies) strings.searchMoviesOnlyHint else strings.searchSeriesOnlyHint,
-                strings = strings,
-                leadingIcon = Icons.Default.Search,
-                testTag = if (isMovies) "movies_scoped_search_input" else "series_scoped_search_input",
-                modifier = Modifier.weight(1f),
-            )
-            if (scopedSearchQuery.isNotEmpty()) {
-                IconButton(
-                    onClick = { scopedSearchQuery = "" },
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(ElevatedSlate)
-                        .tvFocusHighlight(CircleShape)
-                        .testTag("catalog_search_clear"),
-                ) {
-                    Icon(Icons.Default.Close, contentDescription = strings.cancelLabel, tint = TextSecondary)
-                }
-            }
-        }
-
-        // Vertical Sideways Layout: Side Vertical Categories Panel + Main Poster Grid beside it
+        // Movies keep persistent side vertical bouquets; Series uses 100% full-screen grid + toggleable vertical drawer
         BoxWithConstraints(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
         ) {
             val isWide = maxWidth >= 600.dp
-            val sideCategoryWidth = if (isWide) 196.dp else 112.dp
+            val sideCategoryWidth = if (isWide) 210.dp else 132.dp
 
-            Row(modifier = Modifier.fillMaxSize()) {
-                // Vertical Side Categories Column
+            val categoryDrawerContent: @Composable (Modifier) -> Unit = { panelModifier ->
                 Column(
-                    modifier = Modifier
-                        .width(sideCategoryWidth)
+                    modifier = panelModifier
                         .fillMaxHeight()
-                        .background(MidnightSurface.copy(alpha = 0.68f)),
+                        .background(MidnightSurface.copy(alpha = 0.96f)),
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 10.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Icon(Icons.Default.List, contentDescription = null, tint = RoyalGold, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Text(
-                            text = "${strings.bouquetsTitle} (${categories.size})",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = RoyalGold,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Icon(Icons.Default.List, contentDescription = null, tint = RoyalGold, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = "${strings.bouquetsTitle} (${categories.size})",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = RoyalGold,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        IconButton(
+                            onClick = { showSideCategories = false },
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .tvFocusHighlight(CircleShape),
+                        ) {
+                            Icon(Icons.Default.Close, contentDescription = strings.cancelLabel, tint = TextSecondary, modifier = Modifier.size(18.dp))
+                        }
                     }
                     HorizontalDivider(color = BorderSubtle)
 
@@ -435,8 +543,10 @@ fun CatalogGridScreen(
                                 else LocalMetadataTranslator.translateLabel(category, strings.isArabic)
                             }
 
+                            val catFocusKey = "cat_${category}"
                             Surface(
                                 onClick = {
+                                    onRememberFocusedItem(catFocusKey)
                                     if (isCatLocked) {
                                         onRequestUnlockCategory(category)
                                     } else {
@@ -456,6 +566,9 @@ fun CatalogGridScreen(
                                 shape = MaterialTheme.shapes.medium,
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .let { if (effectiveRestoreKey == catFocusKey) it.focusRequester(restoreFocusRequester) else it }
+                                    .onFocusChanged { if (it.isFocused || it.hasFocus) onRememberFocusedItem(catFocusKey) }
                                     .tvFocusHighlight(MaterialTheme.shapes.medium),
                             ) {
                                 Column(
@@ -491,16 +604,21 @@ fun CatalogGridScreen(
                         }
                     }
                 }
+            }
 
-                VerticalDivider(color = BorderSubtle, thickness = 1.dp)
+            Row(modifier = Modifier.fillMaxSize()) {
+                if (showSideCategories) {
+                    categoryDrawerContent(Modifier.width(sideCategoryWidth))
+                    VerticalDivider(color = BorderSubtle, thickness = 1.dp)
+                }
 
-                // End Pane: Poster Grid + Inline Latest / Section Favorites Strips
+                // End Pane / Full-Screen Movies & Series Grid
                 LazyVerticalGrid(
                     state = gridState,
-                    columns = GridCells.Adaptive(minSize = if (isWide) 154.dp else 118.dp),
-                    contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 24.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    columns = GridCells.Adaptive(minSize = if (isWide) 152.dp else 116.dp),
+                    contentPadding = PaddingValues(start = 6.dp, end = 6.dp, top = 6.dp, bottom = 18.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
@@ -534,12 +652,19 @@ fun CatalogGridScreen(
                                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
                                 ) {
                                     itemsIndexed(sectionFavorites.take(12), key = { idx, fav -> "sec_fav_${fav.id}_$idx" }) { _, fav ->
+                                        val favKey = "fav_${fav.id}"
                                         MediaPosterCard(
                                             item = fav,
                                             isFavorite = true,
-                                            onClick = { onSelectMedia(fav.id) },
+                                            isWatched = fav.id in watchedIds,
+                                            focusRequester = if (effectiveRestoreKey == favKey) restoreFocusRequester else null,
+                                            onClick = {
+                                                onRememberFocusedItem(favKey)
+                                                onSelectMedia(fav.id)
+                                            },
                                             onToggleFavorite = { onToggleFavorite(fav.id) },
                                             onFocused = {
+                                                onRememberFocusedItem(favKey)
                                                 if (isMovies) focusedPromoMovieId = fav.id
                                             },
                                         )
@@ -566,12 +691,19 @@ fun CatalogGridScreen(
                                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
                                 ) {
                                     itemsIndexed(latestAddedStrip, key = { idx, latest -> "sec_latest_${latest.id}_$idx" }) { _, latest ->
+                                        val latestKey = "latest_${latest.id}"
                                         MediaPosterCard(
                                             item = latest,
                                             isFavorite = latest.id in favoriteIds,
-                                            onClick = { onSelectMedia(latest.id) },
+                                            isWatched = latest.id in watchedIds,
+                                            focusRequester = if (effectiveRestoreKey == latestKey) restoreFocusRequester else null,
+                                            onClick = {
+                                                onRememberFocusedItem(latestKey)
+                                                onSelectMedia(latest.id)
+                                            },
                                             onToggleFavorite = { onToggleFavorite(latest.id) },
                                             onFocused = {
+                                                onRememberFocusedItem(latestKey)
                                                 if (isMovies) focusedPromoMovieId = latest.id
                                             },
                                         )
@@ -604,12 +736,19 @@ fun CatalogGridScreen(
                         }
                     } else {
                         gridItemsIndexed(filtered, key = { idx, item -> "grid_${item.id}_$idx" }) { _, item ->
+                            val gridKey = "grid_${item.id}"
                             MediaPosterCard(
                                 item = item,
                                 isFavorite = item.id in favoriteIds,
-                                onClick = { onSelectMedia(item.id) },
+                                isWatched = item.id in watchedIds,
+                                focusRequester = if (effectiveRestoreKey == gridKey) restoreFocusRequester else null,
+                                onClick = {
+                                    onRememberFocusedItem(gridKey)
+                                    onSelectMedia(item.id)
+                                },
                                 onToggleFavorite = { onToggleFavorite(item.id) },
                                 onFocused = {
+                                    onRememberFocusedItem(gridKey)
                                     if (isMovies) focusedPromoMovieId = item.id
                                 },
                                 cardWidth = null,
@@ -619,6 +758,7 @@ fun CatalogGridScreen(
                     }
                 }
             }
+
         }
     }
 

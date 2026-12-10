@@ -37,6 +37,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Keyboard
@@ -103,7 +104,10 @@ fun SmartSearchScreen(
     strings: PlexoStrings,
     catalog: List<MediaItem>,
     favoriteIds: Set<String>,
+    watchedIds: Set<String> = emptySet(),
+    initialTypeFilter: MediaType? = null,
     voiceSearchTriggerNonce: Int = 0,
+    onBack: () -> Unit = {},
     onSelectMedia: (String) -> Unit,
     onPlayLiveChannel: (MediaItem) -> Unit = {},
     onSelectPerson: (String, Boolean) -> Unit,
@@ -117,7 +121,7 @@ fun SmartSearchScreen(
     var voiceStatusMessage by remember { mutableStateOf<String?>(null) }
     var isListeningVoice by remember { mutableStateOf(false) }
     var searchByPeople by remember { mutableStateOf(false) }
-    var selectedMediaTypeFilter by remember { mutableStateOf<MediaType?>(null) }
+    var selectedMediaTypeFilter by remember(initialTypeFilter) { mutableStateOf<MediaType?>(initialTypeFilter) }
     var selectedOrigin by remember { mutableStateOf(OriginRegion.ALL) }
     var selectedGenre by remember { mutableStateOf("ALL") }
     var selectedYearFilter by remember { mutableStateOf("ALL") }
@@ -310,7 +314,7 @@ fun SmartSearchScreen(
     var filteredItems by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
     var peopleList by remember { mutableStateOf<List<Triple<String, Boolean, Int>>>(emptyList()) }
 
-    // Offload pre-indexed bilingual search & filtering to Default dispatcher
+    // Offload pre-indexed bilingual search & relevance-scored ranking to Default dispatcher
     LaunchedEffect(
         searchIndex,
         catalog,
@@ -322,18 +326,19 @@ fun SmartSearchScreen(
         minRating,
         searchByPeople,
     ) {
-        if (query.isNotBlank()) delay(70)
+        if (query.isNotBlank()) delay(25)
         val cleanQuery = query.trim()
         val compiledQuery = LocalMetadataTranslator.compileSearchQuery(cleanQuery)
         if (!searchByPeople) {
             val result = withContext(Dispatchers.Default) {
-                val activeList = if (searchIndex.size == catalog.size) {
-                    val out = ArrayList<MediaItem>(150)
-                    val seenGroups = HashSet<String>(160)
+                if (searchIndex.size == catalog.size) {
+                    val scored = ArrayList<Pair<MediaItem, Int>>(320)
+                    val seenGroups = HashSet<String>(320)
                     for (doc in searchIndex) {
                         val item = doc.item
                         if (selectedMediaTypeFilter != null && item.type != selectedMediaTypeFilter) continue
-                        if (!compiledQuery.matchesPrepared(doc)) continue
+                        val score = compiledQuery.scorePrepared(doc)
+                        if (score <= 0) continue
                         if (!CategoryOrderHelper.matchesOrigin(item, selectedOrigin)) continue
                         if (!CategoryOrderHelper.matchesGenre(item, selectedGenre)) continue
                         val matchesYear = when (selectedYearFilter) {
@@ -344,11 +349,16 @@ fun SmartSearchScreen(
                         }
                         if (!matchesYear || item.rating < minRating) continue
                         if (seenGroups.add(item.groupKey)) {
-                            out.add(item)
-                            if (out.size >= 150) break
+                            scored.add(item to score)
+                            if (cleanQuery.isEmpty() && scored.size >= 150) break
                         }
                     }
-                    out
+                    if (cleanQuery.isEmpty()) {
+                        scored.map { it.first }
+                    } else {
+                        scored.sortByDescending { it.second }
+                        scored.take(150).map { it.first }
+                    }
                 } else {
                     catalog
                         .asSequence()
@@ -369,13 +379,13 @@ fun SmartSearchScreen(
                         .take(150)
                         .toList()
                 }
-                activeList
             }
             filteredItems = result
         } else {
             val resultPeople = withContext(Dispatchers.Default) {
                 val map = HashMap<String, Pair<Boolean, HashSet<String>>>()
                 for (item in catalog) {
+                    if (selectedMediaTypeFilter != null && item.type != selectedMediaTypeFilter) continue
                     val dir = item.director.trim()
                     if (dir.isNotEmpty() && LocalMetadataTranslator.matchesBilingualPerson(dir, cleanQuery)) {
                         val existing = map.getOrPut(dir) { true to HashSet() }
@@ -413,11 +423,43 @@ fun SmartSearchScreen(
             .fillMaxSize()
             .background(ObsidianBlack),
     ) {
+        // Dedicated Full-Screen Smart Search Header with Back Return
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            IconButton(
+                onClick = onBack,
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(ElevatedSlate)
+                    .tvFocusHighlight(CircleShape)
+                    .testTag("smart_search_back_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = strings.backLabel,
+                    tint = TextPrimary,
+                )
+            }
+            Text(
+                text = strings.smartSearchActionLabel,
+                style = MaterialTheme.typography.titleLarge,
+                color = RoyalGold,
+                fontWeight = FontWeight.ExtraBold,
+                modifier = Modifier.weight(1f),
+            )
+        }
+
         // Search Input Row: OK-first Input + Clear + Voice Search (Remote Integrated)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .padding(horizontal = 16.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -515,6 +557,42 @@ fun SmartSearchScreen(
                 color = RoyalGold,
                 modifier = Modifier.padding(horizontal = 18.dp, vertical = 2.dp),
             )
+        }
+
+        // Instant 1-tap scope pills: All / Movies / Series / Live Channels
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("smart_search_type_chips"),
+        ) {
+            val scopes = listOf(
+                null to strings.allLabel,
+                MediaType.MOVIE to strings.moviesSection,
+                MediaType.SERIES to strings.seriesSection,
+                MediaType.LIVE to strings.liveChannelsNow,
+            )
+            items(scopes) { (scopeType, scopeLabel) ->
+                val selected = selectedMediaTypeFilter == scopeType
+                FilterChip(
+                    selected = selected,
+                    onClick = { selectedMediaTypeFilter = scopeType },
+                    label = {
+                        Text(
+                            text = scopeLabel,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        )
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = PlexoCrimson,
+                        selectedLabelColor = Color.White,
+                        containerColor = ElevatedSlate,
+                        labelColor = TextSecondary,
+                    ),
+                    modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
+                )
+            }
         }
 
         // Compact Control Bar: Titles vs Actors/Directors + ONE Unified Filter Button + Quick Suggestion Tags
@@ -639,6 +717,7 @@ fun SmartSearchScreen(
                     MediaPosterCard(
                         item = item,
                         isFavorite = item.id in favoriteIds,
+                        isWatched = item.id in watchedIds,
                         onClick = {
                             if (item.type == MediaType.LIVE) onPlayLiveChannel(item)
                             else onSelectMedia(item.id)

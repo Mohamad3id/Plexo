@@ -7,6 +7,7 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -32,6 +33,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Cast
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
@@ -75,9 +77,14 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -173,6 +180,121 @@ fun Modifier.tvFocusHighlight(
 }
 
 @Composable
+fun ThemeArtworkBadge(
+    icon: ImageVector,
+    contentDescription: String?,
+    tint: Color,
+    iconStyle: ThemeIconStyle,
+    secondaryTint: Color = RoyalGold,
+    badgeSize: Dp = 36.dp,
+    iconSize: Dp = 19.dp,
+    modifier: Modifier = Modifier,
+) {
+    val containerShape = when (iconStyle) {
+        ThemeIconStyle.FILLED_CIRCLE -> CircleShape
+        ThemeIconStyle.OUTLINED_FRAME -> RoundedCornerShape(11.dp)
+        ThemeIconStyle.PILL_BADGE -> RoundedCornerShape(14.dp)
+        ThemeIconStyle.SHARP_TILE -> RoundedCornerShape(5.dp)
+    }
+    val elevatedSlate = ElevatedSlate
+    val obsidianBlack = ObsidianBlack
+
+    Box(
+        modifier = modifier
+            .size(badgeSize)
+            .clip(containerShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            when (iconStyle) {
+                ThemeIconStyle.FILLED_CIRCLE -> {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(tint.copy(alpha = 0.28f), elevatedSlate.copy(alpha = 0.92f)),
+                        ),
+                    )
+                    drawCircle(
+                        color = tint.copy(alpha = 0.48f),
+                        style = Stroke(width = 1.6f),
+                    )
+                    drawCircle(
+                        color = secondaryTint.copy(alpha = 0.85f),
+                        radius = w * 0.085f,
+                        center = Offset(w * 0.78f, h * 0.22f),
+                    )
+                }
+
+                ThemeIconStyle.OUTLINED_FRAME -> {
+                    drawRect(
+                        brush = Brush.linearGradient(
+                            colors = listOf(obsidianBlack.copy(alpha = 0.82f), elevatedSlate.copy(alpha = 0.65f)),
+                        ),
+                    )
+                    drawRoundRect(
+                        color = tint.copy(alpha = 0.65f),
+                        style = Stroke(width = 2.0f),
+                    )
+                    val cornerLen = w * 0.24f
+                    drawLine(secondaryTint, Offset(3f, 3f), Offset(3f + cornerLen, 3f), strokeWidth = 2.6f, cap = StrokeCap.Round)
+                    drawLine(secondaryTint, Offset(3f, 3f), Offset(3f, 3f + cornerLen), strokeWidth = 2.6f, cap = StrokeCap.Round)
+                    drawLine(secondaryTint, Offset(w - 3f, h - 3f), Offset(w - 3f - cornerLen, h - 3f), strokeWidth = 2.6f, cap = StrokeCap.Round)
+                    drawLine(secondaryTint, Offset(w - 3f, h - 3f), Offset(w - 3f, h - 3f - cornerLen), strokeWidth = 2.6f, cap = StrokeCap.Round)
+                }
+
+                ThemeIconStyle.PILL_BADGE -> {
+                    drawRect(
+                        brush = Brush.linearGradient(
+                            colors = listOf(tint.copy(alpha = 0.26f), secondaryTint.copy(alpha = 0.14f)),
+                        ),
+                    )
+                    val diamond = Path().apply {
+                        moveTo(w * 0.5f, h * 0.08f)
+                        lineTo(w * 0.92f, h * 0.5f)
+                        lineTo(w * 0.5f, h * 0.92f)
+                        lineTo(w * 0.08f, h * 0.5f)
+                        close()
+                    }
+                    drawPath(
+                        path = diamond,
+                        color = tint.copy(alpha = 0.22f),
+                    )
+                    drawPath(
+                        path = diamond,
+                        color = secondaryTint.copy(alpha = 0.45f),
+                        style = Stroke(width = 1.4f),
+                    )
+                }
+
+                ThemeIconStyle.SHARP_TILE -> {
+                    drawRect(color = elevatedSlate.copy(alpha = 0.96f))
+                    drawRect(
+                        brush = Brush.linearGradient(
+                            colors = listOf(tint.copy(alpha = 0.22f), Color.Transparent),
+                            start = Offset.Zero,
+                            end = Offset(w, h),
+                        ),
+                        size = Size(w, h),
+                    )
+                    val arm = w * 0.28f
+                    drawLine(tint, Offset(2f, 2f), Offset(2f + arm, 2f), strokeWidth = 2.6f)
+                    drawLine(tint, Offset(2f, 2f), Offset(2f, 2f + arm), strokeWidth = 2.6f)
+                    drawLine(secondaryTint, Offset(w - 2f, h - 2f), Offset(w - 2f - arm, h - 2f), strokeWidth = 2.6f)
+                    drawLine(secondaryTint, Offset(w - 2f, h - 2f), Offset(w - 2f, h - 2f - arm), strokeWidth = 2.6f)
+                }
+            }
+        }
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = Modifier.size(iconSize),
+        )
+    }
+}
+
+@Composable
 private fun CompactTopBarIconAction(
     icon: ImageVector,
     contentDescription: String,
@@ -182,23 +304,12 @@ private fun CompactTopBarIconAction(
     testTag: String,
     onClick: () -> Unit,
 ) {
+    val themeSpec = LocalPlexoPalette.current
     val containerShape = when (iconStyle) {
         ThemeIconStyle.FILLED_CIRCLE -> CircleShape
-        ThemeIconStyle.OUTLINED_FRAME -> RoundedCornerShape(10.dp)
+        ThemeIconStyle.OUTLINED_FRAME -> RoundedCornerShape(11.dp)
         ThemeIconStyle.PILL_BADGE -> RoundedCornerShape(14.dp)
-        ThemeIconStyle.SHARP_TILE -> RoundedCornerShape(4.dp)
-    }
-    val containerColor = when (iconStyle) {
-        ThemeIconStyle.FILLED_CIRCLE -> ElevatedSlate.copy(alpha = 0.85f)
-        ThemeIconStyle.OUTLINED_FRAME -> ObsidianBlack.copy(alpha = 0.55f)
-        ThemeIconStyle.PILL_BADGE -> tint.copy(alpha = 0.14f)
-        ThemeIconStyle.SHARP_TILE -> ElevatedSlate.copy(alpha = 0.92f)
-    }
-    val borderStroke = when (iconStyle) {
-        ThemeIconStyle.FILLED_CIRCLE -> null
-        ThemeIconStyle.OUTLINED_FRAME -> BorderStroke(1.dp, tint.copy(alpha = 0.55f))
-        ThemeIconStyle.PILL_BADGE -> BorderStroke(1.dp, tint.copy(alpha = 0.35f))
-        ThemeIconStyle.SHARP_TILE -> BorderStroke(1.dp, BorderSubtle)
+        ThemeIconStyle.SHARP_TILE -> RoundedCornerShape(5.dp)
     }
 
     IconButton(
@@ -208,37 +319,30 @@ private fun CompactTopBarIconAction(
             .tvFocusHighlight(containerShape)
             .testTag(testTag),
     ) {
-        Surface(
-            color = containerColor,
-            shape = containerShape,
-            border = borderStroke,
-            modifier = Modifier.size(34.dp),
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                if (badgeCount > 0) {
-                    BadgedBox(
-                        badge = {
-                            Badge(containerColor = PlexoCrimson) {
-                                Text(badgeCount.toString(), color = Color.White)
-                            }
-                        }
-                    ) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = contentDescription,
-                            tint = tint,
-                            modifier = Modifier.size(18.dp),
-                        )
+        if (badgeCount > 0) {
+            BadgedBox(
+                badge = {
+                    Badge(containerColor = PlexoCrimson) {
+                        Text(badgeCount.toString(), color = Color.White)
                     }
-                } else {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = contentDescription,
-                        tint = tint,
-                        modifier = Modifier.size(18.dp),
-                    )
                 }
+            ) {
+                ThemeArtworkBadge(
+                    icon = icon,
+                    contentDescription = contentDescription,
+                    tint = tint,
+                    iconStyle = iconStyle,
+                    secondaryTint = themeSpec.secondary,
+                )
             }
+        } else {
+            ThemeArtworkBadge(
+                icon = icon,
+                contentDescription = contentDescription,
+                tint = tint,
+                iconStyle = iconStyle,
+                secondaryTint = themeSpec.secondary,
+            )
         }
     }
 }
@@ -316,11 +420,16 @@ fun PlexoTopBar(
         }
 
         if (showNavTabs && navTabs.isNotEmpty()) {
+            val navScrollState = rememberScrollState()
+            val currentDir = LocalLayoutDirection.current
+            LaunchedEffect(currentDir, showNavTabs) {
+                navScrollState.scrollTo(0)
+            }
             Row(
                 modifier = Modifier
                     .weight(1f)
                     .padding(horizontal = 8.dp)
-                    .horizontalScroll(rememberScrollState()),
+                    .horizontalScroll(navScrollState),
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -465,26 +574,29 @@ fun PlexoTopBar(
 
             Spacer(modifier = Modifier.width(2.dp))
 
-            Surface(
+            IconButton(
+                onClick = onOpenProfileSwitcher,
                 modifier = Modifier
-                    .size(width = 44.dp, height = 38.dp)
+                    .size(48.dp)
                     .tvFocusHighlight(avatarShape)
-                    .clip(avatarShape)
-                    .clickable(onClick = onOpenProfileSwitcher)
                     .testTag("profile_switcher_pill"),
-                color = ElevatedSlate,
-                border = BorderStroke(1.dp, BorderSubtle),
-                shape = avatarShape,
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Box(
-                        modifier = Modifier
-                            .size(28.dp)
-                            .clip(avatarShape)
-                            .background(Color(activeProfile?.avatarColorHex ?: 0xFFFF2E55)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(activeProfile?.avatarEmoji ?: "🎬", style = MaterialTheme.typography.labelMedium)
+                Surface(
+                    color = ElevatedSlate,
+                    border = BorderStroke(1.4.dp, themeSpec.secondary.copy(alpha = 0.7f)),
+                    shape = avatarShape,
+                    modifier = Modifier.size(36.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(avatarShape)
+                                .background(Color(activeProfile?.avatarColorHex ?: 0xFFFF2E55)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(activeProfile?.avatarEmoji ?: "🎬", style = MaterialTheme.typography.labelMedium)
+                        }
                     }
                 }
             }
@@ -499,6 +611,8 @@ fun MediaPosterCard(
     onClick: () -> Unit,
     onToggleFavorite: () -> Unit,
     cardWidth: Dp? = 142.dp,
+    isWatched: Boolean = false,
+    focusRequester: FocusRequester? = null,
     onFocused: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -507,6 +621,7 @@ fun MediaPosterCard(
     val cardShape = MaterialTheme.shapes.medium
     Card(
         modifier = sizedModifier
+            .let { if (focusRequester != null) it.focusRequester(focusRequester) else it }
             .onFocusChanged { focusState ->
                 val focusedNow = focusState.isFocused || focusState.hasFocus
                 isCardFocused = focusedNow
@@ -605,6 +720,36 @@ fun MediaPosterCard(
                         color = TextSecondary,
                     )
                 }
+                if (isWatched) {
+                    Surface(
+                        color = LiveEmerald,
+                        shape = RoundedCornerShape(6.dp),
+                        border = BorderStroke(1.dp, ObsidianBlack.copy(alpha = 0.6f)),
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(6.dp)
+                            .testTag("watched_badge_${item.id}"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.CheckCircle,
+                                contentDescription = null,
+                                tint = ObsidianBlack,
+                                modifier = Modifier.size(12.dp),
+                            )
+                            Text(
+                                text = "✓",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ObsidianBlack,
+                                fontWeight = FontWeight.ExtraBold,
+                            )
+                        }
+                    }
+                }
             }
             val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
             val localizedCategory = remember(item.categoryName, isRtl) {
@@ -675,6 +820,7 @@ fun PersonFilmographySheet(
     personCredits: PersonCredits,
     strings: PlexoStrings,
     favoriteIds: Set<String>,
+    watchedIds: Set<String> = emptySet(),
     onDismiss: () -> Unit,
     onSelectMedia: (String) -> Unit,
     onToggleFavorite: (String) -> Unit,
@@ -857,6 +1003,7 @@ fun PersonFilmographySheet(
                         MediaPosterCard(
                             item = work,
                             isFavorite = work.id in favoriteIds,
+                            isWatched = work.id in watchedIds,
                             cardWidth = null,
                             onClick = {
                                 onDismiss()
