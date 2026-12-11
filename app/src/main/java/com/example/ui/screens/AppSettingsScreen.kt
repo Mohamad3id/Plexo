@@ -113,6 +113,9 @@ import com.example.model.ServerSpeedReport
 import com.example.ui.components.ParentalPinDialog
 import com.example.ui.components.ThemeArtworkBadge
 import com.example.ui.components.tvFocusHighlight
+import com.example.ui.state.SettingsCursorState
+import com.example.ui.state.rememberOneShotFocusRestorer
+import com.example.ui.state.rememberPageFocus
 import com.example.ui.theme.BorderSubtle
 import com.example.ui.theme.ElectricSky
 import com.example.ui.theme.ElevatedSlate
@@ -161,6 +164,7 @@ fun AppSettingsScreen(
     appUpdateInfo: AppUpdateInfo? = null,
     isCheckingAppUpdate: Boolean = false,
     appUpdateStatusMessage: String? = null,
+    cursorState: SettingsCursorState = remember { SettingsCursorState() },
     onCheckForAppUpdate: () -> Unit = {},
     onOpenAppUpdateDialog: () -> Unit = {},
     onBack: () -> Unit,
@@ -188,10 +192,32 @@ fun AppSettingsScreen(
     onLogout: () -> Unit,
     onExitApp: () -> Unit,
 ) {
-    var activeSection by remember { mutableStateOf<SettingsSection?>(null) }
+    val activeSection = SettingsSection.entries.firstOrNull { it.name == cursorState.activeSectionName }
+    val setActiveSection: (SettingsSection?) -> Unit = { next ->
+        cursorState.activeSectionName = next?.name
+    }
+    val (restoreDashKey, dashFocusRequester) = rememberOneShotFocusRestorer(
+        sessionKey = "settings_dash_${activeSection == null}",
+        savedFocusKey = cursorState.lastDashboardFocusedKey,
+        defaultFocusKey = "settings_group_${SettingsSection.ACCOUNT.name}",
+        isReady = activeSection == null,
+    )
+    val rememberDashFocus: (String) -> Unit = { key ->
+        cursorState.lastDashboardFocusedKey = key
+    }
+    val activeSecName = activeSection?.name
+    val (restoreSecKey, secFocusRequester) = rememberOneShotFocusRestorer(
+        sessionKey = "settings_sec_${activeSecName ?: "NONE"}",
+        savedFocusKey = activeSecName?.let { cursorState.sectionFocusedKeys[it] },
+        defaultFocusKey = "settings_back_button",
+        isReady = activeSection != null,
+    )
+    val rememberSecFocus: (String) -> Unit = { key ->
+        activeSecName?.let { cursorState.sectionFocusedKeys[it] = key }
+    }
 
     BackHandler {
-        if (activeSection != null) activeSection = null else onBack()
+        if (activeSection != null) setActiveSection(null) else onBack()
     }
 
     val notifPermissionLauncher = rememberLauncherForActivityResult(
@@ -257,9 +283,16 @@ fun AppSettingsScreen(
         ) {
             IconButton(
                 onClick = {
-                    if (activeSection != null) activeSection = null else onBack()
+                    if (activeSection != null) setActiveSection(null) else onBack()
                 },
                 modifier = Modifier
+                    .let {
+                        if (activeSection != null) {
+                            it.rememberPageFocus("settings_back_button", restoreSecKey, secFocusRequester, rememberSecFocus)
+                        } else {
+                            it.rememberPageFocus("settings_back_button", restoreDashKey, dashFocusRequester, rememberDashFocus)
+                        }
+                    }
                     .tvFocusHighlight(CircleShape)
                     .testTag("settings_back_button"),
             ) {
@@ -391,6 +424,7 @@ fun AppSettingsScreen(
             }
 
             LazyColumn(
+                state = cursorState.dashboardListState,
                 modifier = Modifier
                     .fillMaxSize()
                     .testTag("settings_icon_dashboard"),
@@ -413,16 +447,21 @@ fun AppSettingsScreen(
                                 ) {
                                     rowItems.forEach { (sec, icon, meta) ->
                                         val (title, subtitle, accent) = meta
+                                        val groupKey = "settings_group_${sec.name}"
                                         Surface(
-                                            onClick = { activeSection = sec },
+                                            onClick = {
+                                                cursorState.lastDashboardFocusedKey = groupKey
+                                                setActiveSection(sec)
+                                            },
                                             color = MidnightSurface,
                                             border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
                                             shape = MaterialTheme.shapes.large,
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .height(128.dp)
+                                                .rememberPageFocus(groupKey, restoreDashKey, dashFocusRequester, rememberDashFocus)
                                                 .tvFocusHighlight(MaterialTheme.shapes.large, borderColor = accent)
-                                                .testTag("settings_group_${sec.name}"),
+                                                .testTag(groupKey),
                                         ) {
                                             Column(
                                                 modifier = Modifier
@@ -488,6 +527,8 @@ fun AppSettingsScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(48.dp)
+                                    .rememberPageFocus("logout_button", restoreDashKey, dashFocusRequester, rememberDashFocus)
+                                    .tvFocusHighlight(RoundedCornerShape(24.dp))
                                     .testTag("logout_button"),
                             ) {
                                 Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, tint = RoyalGold)
@@ -500,6 +541,8 @@ fun AppSettingsScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(48.dp)
+                                    .rememberPageFocus("exit_app_button", restoreDashKey, dashFocusRequester, rememberDashFocus)
+                                    .tvFocusHighlight(RoundedCornerShape(24.dp))
                                     .testTag("exit_app_button"),
                             ) {
                                 Icon(Icons.Default.PowerSettingsNew, contentDescription = null, tint = Color.White)
@@ -512,6 +555,7 @@ fun AppSettingsScreen(
             }
         } else {
         LazyColumn(
+            state = cursorState.sectionListState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -546,7 +590,9 @@ fun AppSettingsScreen(
                             }
                             OutlinedButton(
                                 onClick = onOpenProfileSwitcher,
-                                modifier = Modifier.tvFocusHighlight(RoundedCornerShape(24.dp)),
+                                modifier = Modifier
+                                    .rememberPageFocus("settings_profile_switch", restoreSecKey, secFocusRequester, rememberSecFocus)
+                                    .tvFocusHighlight(RoundedCornerShape(24.dp)),
                             ) {
                                 Text(if (strings.isArabic) "تبديل / إضافة" else "Switch / Add")
                             }
@@ -557,6 +603,7 @@ fun AppSettingsScreen(
                                 onClick = onOpenProfileDetails,
                                 modifier = Modifier
                                     .weight(1f)
+                                    .rememberPageFocus("settings_profile_lists", restoreSecKey, secFocusRequester, rememberSecFocus)
                                     .tvFocusHighlight(RoundedCornerShape(24.dp)),
                             ) {
                                 Icon(Icons.Default.Person, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -567,6 +614,7 @@ fun AppSettingsScreen(
                                 onClick = onOpenDownloads,
                                 modifier = Modifier
                                     .weight(1f)
+                                    .rememberPageFocus("settings_downloads_btn", restoreSecKey, secFocusRequester, rememberSecFocus)
                                     .tvFocusHighlight(RoundedCornerShape(24.dp)),
                             ) {
                                 Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -581,6 +629,7 @@ fun AppSettingsScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(48.dp)
+                                .rememberPageFocus("settings_qr_pairing_button", restoreSecKey, secFocusRequester, rememberSecFocus)
                                 .tvFocusHighlight(RoundedCornerShape(24.dp))
                                 .testTag("settings_qr_pairing_button"),
                         ) {
@@ -595,6 +644,7 @@ fun AppSettingsScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(48.dp)
+                                .rememberPageFocus("settings_share_app_qr_button", restoreSecKey, secFocusRequester, rememberSecFocus)
                                 .tvFocusHighlight(RoundedCornerShape(24.dp))
                                 .testTag("settings_share_app_qr_button"),
                         ) {
@@ -656,12 +706,15 @@ fun AppSettingsScreen(
                                     PlexoAppTheme.OCEAN_SAPPHIRE -> "💎"
                                     PlexoAppTheme.AMETHYST_NEON -> "🔮"
                                     PlexoAppTheme.SLATE_MONO -> "🛡️"
+                                    PlexoAppTheme.KIDS_WONDERLAND -> "🧸"
+                                    PlexoAppTheme.SPORTS_ARENA -> "🏆"
                                 }
                                 val navBadge = when (spec.navPlacement) {
                                     ThemeNavPlacement.TOP_PILL -> if (strings.isArabic) "⬆️ علوي" else "⬆️ Top"
                                     ThemeNavPlacement.BOTTOM_FLOAT_BAR -> if (strings.isArabic) "⬇️ سفلي" else "⬇️ Bottom"
                                     ThemeNavPlacement.SIDE_RAIL -> if (strings.isArabic) "⬅️ جانبي" else "⬅️ Side"
                                 }
+                                val themeKey = "theme_option_${spec.id.name}"
                                 Surface(
                                     onClick = { onSetAppTheme(spec.id) },
                                     color = spec.elevatedSlate,
@@ -672,8 +725,9 @@ fun AppSettingsScreen(
                                     shape = spec.shapes.medium,
                                     modifier = Modifier
                                         .width(184.dp)
+                                        .rememberPageFocus(themeKey, restoreSecKey, secFocusRequester, rememberSecFocus)
                                         .tvFocusHighlight(spec.shapes.medium, borderColor = spec.emerald)
-                                        .testTag("theme_option_${spec.id.name}"),
+                                        .testTag(themeKey),
                                 ) {
                                     Column {
                                         Box(
@@ -824,6 +878,7 @@ fun AppSettingsScreen(
                     shape = RoundedCornerShape(18.dp),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .rememberPageFocus("settings_edit_channels_icon_card", restoreSecKey, secFocusRequester, rememberSecFocus)
                         .tvFocusHighlight(RoundedCornerShape(18.dp))
                         .testTag("settings_edit_channels_icon_card"),
                 ) {
@@ -900,6 +955,7 @@ fun AppSettingsScreen(
                     shape = RoundedCornerShape(18.dp),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .rememberPageFocus("settings_parental_control_card", restoreSecKey, secFocusRequester, rememberSecFocus)
                         .tvFocusHighlight(RoundedCornerShape(18.dp))
                         .testTag("settings_parental_control_card"),
                 ) {
@@ -1651,7 +1707,10 @@ fun AppSettingsScreen(
                             Text(strings.categoryManagerSubtitle, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                         }
                     }
-                    IconButton(onClick = { showChannelEditorSheet = false }) {
+                    IconButton(
+                        onClick = { showChannelEditorSheet = false },
+                        modifier = Modifier.size(48.dp),
+                    ) {
                         Icon(Icons.Default.Close, contentDescription = "Close", tint = TextSecondary)
                     }
                 }
@@ -1860,7 +1919,10 @@ fun AppSettingsScreen(
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(strings.parentalControlTitle, style = MaterialTheme.typography.titleMedium, color = TextPrimary, fontWeight = FontWeight.Bold)
                     }
-                    IconButton(onClick = { showParentalSheet = false }) {
+                    IconButton(
+                        onClick = { showParentalSheet = false },
+                        modifier = Modifier.size(48.dp),
+                    ) {
                         Icon(Icons.Default.Close, contentDescription = "Close", tint = TextSecondary)
                     }
                 }

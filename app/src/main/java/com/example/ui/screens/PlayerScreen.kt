@@ -58,6 +58,8 @@ import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ClosedCaption
+import androidx.compose.material.icons.filled.FastForward
+import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
@@ -97,6 +99,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -122,11 +125,18 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import com.example.data.translation.LocalMetadataTranslator
+import com.example.player.PlayerBackAction
+import com.example.player.computeSeekTargetMs
+import com.example.player.formatSeekDeltaBadge
+import com.example.player.resolvePlayerBackAction
+import com.example.player.resolveProgressiveSeekDeltaMs
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -228,10 +238,12 @@ fun PlayerScreen(
     var interactionSeq by remember { mutableIntStateOf(0) }
     val rootFocusRequester = remember { FocusRequester() }
     val centerPlayFocusRequester = remember { FocusRequester() }
+    val sliderFocusRequester = remember { FocusRequester() }
     var showChannelHud by remember(config.mediaId, config.isLive) { mutableStateOf(config.isLive) }
     var channelHudSeq by remember { mutableIntStateOf(0) }
     var seekOverlayLabel by remember(config.mediaId) { mutableStateOf<String?>(null) }
     var seekOverlaySeq by remember(config.mediaId) { mutableIntStateOf(0) }
+    var scrubPreviewMs by remember(config.mediaId) { mutableStateOf<Long?>(null) }
     var lastReportedResolutionKey by remember(config.mediaId) { mutableStateOf("") }
     val latestOnResolutionMeasured by rememberUpdatedState(onResolutionMeasured)
     var nextEpisodeDismissed by remember(config.mediaId, config.streamUrl) { mutableStateOf(false) }
@@ -290,9 +302,24 @@ fun PlayerScreen(
         }
     }
 
-    BackHandler(enabled = activeSheet == null && !showExitConfirmDialog, onBack = requestExitPlayback)
-    BackHandler(enabled = activeSheet != null && !showExitConfirmDialog) { activeSheet = null }
-    BackHandler(enabled = showExitConfirmDialog) { showExitConfirmDialog = false }
+    BackHandler(enabled = true) {
+        when (
+            resolvePlayerBackAction(
+                showExitConfirmDialog = showExitConfirmDialog,
+                hasActiveSheet = activeSheet != null,
+                showControls = showControls,
+            )
+        ) {
+            PlayerBackAction.DISMISS_EXIT_DIALOG -> showExitConfirmDialog = false
+            PlayerBackAction.CLOSE_SHEET -> activeSheet = null
+            PlayerBackAction.HIDE_CONTROLS -> {
+                showControls = false
+                scrubPreviewMs = null
+                seekOverlayLabel = null
+            }
+            PlayerBackAction.REQUEST_EXIT -> requestExitPlayback()
+        }
+    }
 
     // Keep screen permanently awake (prevent screensaver / dream mode) + immersive system bars
     DisposableEffect(view) {
@@ -362,13 +389,22 @@ fun PlayerScreen(
 
     val seekToAction: (Long) -> Unit = { targetMs ->
         interactionSeq++
-        val safeTarget = targetMs.coerceAtLeast(0L)
+        val safeTarget = computeSeekTargetMs(targetMs, 0L, durationMs)
         when (playerEngine) {
             PlayerEngineMode.ULTRA_4K, PlayerEngineMode.EXOPLAYER -> player.seekTo(safeTarget)
             PlayerEngineMode.SYSTEM -> systemHandle.seekTo(safeTarget)
             PlayerEngineMode.VLC -> vlcHandle?.seekTo(safeTarget)
         }
         currentPosMs = safeTarget
+    }
+
+    val triggerSeekDelta: (Long) -> Unit = { deltaMs ->
+        val basePos = scrubPreviewMs ?: currentPosMs
+        val target = computeSeekTargetMs(basePos, deltaMs, durationMs)
+        seekToAction(target)
+        scrubPreviewMs = null
+        seekOverlayLabel = "${formatSeekDeltaBadge(deltaMs, strings.isArabic)} • ${formatDuration(target)}"
+        seekOverlaySeq++
     }
 
     val applySpeedAction: (Float) -> Unit = { speed ->
@@ -404,9 +440,9 @@ fun PlayerScreen(
         }
     }
 
-    // Auto-hide full controls after 7.5s of inactivity during active playback
-    LaunchedEffect(showControls, isPlaying, activeSheet, isLocked, interactionSeq) {
-        if (showControls && isPlaying && activeSheet == null && !isLocked) {
+    // Auto-hide full controls after 7.5s of inactivity during active playback (paused while scrubbing)
+    LaunchedEffect(showControls, isPlaying, activeSheet, isLocked, interactionSeq, scrubPreviewMs) {
+        if (showControls && isPlaying && activeSheet == null && !isLocked && scrubPreviewMs == null) {
             delay(7_500L)
             showControls = false
         }
@@ -835,9 +871,12 @@ fun PlayerScreen(
                                 if (config.isLive) {
                                     activeSheet = PlayerSheetType.LIVE_CONTROLS
                                 } else {
-                                    seekToAction(currentPosMs - 10_000L)
-                                    seekOverlayLabel = if (strings.isArabic) "⟲ -10 ثواني" else "⟲ -10s"
-                                    seekOverlaySeq++
+                                    val delta = resolveProgressiveSeekDeltaMs(
+                                        direction = -1,
+                                        repeatCount = event.nativeKeyEvent.repeatCount,
+                                        baseStepMs = 10_000L,
+                                    )
+                                    triggerSeekDelta(delta)
                                 }
                                 true
                             } else false
@@ -847,10 +886,35 @@ fun PlayerScreen(
                                 if (config.isLive) {
                                     activeSheet = PlayerSheetType.LIVE_CONTROLS
                                 } else {
-                                    seekToAction(currentPosMs + 10_000L)
-                                    seekOverlayLabel = if (strings.isArabic) "⟳ +10 ثواني" else "⟳ +10s"
-                                    seekOverlaySeq++
+                                    val delta = resolveProgressiveSeekDeltaMs(
+                                        direction = +1,
+                                        repeatCount = event.nativeKeyEvent.repeatCount,
+                                        baseStepMs = 10_000L,
+                                    )
+                                    triggerSeekDelta(delta)
                                 }
+                                true
+                            } else false
+                        }
+                        Key.MediaFastForward -> {
+                            if (!config.isLive) {
+                                val delta = resolveProgressiveSeekDeltaMs(
+                                    direction = +1,
+                                    repeatCount = event.nativeKeyEvent.repeatCount,
+                                    baseStepMs = 60_000L,
+                                )
+                                triggerSeekDelta(delta)
+                                true
+                            } else false
+                        }
+                        Key.MediaRewind -> {
+                            if (!config.isLive) {
+                                val delta = resolveProgressiveSeekDeltaMs(
+                                    direction = -1,
+                                    repeatCount = event.nativeKeyEvent.repeatCount,
+                                    baseStepMs = 60_000L,
+                                )
+                                triggerSeekDelta(delta)
                                 true
                             } else false
                         }
@@ -1439,49 +1503,94 @@ fun PlayerScreen(
                     }
                 }
 
-                // Center Play/Seek Controls for Movies & Series only (Live TV hides Pause/Stop and side arrows cleanly)
+                // Center Play/Seek Controls for Movies & Series only (including ±10s, ±1m & ±5m)
                 if (!isLocked && !config.isLive) {
-                    Row(
-                        modifier = Modifier.align(Alignment.Center),
-                        horizontalArrangement = Arrangement.spacedBy(20.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        IconButton(
-                            onClick = { seekToAction(currentPosMs - 10_000L) },
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        BoxWithConstraints(
                             modifier = Modifier
-                                .size(52.dp)
-                                .tvFocusHighlight(CircleShape),
+                                .fillMaxWidth()
+                                .align(Alignment.Center),
                         ) {
-                            Icon(Icons.Default.Replay10, contentDescription = "-10s", tint = Color.White, modifier = Modifier.size(34.dp))
-                        }
-
-                        Surface(
-                            onClick = { togglePlayPauseAction() },
-                            color = PlexoCrimson,
-                            shape = CircleShape,
-                            modifier = Modifier
-                                .size(66.dp)
-                                .focusRequester(centerPlayFocusRequester)
-                                .tvFocusHighlight(CircleShape)
-                                .testTag("player_play_pause"),
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                    contentDescription = "Play/Pause",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(38.dp),
+                            val showOuterFiveMin = maxWidth >= 520.dp
+                            Row(
+                                modifier = Modifier.align(Alignment.Center),
+                                horizontalArrangement = Arrangement.spacedBy(if (showOuterFiveMin) 12.dp else 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (showOuterFiveMin) {
+                                    PlayerQuickSeekChip(
+                                        label = if (strings.isArabic) "-5 د" else "-5m",
+                                        icon = Icons.Default.FastRewind,
+                                        testTag = "player_seek_back_5m",
+                                        onClick = { triggerSeekDelta(-300_000L) },
+                                    )
+                                }
+                                PlayerQuickSeekChip(
+                                    label = if (strings.isArabic) "-1 د" else "-1m",
+                                    icon = Icons.Default.FastRewind,
+                                    testTag = "player_seek_back_1m",
+                                    onClick = { triggerSeekDelta(-60_000L) },
                                 )
-                            }
-                        }
+                                IconButton(
+                                    onClick = { triggerSeekDelta(-10_000L) },
+                                    modifier = Modifier
+                                        .size(50.dp)
+                                        .tvFocusHighlight(CircleShape)
+                                        .testTag("player_seek_back_10s"),
+                                ) {
+                                    Icon(Icons.Default.Replay10, contentDescription = "-10s", tint = Color.White, modifier = Modifier.size(32.dp))
+                                }
 
-                        IconButton(
-                            onClick = { seekToAction(currentPosMs + 10_000L) },
-                            modifier = Modifier
-                                .size(52.dp)
-                                .tvFocusHighlight(CircleShape),
-                        ) {
-                            Icon(Icons.Default.Forward10, contentDescription = "+10s", tint = Color.White, modifier = Modifier.size(34.dp))
+                                Surface(
+                                    onClick = { togglePlayPauseAction() },
+                                    color = PlexoCrimson,
+                                    shape = CircleShape,
+                                    modifier = Modifier
+                                        .size(66.dp)
+                                        .focusRequester(centerPlayFocusRequester)
+                                        .onPreviewKeyEvent { keyEv ->
+                                            if (keyEv.type == KeyEventType.KeyDown && keyEv.key == Key.DirectionDown && durationMs > 0L) {
+                                                runCatching { sliderFocusRequester.requestFocus() }
+                                                true
+                                            } else false
+                                        }
+                                        .tvFocusHighlight(CircleShape)
+                                        .testTag("player_play_pause"),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                            contentDescription = "Play/Pause",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(38.dp),
+                                        )
+                                    }
+                                }
+
+                                IconButton(
+                                    onClick = { triggerSeekDelta(+10_000L) },
+                                    modifier = Modifier
+                                        .size(50.dp)
+                                        .tvFocusHighlight(CircleShape)
+                                        .testTag("player_seek_fwd_10s"),
+                                ) {
+                                    Icon(Icons.Default.Forward10, contentDescription = "+10s", tint = Color.White, modifier = Modifier.size(32.dp))
+                                }
+                                PlayerQuickSeekChip(
+                                    label = if (strings.isArabic) "+1 د" else "+1m",
+                                    icon = Icons.Default.FastForward,
+                                    testTag = "player_seek_fwd_1m",
+                                    onClick = { triggerSeekDelta(+60_000L) },
+                                )
+                                if (showOuterFiveMin) {
+                                    PlayerQuickSeekChip(
+                                        label = if (strings.isArabic) "+5 د" else "+5m",
+                                        icon = Icons.Default.FastForward,
+                                        testTag = "player_seek_fwd_5m",
+                                        onClick = { triggerSeekDelta(+300_000L) },
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -1552,25 +1661,124 @@ fun PlayerScreen(
                         }
 
                         if (!config.isLive && durationMs > 0L) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(formatDuration(currentPosMs), style = MaterialTheme.typography.labelSmall, color = Color.White)
-                                Slider(
-                                    value = currentPosMs.toFloat(),
-                                    onValueChange = { seekToAction(it.toLong()) },
-                                    valueRange = 0f..durationMs.toFloat().coerceAtLeast(1f),
-                                    colors = SliderDefaults.colors(
-                                        thumbColor = PlexoCrimson,
-                                        activeTrackColor = PlexoCrimson,
-                                        inactiveTrackColor = Color.White.copy(alpha = 0.3f),
-                                    ),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .padding(horizontal = 8.dp),
-                                )
-                                Text(formatDuration(durationMs), style = MaterialTheme.typography.labelSmall, color = Color.White)
+                            val displayedPosMs = (scrubPreviewMs ?: currentPosMs).coerceIn(0L, durationMs)
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    if (scrubPreviewMs != null) {
+                                        Surface(
+                                            color = MidnightSurface.copy(alpha = 0.92f),
+                                            border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.7f)),
+                                            shape = RoundedCornerShape(10.dp),
+                                            modifier = Modifier
+                                                .align(Alignment.CenterHorizontally)
+                                                .testTag("player_scrub_preview_pill"),
+                                        ) {
+                                            Text(
+                                                text = "⏱️ ${formatDuration(displayedPosMs)} / ${formatDuration(durationMs)}",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = RoyalGold,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                                            )
+                                        }
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        PlayerScrubberStepBadge(
+                                            label = if (strings.isArabic) "-1 د" else "-1m",
+                                            testTag = "player_timeline_back_1m",
+                                            onClick = { triggerSeekDelta(-60_000L) },
+                                        )
+                                        Text(
+                                            text = formatDuration(displayedPosMs),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (scrubPreviewMs != null) RoyalGold else Color.White,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .focusRequester(sliderFocusRequester)
+                                                .tvFocusHighlight(RoundedCornerShape(14.dp), borderColor = RoyalGold, focusedScale = 1.015f)
+                                                .onPreviewKeyEvent { keyEv ->
+                                                    if (keyEv.type == KeyEventType.KeyDown) {
+                                                        when (keyEv.key) {
+                                                            Key.DirectionLeft -> {
+                                                                val delta = resolveProgressiveSeekDeltaMs(
+                                                                    direction = -1,
+                                                                    repeatCount = keyEv.nativeKeyEvent.repeatCount,
+                                                                    baseStepMs = 60_000L,
+                                                                )
+                                                                triggerSeekDelta(delta)
+                                                                true
+                                                            }
+                                                            Key.DirectionRight -> {
+                                                                val delta = resolveProgressiveSeekDeltaMs(
+                                                                    direction = +1,
+                                                                    repeatCount = keyEv.nativeKeyEvent.repeatCount,
+                                                                    baseStepMs = 60_000L,
+                                                                )
+                                                                triggerSeekDelta(delta)
+                                                                true
+                                                            }
+                                                            Key.DirectionUp -> {
+                                                                runCatching { centerPlayFocusRequester.requestFocus() }
+                                                                true
+                                                            }
+                                                            Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                                                                togglePlayPauseAction()
+                                                                true
+                                                            }
+                                                            else -> false
+                                                        }
+                                                    } else false
+                                                }
+                                                .focusable()
+                                                .testTag("player_timeline_slider"),
+                                        ) {
+                                            Slider(
+                                                value = displayedPosMs.toFloat(),
+                                                onValueChange = { raw ->
+                                                    interactionSeq++
+                                                    scrubPreviewMs = raw.toLong().coerceIn(0L, durationMs)
+                                                },
+                                                onValueChangeFinished = {
+                                                    val target = scrubPreviewMs
+                                                    scrubPreviewMs = null
+                                                    if (target != null) {
+                                                        seekToAction(target)
+                                                    }
+                                                },
+                                                valueRange = 0f..durationMs.toFloat().coerceAtLeast(1f),
+                                                colors = SliderDefaults.colors(
+                                                    thumbColor = RoyalGold,
+                                                    activeTrackColor = PlexoCrimson,
+                                                    inactiveTrackColor = Color.White.copy(alpha = 0.34f),
+                                                ),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 4.dp),
+                                            )
+                                        }
+                                        Text(
+                                            text = formatDuration(durationMs),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color.White,
+                                        )
+                                        PlayerScrubberStepBadge(
+                                            label = if (strings.isArabic) "+1 د" else "+1m",
+                                            testTag = "player_timeline_fwd_1m",
+                                            onClick = { triggerSeekDelta(+60_000L) },
+                                        )
+                                    }
+                                }
                             }
                         }
 
@@ -2757,6 +2965,71 @@ private fun PlayerControlChip(
             Icon(icon, contentDescription = label, tint = RoyalGold, modifier = Modifier.size(16.dp))
             Spacer(modifier = Modifier.width(6.dp))
             Text(label, style = MaterialTheme.typography.labelMedium, color = Color.White)
+        }
+    }
+}
+
+@Composable
+private fun PlayerQuickSeekChip(
+    label: String,
+    icon: ImageVector,
+    testTag: String,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        color = MidnightSurface.copy(alpha = 0.78f),
+        border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.55f)),
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier
+            .heightIn(min = 48.dp)
+            .tvFocusHighlight(RoundedCornerShape(14.dp), borderColor = LiveEmerald)
+            .testTag(testTag),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Icon(icon, contentDescription = label, tint = RoyalGold, modifier = Modifier.size(18.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlayerScrubberStepBadge(
+    label: String,
+    testTag: String,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        color = ElevatedSlate.copy(alpha = 0.85f),
+        border = BorderStroke(1.dp, BorderSubtle.copy(alpha = 0.7f)),
+        shape = RoundedCornerShape(10.dp),
+        modifier = Modifier
+            .heightIn(min = 40.dp)
+            .tvFocusHighlight(RoundedCornerShape(10.dp), borderColor = RoyalGold)
+            .testTag(testTag),
+    ) {
+        Box(
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = RoyalGold,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+            )
         }
     }
 }

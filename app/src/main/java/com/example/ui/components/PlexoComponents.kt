@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -1079,6 +1080,7 @@ fun ProfileManagerSheet(
     activeProfile: UserProfileEntity?,
     onSelectProfile: (Long) -> Unit,
     onAddProfile: (String, String, Long, Boolean) -> Unit,
+    onOpenModeSelector: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     var showCreateForm by remember { mutableStateOf(false) }
@@ -1098,16 +1100,37 @@ fun ProfileManagerSheet(
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp, vertical = 12.dp),
         ) {
-            Text(
-                text = strings.whoIsWatching,
-                style = MaterialTheme.typography.headlineSmall,
-                color = TextPrimary,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = strings.whoIsWatching,
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = TextPrimary,
+                )
+                FilledTonalButton(
+                    onClick = {
+                        onDismiss()
+                        onOpenModeSelector()
+                    },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("open_full_mode_selector_button"),
+                ) {
+                    Text(
+                        text = strings.switchModeActionLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
+            }
             Spacer(modifier = Modifier.height(14.dp))
 
             LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(profiles, key = { it.id }) { profile ->
                     val selected = profile.id == activeProfile?.id
+                    val mode = com.example.model.CategoryOrderHelper.resolveProfileMode(profile)
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
@@ -1137,11 +1160,23 @@ fun ProfileManagerSheet(
                             style = MaterialTheme.typography.labelMedium,
                             color = if (selected) RoyalGold else TextPrimary,
                         )
-                        if (profile.isKidsMode) {
+                        val modeLabel = when (mode) {
+                            com.example.model.PlexoProfileMode.KIDS -> if (strings.isArabic) "أطفال" else "Kids"
+                            com.example.model.PlexoProfileMode.SPORTS -> if (strings.isArabic) "رياضة" else "Sports"
+                            com.example.model.PlexoProfileMode.CUSTOM -> if (strings.isArabic) "خاص" else "Custom"
+                            com.example.model.PlexoProfileMode.ORIGINAL -> null
+                        }
+                        val modeColor = when (mode) {
+                            com.example.model.PlexoProfileMode.KIDS -> LiveEmerald
+                            com.example.model.PlexoProfileMode.SPORTS -> ElectricSky
+                            com.example.model.PlexoProfileMode.CUSTOM -> RoyalGold
+                            com.example.model.PlexoProfileMode.ORIGINAL -> TextSecondary
+                        }
+                        if (modeLabel != null) {
                             Text(
-                                text = if (strings.isArabic) "أطفال" else "Kids",
+                                text = modeLabel,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = LiveEmerald,
+                                color = modeColor,
                             )
                         }
                     }
@@ -1151,7 +1186,10 @@ fun ProfileManagerSheet(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
                             .clip(RoundedCornerShape(14.dp))
-                            .clickable { showCreateForm = !showCreateForm }
+                            .clickable {
+                                onDismiss()
+                                onOpenModeSelector()
+                            }
                             .padding(6.dp),
                     ) {
                         Box(
@@ -1162,10 +1200,10 @@ fun ProfileManagerSheet(
                                 .border(1.dp, BorderSubtle, CircleShape),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(Icons.Default.Add, contentDescription = strings.addProfile, tint = TextPrimary)
+                            Icon(Icons.Default.Add, contentDescription = strings.addCustomModeButton, tint = RoyalGold)
                         }
                         Spacer(modifier = Modifier.height(6.dp))
-                        Text(strings.addProfile, style = MaterialTheme.typography.labelMedium, color = TextSecondary)
+                        Text(strings.addCustomModeButton, style = MaterialTheme.typography.labelMedium, color = RoyalGold)
                     }
                 }
             }
@@ -1184,7 +1222,7 @@ fun ProfileManagerSheet(
                     emojis.forEach { emoji ->
                         Surface(
                             modifier = Modifier
-                                .size(40.dp)
+                                .size(48.dp)
                                 .clickable { selectedEmoji = emoji },
                             shape = CircleShape,
                             color = if (selectedEmoji == emoji) PlexoCrimson else ElevatedSlate,
@@ -1198,7 +1236,7 @@ fun ProfileManagerSheet(
                     colors.forEach { c ->
                         Box(
                             modifier = Modifier
-                                .size(30.dp)
+                                .size(48.dp)
                                 .clip(CircleShape)
                                 .background(Color(c))
                                 .then(
@@ -1233,7 +1271,7 @@ fun ProfileManagerSheet(
                             onDismiss()
                         }
                     },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = PlexoCrimson),
                 ) {
                     Text(strings.addProfile)

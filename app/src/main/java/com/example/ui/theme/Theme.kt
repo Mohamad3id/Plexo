@@ -429,6 +429,76 @@ object PlexoThemeCatalog {
         ),
     )
 
+    val kidsWonderland = PlexoThemeSpec(
+        id = PlexoAppTheme.KIDS_WONDERLAND,
+        titleAr = "عالم الأطفال والأنيمي (Kids)",
+        titleEn = "Kids & Anime Wonderland",
+        shapeStyleAr = "شريط علوي • ألوان مرحة وحواف ناعمة",
+        shapeStyleEn = "Top Bar • Playful Rounded Bubbles",
+        navPlacement = ThemeNavPlacement.TOP_PILL,
+        iconStyle = ThemeIconStyle.FILLED_CIRCLE,
+        homeLayout = ThemeHomeLayout.COMPACT_TILES_GRID,
+        obsidianBlack = Color(0xFF0A1428),
+        midnightSurface = Color(0xFF112142),
+        elevatedSlate = Color(0xFF1A315E),
+        surfaceHighlight = Color(0xFF264580),
+        primary = Color(0xFF00C2FF),
+        primaryDark = Color(0xFF0284C7),
+        secondary = Color(0xFFFFD166),
+        tertiary = Color(0xFFFF6B9D),
+        emerald = Color(0xFF06D6A0),
+        sky = Color(0xFF67E8F9),
+        textPrimary = Color(0xFFFFFFFF),
+        textSecondary = Color(0xFFBAE6FD),
+        textMuted = Color(0xFF7DD3FC),
+        borderSubtle = Color(0xFF38BDF8).copy(alpha = 0.45f),
+        errorRose = Color(0xFFFF6B9D),
+        warningAmber = Color(0xFFFFD166),
+        shapes = Shapes(
+            small = RoundedCornerShape(16.dp),
+            medium = RoundedCornerShape(22.dp),
+            large = RoundedCornerShape(28.dp),
+            extraLarge = RoundedCornerShape(34.dp),
+        ),
+        badgeLabel = "KIDS",
+        brandGlowTop = Color(0xFF00C2FF),
+    )
+
+    val sportsArena = PlexoThemeSpec(
+        id = PlexoAppTheme.SPORTS_ARENA,
+        titleAr = "ملعب البطولات الرياضي (Sports)",
+        titleEn = "Sports Stadium Arena",
+        shapeStyleAr = "شريط علوي • عشب الاستاد وذهب البطولات",
+        shapeStyleEn = "Top Bar • Stadium Pitch & Championship Gold",
+        navPlacement = ThemeNavPlacement.TOP_PILL,
+        iconStyle = ThemeIconStyle.SHARP_TILE,
+        homeLayout = ThemeHomeLayout.SPOTLIGHT_SPLIT,
+        obsidianBlack = Color(0xFF050B08),
+        midnightSurface = Color(0xFF0B1811),
+        elevatedSlate = Color(0xFF12261C),
+        surfaceHighlight = Color(0xFF1B3A2B),
+        primary = Color(0xFF00E676),
+        primaryDark = Color(0xFF00B248),
+        secondary = Color(0xFFFFC400),
+        tertiary = Color(0xFF00B0FF),
+        emerald = Color(0xFF00E676),
+        sky = Color(0xFF38BDF8),
+        textPrimary = Color(0xFFF8FAFC),
+        textSecondary = Color(0xFFA7F3D0),
+        textMuted = Color(0xFF6EE7B7),
+        borderSubtle = Color(0xFF10B981).copy(alpha = 0.45f),
+        errorRose = Color(0xFFFF4D6D),
+        warningAmber = Color(0xFFFFC400),
+        shapes = Shapes(
+            small = RoundedCornerShape(4.dp),
+            medium = RoundedCornerShape(8.dp),
+            large = RoundedCornerShape(12.dp),
+            extraLarge = RoundedCornerShape(16.dp),
+        ),
+        badgeLabel = "SPORT",
+        brandGlowTop = Color(0xFF00E676),
+    )
+
     val allThemes: List<PlexoThemeSpec> = listOf(
         netflixCinema,
         primeVideo,
@@ -440,6 +510,8 @@ object PlexoThemeCatalog {
         oceanSapphire,
         amethystNeon,
         slateMono,
+        kidsWonderland,
+        sportsArena,
     )
 
     fun resolve(theme: PlexoAppTheme): PlexoThemeSpec = when (theme) {
@@ -453,6 +525,8 @@ object PlexoThemeCatalog {
         PlexoAppTheme.OCEAN_SAPPHIRE -> oceanSapphire
         PlexoAppTheme.AMETHYST_NEON -> amethystNeon
         PlexoAppTheme.SLATE_MONO -> slateMono
+        PlexoAppTheme.KIDS_WONDERLAND -> kidsWonderland
+        PlexoAppTheme.SPORTS_ARENA -> sportsArena
     }
 }
 

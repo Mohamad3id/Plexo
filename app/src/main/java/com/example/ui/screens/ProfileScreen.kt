@@ -52,6 +52,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -67,6 +68,10 @@ import com.example.data.local.WatchlistItemEntity
 import com.example.localization.PlexoStrings
 import com.example.model.AppLanguage
 import com.example.model.MediaItem
+import com.example.ui.components.tvFocusHighlight
+import com.example.ui.state.SimpleListCursorState
+import com.example.ui.state.rememberOneShotFocusRestorer
+import com.example.ui.state.rememberPageFocus
 import com.example.ui.theme.BorderSubtle
 import com.example.ui.theme.ElevatedSlate
 import com.example.ui.theme.LiveEmerald
@@ -96,10 +101,19 @@ fun ProfileScreen(
     onSwitchServer: () -> Unit,
     onOpenSettings: () -> Unit,
     onExitApp: () -> Unit,
+    cursorState: SimpleListCursorState = remember { SimpleListCursorState() },
     onBack: (() -> Unit)? = null,
 ) {
     if (onBack != null) {
         BackHandler { onBack() }
+    }
+    val (restoreFocusKey, targetFocusRequester) = rememberOneShotFocusRestorer(
+        sessionKey = "profile_screen_${activeProfile?.id}",
+        savedFocusKey = cursorState.lastFocusedKey,
+        defaultFocusKey = if (onBack != null) "profile_back_button" else "profile_switch_button",
+    )
+    val rememberProfileFocus: (String) -> Unit = { key ->
+        cursorState.lastFocusedKey = key
     }
     val notifPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -108,6 +122,7 @@ fun ProfileScreen(
     }
 
     LazyColumn(
+        state = cursorState.listState,
         modifier = Modifier
             .fillMaxSize()
             .background(ObsidianBlack),
@@ -117,7 +132,14 @@ fun ProfileScreen(
         if (onBack != null) {
             item(key = "profile_back_header") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onBack) {
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .rememberPageFocus("profile_back_button", restoreFocusKey, targetFocusRequester, rememberProfileFocus)
+                            .tvFocusHighlight(CircleShape)
+                            .testTag("profile_back_button"),
+                    ) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = TextPrimary)
                     }
                     Spacer(modifier = Modifier.width(6.dp))
@@ -156,7 +178,12 @@ fun ProfileScreen(
                             color = TextSecondary,
                         )
                     }
-                    OutlinedButton(onClick = onOpenProfileSwitcher) {
+                    OutlinedButton(
+                        onClick = onOpenProfileSwitcher,
+                        modifier = Modifier
+                            .rememberPageFocus("profile_switch_button", restoreFocusKey, targetFocusRequester, rememberProfileFocus)
+                            .tvFocusHighlight(RoundedCornerShape(24.dp)),
+                    ) {
                         Text(if (strings.isArabic) "تبديل / إضافة" else "Switch / Add")
                     }
                 }
@@ -191,10 +218,14 @@ fun ProfileScreen(
                                     Spacer(modifier = Modifier.height(8.dp))
                                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         items(itemsInList, key = { it.id }) { m ->
+                                            val wlKey = "profile_wl_${wl.id}_${m.id}"
                                             Surface(
                                                 color = MidnightSurface,
                                                 shape = RoundedCornerShape(8.dp),
-                                                modifier = Modifier.clickable { onSelectMedia(m.id) },
+                                                modifier = Modifier
+                                                    .rememberPageFocus(wlKey, restoreFocusKey, targetFocusRequester, rememberProfileFocus)
+                                                    .tvFocusHighlight(RoundedCornerShape(8.dp))
+                                                    .clickable { onSelectMedia(m.id) },
                                             ) {
                                                 Text(
                                                     m.title,
@@ -243,9 +274,12 @@ fun ProfileScreen(
                     )
                 } else {
                     watchHistory.forEach { h ->
+                        val histKey = "profile_hist_${h.mediaId}"
                         Card(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .rememberPageFocus(histKey, restoreFocusKey, targetFocusRequester, rememberProfileFocus)
+                                .tvFocusHighlight(RoundedCornerShape(12.dp))
                                 .clickable { onResumeHistory(h) },
                             colors = CardDefaults.cardColors(containerColor = ElevatedSlate),
                             shape = RoundedCornerShape(12.dp),
@@ -263,7 +297,12 @@ fun ProfileScreen(
                                         color = RoyalGold,
                                     )
                                 }
-                                IconButton(onClick = { onResumeHistory(h) }) {
+                                IconButton(
+                                    onClick = { onResumeHistory(h) },
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .tvFocusHighlight(CircleShape),
+                                ) {
                                     Icon(Icons.Default.PlayArrow, contentDescription = strings.watchNow, tint = PlexoCrimson)
                                 }
                             }
@@ -325,7 +364,10 @@ fun ProfileScreen(
                     Button(
                         onClick = onOpenSettings,
                         colors = ButtonDefaults.buttonColors(containerColor = PlexoCrimson),
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .rememberPageFocus("profile_open_settings", restoreFocusKey, targetFocusRequester, rememberProfileFocus)
+                            .tvFocusHighlight(RoundedCornerShape(24.dp)),
                     ) {
                         Icon(Icons.Default.Settings, contentDescription = null, tint = Color.White)
                         Spacer(modifier = Modifier.width(8.dp))

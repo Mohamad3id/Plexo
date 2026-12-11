@@ -93,6 +93,9 @@ import com.example.model.ServerVersion
 import com.example.ui.components.MediaPosterCard
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.tvFocusHighlight
+import com.example.ui.state.MediaDetailCursorEntry
+import com.example.ui.state.rememberOneShotFocusRestorer
+import com.example.ui.state.rememberPageFocus
 import com.example.ui.theme.BorderSubtle
 import com.example.ui.theme.ElevatedSlate
 import com.example.ui.theme.LiveEmerald
@@ -148,9 +151,10 @@ fun MediaDetailScreen(
     isFavorite: Boolean,
     favoriteIds: Set<String>,
     watchedIds: Set<String> = emptySet(),
-    listState: LazyListState = rememberLazyListState(),
-    lastFocusedKey: String? = null,
-    onRememberFocusedKey: (String) -> Unit = {},
+    cursorEntry: MediaDetailCursorEntry? = null,
+    listState: LazyListState = cursorEntry?.listState ?: rememberLazyListState(),
+    lastFocusedKey: String? = cursorEntry?.lastFocusedKey,
+    onRememberFocusedKey: (String) -> Unit = { cursorEntry?.lastFocusedKey = it },
     onBack: () -> Unit,
     onPlayMedia: (MediaItem, String?, String, Boolean) -> Unit,
     onWatchTrailer: (MediaItem) -> Unit = {},
@@ -170,12 +174,15 @@ fun MediaDetailScreen(
     var pendingResumePrompt by remember(item.id) { mutableStateOf<PendingPlayPrompt?>(null) }
     var localSelectedPerson by remember(item.id) { mutableStateOf<String?>(null) }
 
-    val restoreFocusKey = remember(item.id, lastFocusedKey) { lastFocusedKey ?: "detail_play" }
-    val targetFocusRequester = remember(item.id, restoreFocusKey) { FocusRequester() }
-    LaunchedEffect(item.id, restoreFocusKey) {
-        kotlinx.coroutines.delay(90L)
-        runCatching { targetFocusRequester.requestFocus() }
+    val rememberDetailFocus: (String) -> Unit = { key ->
+        cursorEntry?.lastFocusedKey = key
+        onRememberFocusedKey(key)
     }
+    val (restoreFocusKey, targetFocusRequester) = rememberOneShotFocusRestorer(
+        sessionKey = item.id,
+        savedFocusKey = cursorEntry?.lastFocusedKey ?: lastFocusedKey,
+        defaultFocusKey = "detail_play",
+    )
 
     val watchHistoryMap = remember(watchHistory) {
         watchHistory.associateBy { it.mediaId }
@@ -202,15 +209,17 @@ fun MediaDetailScreen(
         seriesScopedEpisodes.map { it.seasonNumber }.distinct().sorted()
     }
     var selectedSeason by remember(item.id, seasons, resumeEpisodeIndex) {
+        val savedSeason = cursorEntry?.selectedSeason?.takeIf { it in seasons }
         mutableIntStateOf(
-            seriesScopedEpisodes.getOrNull(resumeEpisodeIndex)?.seasonNumber ?: seasons.firstOrNull() ?: 1
+            savedSeason ?: seriesScopedEpisodes.getOrNull(resumeEpisodeIndex)?.seasonNumber ?: seasons.firstOrNull() ?: 1
         )
     }
     var selectedEpisodeId by remember(item.id, seriesScopedEpisodes, resumeEpisodeIndex) {
-        mutableStateOf(seriesScopedEpisodes.getOrNull(resumeEpisodeIndex)?.id)
+        val savedEp = cursorEntry?.selectedEpisodeId?.takeIf { id -> seriesScopedEpisodes.any { it.id == id } }
+        mutableStateOf(savedEp ?: seriesScopedEpisodes.getOrNull(resumeEpisodeIndex)?.id)
     }
     var selectedVersionId by remember(item.id) {
-        mutableStateOf(item.id)
+        mutableStateOf(cursorEntry?.selectedVersionId ?: item.id)
     }
     val seasonEpisodes = remember(seriesScopedEpisodes, selectedSeason) {
         seriesScopedEpisodes.filter { it.seasonNumber == selectedSeason }
@@ -274,6 +283,8 @@ fun MediaDetailScreen(
                         .padding(14.dp)
                         .clip(CircleShape)
                         .background(ObsidianBlack.copy(alpha = 0.6f))
+                        .rememberPageFocus("detail_back", restoreFocusKey, targetFocusRequester, rememberDetailFocus)
+                        .tvFocusHighlight(CircleShape, borderColor = LiveEmerald)
                         .testTag("detail_back_button"),
                 ) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
@@ -447,10 +458,14 @@ fun MediaDetailScreen(
                         )
                     }
                     OutlinedButton(
-                        onClick = { onToggleFavorite(item.id) },
+                        onClick = {
+                            rememberDetailFocus("detail_fav")
+                            onToggleFavorite(item.id)
+                        },
                         border = BorderStroke(1.dp, if (isFavorite) PlexoCrimson else BorderSubtle),
                         modifier = Modifier
                             .height(48.dp)
+                            .rememberPageFocus("detail_fav", restoreFocusKey, targetFocusRequester, rememberDetailFocus)
                             .tvFocusHighlight(RoundedCornerShape(12.dp)),
                     ) {
                         Icon(
@@ -460,10 +475,14 @@ fun MediaDetailScreen(
                         )
                     }
                     OutlinedButton(
-                        onClick = { showWatchlistDialog = true },
+                        onClick = {
+                            rememberDetailFocus("detail_watchlist")
+                            showWatchlistDialog = true
+                        },
                         border = BorderStroke(1.dp, BorderSubtle),
                         modifier = Modifier
                             .height(48.dp)
+                            .rememberPageFocus("detail_watchlist", restoreFocusKey, targetFocusRequester, rememberDetailFocus)
                             .tvFocusHighlight(RoundedCornerShape(12.dp)),
                     ) {
                         Icon(Icons.Default.BookmarkAdd, contentDescription = strings.addToWatchlist, tint = RoyalGold)
@@ -471,11 +490,13 @@ fun MediaDetailScreen(
                     if (item.type == MediaType.MOVIE && item.streamUrl.isNotBlank()) {
                         OutlinedButton(
                             onClick = {
+                                rememberDetailFocus("detail_download")
                                 onDownload(item.id, item.title, item.posterUrl, item.streamUrl, item.qualityLabel)
                             },
                             border = BorderStroke(1.dp, BorderSubtle),
                             modifier = Modifier
                                 .height(48.dp)
+                                .rememberPageFocus("detail_download", restoreFocusKey, targetFocusRequester, rememberDetailFocus)
                                 .tvFocusHighlight(RoundedCornerShape(12.dp)),
                         ) {
                             Icon(Icons.Default.Download, contentDescription = strings.downloadOffline, tint = LiveEmerald)
@@ -515,13 +536,15 @@ fun MediaDetailScreen(
                             isVerFocused = focusState.isFocused || focusState.hasFocus
                             if (isVerFocused) {
                                 selectedVersionId = ver.mediaId
-                                onRememberFocusedKey(verKey)
+                                cursorEntry?.selectedVersionId = ver.mediaId
+                                rememberDetailFocus(verKey)
                             }
                         }
                         .tvFocusHighlight(RoundedCornerShape(14.dp), borderColor = LiveEmerald)
                         .clickable {
                             selectedVersionId = ver.mediaId
-                            onRememberFocusedKey(verKey)
+                            cursorEntry?.selectedVersionId = ver.mediaId
+                            rememberDetailFocus(verKey)
                             launchMovieWithPromptCheck(
                                 item,
                                 ver.streamUrl,
@@ -593,9 +616,11 @@ fun MediaDetailScreen(
                     if (item.director.isNotBlank()) {
                         var isDirFocused by remember { mutableStateOf(false) }
                         val isDirSelected = isDirFocused || activePersonName == item.director || localSelectedPerson == item.director
+                        val dirKey = "director_${item.director}"
                         AssistChip(
                             onClick = {
                                 localSelectedPerson = item.director
+                                rememberDetailFocus(dirKey)
                                 onSelectPerson(item.director, true)
                             },
                             label = {
@@ -622,7 +647,11 @@ fun MediaDetailScreen(
                                 labelColor = if (isDirSelected) actorHighlightColor else RoyalGold,
                             ),
                             modifier = Modifier
-                                .onFocusChanged { isDirFocused = it.isFocused || it.hasFocus }
+                                .let { if (restoreFocusKey == dirKey) it.focusRequester(targetFocusRequester) else it }
+                                .onFocusChanged {
+                                    isDirFocused = it.isFocused || it.hasFocus
+                                    if (isDirFocused) rememberDetailFocus(dirKey)
+                                }
                                 .tvFocusHighlight(RoundedCornerShape(10.dp), borderColor = actorHighlightColor)
                                 .testTag("director_chip_${item.director}"),
                         )
@@ -630,9 +659,11 @@ fun MediaDetailScreen(
                     item.cast.forEach { actor ->
                         var isActorFocused by remember { mutableStateOf(false) }
                         val isActorSelected = isActorFocused || activePersonName == actor || localSelectedPerson == actor
+                        val actorKey = "actor_$actor"
                         AssistChip(
                             onClick = {
                                 localSelectedPerson = actor
+                                rememberDetailFocus(actorKey)
                                 onSelectPerson(actor, false)
                             },
                             label = {
@@ -659,7 +690,11 @@ fun MediaDetailScreen(
                                 labelColor = if (isActorSelected) actorHighlightColor else TextPrimary,
                             ),
                             modifier = Modifier
-                                .onFocusChanged { isActorFocused = it.isFocused || it.hasFocus }
+                                .let { if (restoreFocusKey == actorKey) it.focusRequester(targetFocusRequester) else it }
+                                .onFocusChanged {
+                                    isActorFocused = it.isFocused || it.hasFocus
+                                    if (isActorFocused) rememberDetailFocus(actorKey)
+                                }
                                 .tvFocusHighlight(RoundedCornerShape(10.dp), borderColor = actorHighlightColor)
                                 .testTag("actor_chip_$actor"),
                         )
@@ -678,9 +713,14 @@ fun MediaDetailScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                 ) {
                     itemsIndexed(seasons, key = { idx, s -> "season_${item.id}_${s}_$idx" }) { _, s ->
+                        val seasonKey = "season_$s"
                         FilterChip(
                             selected = selectedSeason == s,
-                            onClick = { selectedSeason = s },
+                            onClick = {
+                                selectedSeason = s
+                                cursorEntry?.selectedSeason = s
+                                rememberDetailFocus(seasonKey)
+                            },
                             label = { Text("${strings.seasonLabel} $s", fontWeight = if (selectedSeason == s) FontWeight.Bold else FontWeight.Medium) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = LiveEmerald,
@@ -688,7 +728,9 @@ fun MediaDetailScreen(
                                 containerColor = ElevatedSlate,
                                 labelColor = TextSecondary,
                             ),
-                            modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp), borderColor = LiveEmerald),
+                            modifier = Modifier
+                                .rememberPageFocus(seasonKey, restoreFocusKey, targetFocusRequester, rememberDetailFocus)
+                                .tvFocusHighlight(RoundedCornerShape(10.dp), borderColor = LiveEmerald),
                         )
                     }
                 }
@@ -716,13 +758,17 @@ fun MediaDetailScreen(
                             isEpFocused = focused
                             if (focused) {
                                 selectedEpisodeId = ep.id
-                                onRememberFocusedKey(epFocusKey)
+                                cursorEntry?.selectedSeason = selectedSeason
+                                cursorEntry?.selectedEpisodeId = ep.id
+                                rememberDetailFocus(epFocusKey)
                             }
                         }
                         .tvFocusHighlight(RoundedCornerShape(14.dp), borderColor = LiveEmerald)
                         .clickable {
                             selectedEpisodeId = ep.id
-                            onRememberFocusedKey(epFocusKey)
+                            cursorEntry?.selectedSeason = selectedSeason
+                            cursorEntry?.selectedEpisodeId = ep.id
+                            rememberDetailFocus(epFocusKey)
                             launchEpisodeWithPromptCheck(item, ep, nextEp)
                         }
                         .testTag("episode_card_${ep.id}"),

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -46,6 +47,8 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SportsSoccer
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
@@ -95,8 +98,12 @@ import com.example.model.EpgProgram
 import com.example.model.MediaItem
 import com.example.model.MediaType
 import com.example.model.PlayerEngineMode
+import com.example.model.PlexoProfileMode
 import com.example.player.PlexoPlayerFactory
 import com.example.ui.components.tvFocusHighlight
+import com.example.ui.state.LiveTvCursorState
+import com.example.ui.state.rememberOneShotFocusRestorer
+import com.example.ui.state.rememberPageFocus
 import com.example.ui.theme.BorderSubtle
 import com.example.ui.theme.ElectricSky
 import com.example.ui.theme.ErrorRose
@@ -121,6 +128,7 @@ fun LiveTvScreen(
     categoryConfigs: List<ProfileCategoryConfigEntity>,
     favoriteIds: Set<String>,
     isKidsMode: Boolean = false,
+    profileMode: PlexoProfileMode = PlexoProfileMode.ORIGINAL,
     playerEngine: PlayerEngineMode = PlayerEngineMode.ULTRA_4K,
     epgMap: Map<String, ChannelEpgSummary> = emptyMap(),
     scheduledReminderIds: Set<String> = emptySet(),
@@ -128,8 +136,9 @@ fun LiveTvScreen(
     unlockedCategories: Set<String> = emptySet(),
     initialChannelId: String? = null,
     initialCategory: String? = null,
-    bouquetListState: LazyListState = rememberLazyListState(),
-    channelListState: LazyListState = rememberLazyListState(),
+    cursorState: LiveTvCursorState? = null,
+    bouquetListState: LazyListState = cursorState?.bouquetListState ?: rememberLazyListState(),
+    channelListState: LazyListState = cursorState?.channelListState ?: rememberLazyListState(),
     onBack: () -> Unit = {},
     onOpenSmartSearch: () -> Unit = {},
     onPreviewChannelChanged: (MediaItem) -> Unit = {},
@@ -194,7 +203,16 @@ fun LiveTvScreen(
         val validCat = savedChannelFallbackCat?.takeIf { cat -> bouquetEntries.any { it.first == cat } }
         mutableStateOf(validCat ?: strings.allLabel)
     }
-    var showListsOverlay by remember { mutableStateOf(true) }
+    LaunchedEffect(bouquetEntries, strings.allLabel) {
+        if (bouquetEntries.none { it.first == selectedCategory }) {
+            selectedCategory = strings.allLabel
+        }
+    }
+    var localShowListsOverlay by remember { mutableStateOf(cursorState?.showListsOverlay ?: true) }
+    val showListsOverlay = cursorState?.showListsOverlay ?: localShowListsOverlay
+    val setShowListsOverlay: (Boolean) -> Unit = { next ->
+        if (cursorState != null) cursorState.showListsOverlay = next else localShowListsOverlay = next
+    }
 
     val filtered by produceState(
         initialValue = visibleChannels,
@@ -233,19 +251,31 @@ fun LiveTvScreen(
         filtered[(activeIndex + 1) % filtered.size]
     } else null
 
-    // Restore and keep bouquet + channel lists scrolled directly to active channel & bouquet
-    LaunchedEffect(selectedCategory, resolvedPreviewId, showListsOverlay) {
-        if (showListsOverlay) {
+    val rememberLiveFocus: (String) -> Unit = { key ->
+        cursorState?.lastFocusedKey = key
+    }
+    val defaultLiveFocusKey = resolvedPreviewId?.let { "live_channel_$it" } ?: "live_back_button"
+    val (restoreFocusKey, restoreFocusRequester) = rememberOneShotFocusRestorer(
+        sessionKey = "live_${showListsOverlay}",
+        savedFocusKey = cursorState?.lastFocusedKey,
+        defaultFocusKey = defaultLiveFocusKey,
+        isReady = !showListsOverlay || filtered.isNotEmpty() || bouquetEntries.isNotEmpty(),
+    )
+
+    // Preserve exact scroll offsets on return; only align to saved channel on initial cold entry
+    LaunchedEffect(showListsOverlay, filtered.isNotEmpty(), bouquetEntries.isNotEmpty()) {
+        if (showListsOverlay && cursorState?.hasInitializedScroll != true && (filtered.isNotEmpty() || bouquetEntries.isNotEmpty())) {
             val bqIdx = bouquetEntries.indexOfFirst { it.first == selectedCategory }
-            if (bqIdx >= 0) {
+            if (bqIdx >= 0 && bouquetListState.firstVisibleItemIndex == 0 && bouquetListState.firstVisibleItemScrollOffset == 0) {
                 runCatching { bouquetListState.scrollToItem(bqIdx) }
             }
-            if (resolvedPreviewId != null) {
+            if (resolvedPreviewId != null && channelListState.firstVisibleItemIndex == 0 && channelListState.firstVisibleItemScrollOffset == 0) {
                 val chIdx = filtered.indexOfFirst { it.id == resolvedPreviewId }
                 if (chIdx >= 0) {
                     runCatching { channelListState.scrollToItem(chIdx) }
                 }
             }
+            cursorState?.hasInitializedScroll = true
         }
     }
 
@@ -392,11 +422,15 @@ fun LiveTvScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     IconButton(
-                        onClick = onBack,
+                        onClick = {
+                            rememberLiveFocus("live_back_button")
+                            onBack()
+                        },
                         modifier = Modifier
-                            .size(44.dp)
+                            .size(48.dp)
                             .clip(CircleShape)
                             .background(MidnightSurface.copy(alpha = 0.72f))
+                            .rememberPageFocus("live_back_button", restoreFocusKey, restoreFocusRequester, rememberLiveFocus)
                             .tvFocusHighlight(CircleShape, borderColor = LiveEmerald)
                             .testTag("live_back_button"),
                     ) {
@@ -414,11 +448,15 @@ fun LiveTvScreen(
                         modifier = Modifier.weight(1f),
                     )
                     Surface(
-                        onClick = onOpenSmartSearch,
+                        onClick = {
+                            rememberLiveFocus("live_smart_search_button")
+                            onOpenSmartSearch()
+                        },
                         color = MidnightSurface.copy(alpha = 0.85f),
                         border = BorderStroke(1.dp, ElectricSky.copy(alpha = 0.65f)),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
+                            .rememberPageFocus("live_smart_search_button", restoreFocusKey, restoreFocusRequester, rememberLiveFocus)
                             .tvFocusHighlight(RoundedCornerShape(12.dp), borderColor = LiveEmerald)
                             .testTag("live_smart_search_button"),
                     ) {
@@ -445,10 +483,28 @@ fun LiveTvScreen(
                 }
             }
 
-            if (isKidsMode) {
+            val showLiveModeBanner = isKidsMode || profileMode != PlexoProfileMode.ORIGINAL
+            if (showLiveModeBanner) {
+                val (bannerText, bannerColor, bannerIcon) = when {
+                    isKidsMode || profileMode == PlexoProfileMode.KIDS -> Triple(
+                        "${strings.kidsModeBannerTitle} • ${strings.kidsModeBannerSubtitle}",
+                        LiveEmerald,
+                        Icons.Default.ChildCare,
+                    )
+                    profileMode == PlexoProfileMode.SPORTS -> Triple(
+                        "${strings.sportsModeBannerTitle} • ${strings.sportsModeBannerSubtitle}",
+                        ElectricSky,
+                        Icons.Default.SportsSoccer,
+                    )
+                    else -> Triple(
+                        "${strings.customModeBannerTitle} • ${strings.customModeBannerSubtitle}",
+                        RoyalGold,
+                        Icons.Default.Tune,
+                    )
+                }
                 Surface(
                     color = ObsidianBlack.copy(alpha = 0.52f),
-                    border = BorderStroke(1.dp, LiveEmerald.copy(alpha = 0.55f)),
+                    border = BorderStroke(1.dp, bannerColor.copy(alpha = 0.55f)),
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -458,12 +514,14 @@ fun LiveTvScreen(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(Icons.Default.ChildCare, contentDescription = null, tint = LiveEmerald)
+                        Icon(bannerIcon, contentDescription = null, tint = bannerColor)
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "${strings.kidsModeBannerTitle} • ${strings.kidsModeBannerSubtitle}",
+                            text = bannerText,
                             style = MaterialTheme.typography.labelMedium,
-                            color = LiveEmerald,
+                            color = bannerColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -524,8 +582,10 @@ fun LiveTvScreen(
                                     if (key == favFilterKey || key == strings.allLabel) label
                                     else LocalMetadataTranslator.translateLabel(label, strings.isArabic)
                                 }
+                                val bqFocusKey = "live_bouquet_$key"
                                 Surface(
                                     onClick = {
+                                        rememberLiveFocus(bqFocusKey)
                                         if (isLockedBouquet) {
                                             onRequestUnlockCategory(key)
                                         } else {
@@ -544,6 +604,7 @@ fun LiveTvScreen(
                                     shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .rememberPageFocus(bqFocusKey, restoreFocusKey, restoreFocusRequester, rememberLiveFocus)
                                         .tvFocusHighlight(RoundedCornerShape(12.dp))
                                         .testTag(if (key == favFilterKey) "live_favorites_chip" else "live_bouquet_$key"),
                                 ) {
@@ -646,8 +707,10 @@ fun LiveTvScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
+                                        val chFocusKey = "live_channel_${ch.id}"
                                         Surface(
                                             onClick = {
+                                                rememberLiveFocus(chFocusKey)
                                                 if (previewChannelId == ch.id) {
                                                     openFullscreenChannel(ch)
                                                 } else {
@@ -663,6 +726,7 @@ fun LiveTvScreen(
                                             shape = RoundedCornerShape(14.dp),
                                             modifier = Modifier
                                                 .weight(1f)
+                                                .rememberPageFocus(chFocusKey, restoreFocusKey, restoreFocusRequester, rememberLiveFocus)
                                                 .tvFocusHighlight(RoundedCornerShape(14.dp))
                                                 .testTag("live_channel_${ch.id}"),
                                         ) {
@@ -714,13 +778,18 @@ fun LiveTvScreen(
                                         }
 
                                         // Separate D-pad focusable Favorite toggle button
+                                        val favBtnKey = "live_fav_${ch.id}"
                                         Surface(
-                                            onClick = { onToggleFavorite(ch.id) },
+                                            onClick = {
+                                                rememberLiveFocus(favBtnKey)
+                                                onToggleFavorite(ch.id)
+                                            },
                                             color = if (isFav) PlexoCrimson.copy(alpha = 0.28f) else MidnightSurface.copy(alpha = 0.42f),
                                             border = BorderStroke(1.dp, if (isFav) PlexoCrimson else BorderSubtle.copy(alpha = 0.42f)),
                                             shape = RoundedCornerShape(12.dp),
                                             modifier = Modifier
                                                 .size(48.dp)
+                                                .rememberPageFocus(favBtnKey, restoreFocusKey, restoreFocusRequester, rememberLiveFocus)
                                                 .tvFocusHighlight(RoundedCornerShape(12.dp))
                                                 .testTag("live_fav_${ch.id}"),
                                         ) {
@@ -793,7 +862,7 @@ fun LiveTvScreen(
                                     IconButton(
                                         onClick = { isPreviewMuted = !isPreviewMuted },
                                         modifier = Modifier
-                                            .size(40.dp)
+                                            .size(48.dp)
                                             .clip(CircleShape)
                                             .background(MidnightSurface.copy(alpha = 0.55f))
                                             .tvFocusHighlight(CircleShape),
@@ -811,7 +880,7 @@ fun LiveTvScreen(
                                         IconButton(
                                             onClick = { onToggleFavorite(currentChannel.id) },
                                             modifier = Modifier
-                                                .size(40.dp)
+                                                .size(48.dp)
                                                 .clip(CircleShape)
                                                 .background(MidnightSurface.copy(alpha = 0.55f))
                                                 .tvFocusHighlight(CircleShape)
@@ -827,11 +896,15 @@ fun LiveTvScreen(
                                     }
 
                                     IconButton(
-                                        onClick = { showListsOverlay = !showListsOverlay },
+                                        onClick = {
+                                            rememberLiveFocus("live_toggle_overlay_button")
+                                            setShowListsOverlay(!showListsOverlay)
+                                        },
                                         modifier = Modifier
-                                            .size(40.dp)
+                                            .size(48.dp)
                                             .clip(CircleShape)
                                             .background(MidnightSurface.copy(alpha = 0.55f))
+                                            .rememberPageFocus("live_toggle_overlay_button", restoreFocusKey, restoreFocusRequester, rememberLiveFocus)
                                             .tvFocusHighlight(CircleShape)
                                             .testTag("live_toggle_overlay_button"),
                                     ) {
@@ -859,11 +932,15 @@ fun LiveTvScreen(
                                             modifier = Modifier.weight(1f),
                                         )
                                         Button(
-                                            onClick = { openFullscreenChannel(currentChannel) },
+                                            onClick = {
+                                                rememberLiveFocus("live_play_selected_fullscreen")
+                                                openFullscreenChannel(currentChannel)
+                                            },
                                             colors = ButtonDefaults.buttonColors(containerColor = PlexoCrimson),
                                             contentPadding = PaddingValues(horizontal = 12.dp),
                                             modifier = Modifier
-                                                .height(44.dp)
+                                                .heightIn(min = 48.dp)
+                                                .rememberPageFocus("live_play_selected_fullscreen", restoreFocusKey, restoreFocusRequester, rememberLiveFocus)
                                                 .tvFocusHighlight(RoundedCornerShape(10.dp))
                                                 .testTag("live_play_selected_fullscreen"),
                                         ) {
@@ -962,6 +1039,7 @@ fun LiveTvScreen(
                                                     color = if (isReminded) LiveEmerald.copy(alpha = 0.25f) else PlexoCrimson.copy(alpha = 0.25f),
                                                     shape = RoundedCornerShape(8.dp),
                                                     modifier = Modifier
+                                                        .heightIn(min = 48.dp)
                                                         .tvFocusHighlight(RoundedCornerShape(8.dp))
                                                         .testTag("epg_reminder_button"),
                                                 ) {
@@ -1019,7 +1097,7 @@ fun LiveTvScreen(
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(46.dp)
+                                        .heightIn(min = 48.dp)
                                         .tvFocusHighlight(RoundedCornerShape(12.dp))
                                         .testTag("live_prev_channel_btn"),
                                 ) {
@@ -1034,7 +1112,7 @@ fun LiveTvScreen(
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(46.dp)
+                                        .heightIn(min = 48.dp)
                                         .tvFocusHighlight(RoundedCornerShape(12.dp))
                                         .testTag("live_next_channel_btn"),
                                 ) {
@@ -1111,11 +1189,12 @@ fun LiveTvScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Button(
-                            onClick = { showListsOverlay = true },
+                            onClick = { setShowListsOverlay(true) },
                             colors = ButtonDefaults.buttonColors(containerColor = ObsidianBlack.copy(alpha = 0.72f)),
                             border = BorderStroke(1.dp, RoyalGold),
                             modifier = Modifier
                                 .height(48.dp)
+                                .rememberPageFocus("live_show_lists_btn", restoreFocusKey, restoreFocusRequester, rememberLiveFocus)
                                 .tvFocusHighlight(RoundedCornerShape(12.dp)),
                         ) {
                             Icon(Icons.Default.Visibility, contentDescription = null, tint = RoyalGold)

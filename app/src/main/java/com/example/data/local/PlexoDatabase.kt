@@ -21,7 +21,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ReleaseNotificationEntity::class,
         ProfileCategoryConfigEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = false,
 )
 abstract class PlexoDatabase : RoomDatabase() {
@@ -53,6 +53,16 @@ abstract class PlexoDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE user_profiles ADD COLUMN profileMode TEXT NOT NULL DEFAULT 'ORIGINAL'")
+                db.execSQL("ALTER TABLE user_profiles ADD COLUMN customLiveCategoriesCsv TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE user_profiles ADD COLUMN customMovieCategoriesCsv TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE user_profiles ADD COLUMN customSeriesCategoriesCsv TEXT NOT NULL DEFAULT ''")
+                db.execSQL("UPDATE user_profiles SET profileMode = 'KIDS' WHERE isKidsMode = 1")
+            }
+        }
+
         fun getInstance(context: Context): PlexoDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -60,7 +70,7 @@ abstract class PlexoDatabase : RoomDatabase() {
                     PlexoDatabase::class.java,
                     "plexo_database.db"
                 )
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { INSTANCE = it }

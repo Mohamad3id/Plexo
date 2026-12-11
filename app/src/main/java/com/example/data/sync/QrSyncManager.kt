@@ -63,6 +63,10 @@ data class SyncedProfileDto(
     val favoriteMediaIds: List<String> = emptyList(),
     val watchlists: List<SyncedWatchlistDto> = emptyList(),
     val categoryConfigs: List<SyncedCategoryConfigDto> = emptyList(),
+    val profileMode: String = "ORIGINAL",
+    val customLiveCategoriesCsv: String = "",
+    val customMovieCategoriesCsv: String = "",
+    val customSeriesCategoriesCsv: String = "",
 )
 
 @Serializable

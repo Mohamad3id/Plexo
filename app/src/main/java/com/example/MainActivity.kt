@@ -41,9 +41,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -112,9 +109,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.update.InAppUpdateState
 import com.example.model.AppLanguage
+import com.example.model.CategoryOrderHelper
 import com.example.model.MediaType
 import com.example.model.PicturePreset
 import com.example.model.PlayerEngineMode
+import com.example.model.PlexoProfileMode
 import com.example.model.RemoteColorAction
 import com.example.model.RemoteColorButton
 import com.example.ui.components.NotificationsSheet
@@ -140,6 +139,15 @@ import com.example.ui.screens.MediaDetailScreen
 import com.example.ui.screens.PlayerScreen
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.SmartSearchScreen
+import com.example.ui.screens.WhoIsWatchingScreen
+import com.example.ui.state.CatalogCursorState
+import com.example.ui.state.FavoritesCursorState
+import com.example.ui.state.HomeCursorState
+import com.example.ui.state.LiveTvCursorState
+import com.example.ui.state.MediaDetailCursorEntry
+import com.example.ui.state.SettingsCursorState
+import com.example.ui.state.SimpleListCursorState
+import com.example.ui.state.SmartSearchCursorState
 import com.example.ui.theme.BorderSubtle
 import com.example.ui.theme.ElevatedSlate
 import com.example.ui.theme.LiveEmerald
@@ -284,6 +292,11 @@ fun PlexoRootApp(
     }
     val profiles by viewModel.profiles.collectAsStateWithLifecycle()
     val activeProfile by viewModel.activeProfile.collectAsStateWithLifecycle()
+    val activeProfileMode by viewModel.activeProfileMode.collectAsStateWithLifecycle()
+    val showModeSelector by viewModel.showModeSelector.collectAsStateWithLifecycle()
+    val worldSportsEvents by viewModel.worldSportsEvents.collectAsStateWithLifecycle()
+    val isLoadingSportsEvents by viewModel.isLoadingSportsEvents.collectAsStateWithLifecycle()
+    val sportsEventsError by viewModel.sportsEventsError.collectAsStateWithLifecycle()
     val fullCatalog by viewModel.catalog.collectAsStateWithLifecycle()
     val visibleCatalog by viewModel.visibleCatalog.collectAsStateWithLifecycle()
     val catalogSearchIndex by viewModel.catalogSearchIndex.collectAsStateWithLifecycle()
@@ -339,20 +352,31 @@ fun PlexoRootApp(
     var qrInitialTab by remember { mutableStateOf(QrSheetTab.PAIR_SHOW) }
     var pendingUnlockCategory by remember { mutableStateOf<String?>(null) }
     var pendingSwitchProfileId by remember { mutableStateOf<Long?>(null) }
+    var pendingEnterFromModeSelector by remember { mutableStateOf(false) }
     var pinDialogError by remember { mutableStateOf<String?>(null) }
     var lastHomeBackPressMs by remember { mutableLongStateOf(0L) }
 
-    val homeListState = rememberLazyListState()
-    var homeLastFocusedKey by remember { mutableStateOf<String?>(null) }
-    var movieLastFocusedId by remember { mutableStateOf<String?>(null) }
-    var seriesLastFocusedId by remember { mutableStateOf<String?>(null) }
-    val detailScrollMemory = remember { mutableMapOf<String, Pair<Int, Int>>() }
-    val detailFocusMemory = remember { mutableMapOf<String, String>() }
+    val homeCursorState = remember { HomeCursorState() }
+    val movieCursorState = remember { CatalogCursorState(defaultShowSideCategories = true) }
+    val seriesCursorState = remember { CatalogCursorState(defaultShowSideCategories = true) }
+    val liveCursorState = remember { LiveTvCursorState() }
+    val favoritesCursorState = remember { FavoritesCursorState() }
+    val searchCursorState = remember { SmartSearchCursorState() }
+    val settingsCursorState = remember { SettingsCursorState() }
+    val downloadsCursorState = remember { SimpleListCursorState() }
+    val profileCursorState = remember { SimpleListCursorState() }
+    val detailCursorMemory = remember { mutableMapOf<String, MediaDetailCursorEntry>() }
 
-    val movieGridState = rememberLazyGridState()
-    val seriesGridState = rememberLazyGridState()
-    val liveBouquetListState = rememberLazyListState()
-    val liveChannelListState = rememberLazyListState()
+    val openSmartSearch: (MediaType?) -> Unit = { targetType ->
+        searchCursorState.reset(targetType)
+        searchInitialType = targetType
+        showSearchScreen = true
+    }
+    val closeSmartSearch: () -> Unit = {
+        showSearchScreen = false
+        searchInitialType = null
+        searchCursorState.reset()
+    }
 
     val unlockedVisibleCatalog = remember(visibleCatalog, lockedCategories, unlockedCategories) {
         if (lockedCategories.isEmpty()) {
@@ -406,13 +430,37 @@ fun PlexoRootApp(
             showProfileSheet = false
             showNotificationsSheet = false
             showQrPairingSheet = false
-            homeLastFocusedKey = null
-            movieLastFocusedId = null
-            seriesLastFocusedId = null
-            detailScrollMemory.clear()
-            detailFocusMemory.clear()
+            homeCursorState.reset()
+            movieCursorState.reset()
+            seriesCursorState.reset()
+            liveCursorState.reset()
+            favoritesCursorState.reset()
+            searchCursorState.reset()
+            settingsCursorState.reset()
+            downloadsCursorState.reset()
+            profileCursorState.reset()
+            detailCursorMemory.clear()
         }
         previousServerId = activeServerId
+    }
+
+    var previousProfileId by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(activeProfile?.id) {
+        val currentId = activeProfile?.id
+        if (currentId != null && previousProfileId != null && currentId != previousProfileId) {
+            homeCursorState.reset()
+            movieCursorState.reset()
+            seriesCursorState.reset()
+            liveCursorState.reset()
+            favoritesCursorState.reset()
+            searchCursorState.reset()
+            detailCursorMemory.clear()
+            pendingUnlockCategory = null
+            pinDialogError = null
+        }
+        if (currentId != null) {
+            previousProfileId = currentId
+        }
     }
 
     LaunchedEffect(activePlayback != null) {
@@ -564,8 +612,7 @@ fun PlexoRootApp(
                     showSettingsScreen = false
                     showDownloadsScreen = false
                     showProfileDetailsScreen = false
-                    searchInitialType = null
-                    showSearchScreen = true
+                    openSmartSearch(null)
                 }
             }
             RemoteColorAction.OPEN_SETTINGS -> {
@@ -643,8 +690,7 @@ fun PlexoRootApp(
                             showProfileSheet = false
                             showNotificationsSheet = false
                             showQrPairingSheet = false
-                            searchInitialType = null
-                            showSearchScreen = true
+                            openSmartSearch(null)
                             voiceSearchTriggerNonce++
                             return@onPreviewKeyEvent true
                         }
@@ -744,6 +790,46 @@ fun PlexoRootApp(
                     )
                 }
             }
+        } else if (showModeSelector) {
+            Scaffold(containerColor = ObsidianBlack) { innerPadding ->
+                Box(modifier = Modifier.padding(innerPadding)) {
+                    WhoIsWatchingScreen(
+                        strings = strings,
+                        profiles = profiles,
+                        activeProfile = activeProfile,
+                        fullCatalog = fullCatalog,
+                        onSelectProfile = { target ->
+                            val targetMode = CategoryOrderHelper.resolveProfileMode(target)
+                            val leavingKidsWithPin = activeProfileMode == PlexoProfileMode.KIDS &&
+                                targetMode != PlexoProfileMode.KIDS &&
+                                parentalPin.length == 4
+                            if (leavingKidsWithPin) {
+                                pinDialogError = null
+                                pendingEnterFromModeSelector = true
+                                pendingSwitchProfileId = target.id
+                            } else {
+                                currentTab = PlexoTab.HOME
+                                viewModel.selectProfileAndEnter(target.id)
+                            }
+                        },
+                        onCreateCustomMode = { name, emoji, colorHex, liveCats, movieCats, seriesCats ->
+                            currentTab = PlexoTab.HOME
+                            viewModel.createCustomMode(
+                                name = name,
+                                emoji = emoji,
+                                colorHex = colorHex,
+                                liveCategories = liveCats,
+                                movieCategories = movieCats,
+                                seriesCategories = seriesCats,
+                                enterImmediately = true,
+                            )
+                        },
+                        onUpdateCustomMode = viewModel::updateCustomMode,
+                        onDeleteProfile = viewModel::deleteProfile,
+                        onDismiss = viewModel::dismissModeSelector,
+                    )
+                }
+            }
         } else if (showDetailScreen) {
             val activeDetail = detailItem
             if (activeDetail == null) {
@@ -758,19 +844,8 @@ fun PlexoRootApp(
                 }
             } else {
                 val currentItemId = activeDetail.id
-                val savedDetailScroll = detailScrollMemory[currentItemId] ?: (0 to 0)
-                val detailListState = remember(currentItemId) {
-                    LazyListState(savedDetailScroll.first, savedDetailScroll.second)
-                }
-                var detailFocusedKey by remember(currentItemId) {
-                    mutableStateOf(detailFocusMemory[currentItemId])
-                }
-                DisposableEffect(currentItemId, detailListState) {
-                    onDispose {
-                        detailScrollMemory[currentItemId] =
-                            detailListState.firstVisibleItemIndex to detailListState.firstVisibleItemScrollOffset
-                        detailFocusedKey?.let { detailFocusMemory[currentItemId] = it }
-                    }
+                val detailCursorEntry = remember(currentItemId) {
+                    detailCursorMemory.getOrPut(currentItemId) { MediaDetailCursorEntry() }
                 }
                 Scaffold(containerColor = ObsidianBlack) { innerPadding ->
                     Box(modifier = Modifier.padding(innerPadding)) {
@@ -786,12 +861,7 @@ fun PlexoRootApp(
                             isFavorite = activeDetail.id in favoriteIds,
                             favoriteIds = favoriteIds,
                             watchedIds = watchedIds,
-                            listState = detailListState,
-                            lastFocusedKey = detailFocusedKey,
-                            onRememberFocusedKey = { key ->
-                                detailFocusedKey = key
-                                detailFocusMemory[currentItemId] = key
-                            },
+                            cursorEntry = detailCursorEntry,
                             activePersonName = selectedPerson?.personName,
                             onBack = { showDetailScreen = false },
                             onPlayMedia = { media, urlOverride, sub, forceRestart ->
@@ -844,6 +914,7 @@ fun PlexoRootApp(
                         appUpdateInfo = appUpdateInfo,
                         isCheckingAppUpdate = isCheckingAppUpdate,
                         appUpdateStatusMessage = appUpdateStatusMessage,
+                        cursorState = settingsCursorState,
                         onCheckForAppUpdate = { viewModel.checkForAppUpdate(manual = true) },
                         onOpenAppUpdateDialog = viewModel::openAppUpdateDialog,
                         onBack = { showSettingsScreen = false },
@@ -893,6 +964,7 @@ fun PlexoRootApp(
                     DownloadsScreen(
                         strings = strings,
                         downloads = downloads,
+                        cursorState = downloadsCursorState,
                         onPlayOffline = viewModel::playOfflineDownload,
                         onDeleteDownload = viewModel::deleteDownload,
                         onBack = { showDownloadsScreen = false },
@@ -926,14 +998,14 @@ fun PlexoRootApp(
                             showSettingsScreen = true
                         },
                         onExitApp = performExitApp,
+                        cursorState = profileCursorState,
                         onBack = { showProfileDetailsScreen = false },
                     )
                 }
             }
         } else if (showSearchScreen) {
             BackHandler {
-                showSearchScreen = false
-                searchInitialType = null
+                closeSmartSearch()
             }
             Scaffold(containerColor = ObsidianBlack) { innerPadding ->
                 Box(
@@ -949,12 +1021,10 @@ fun PlexoRootApp(
                         watchedIds = watchedIds,
                         precomputedIndex = catalogSearchIndex,
                         initialTypeFilter = searchInitialType,
+                        cursorState = searchCursorState,
                         voiceSearchTriggerNonce = voiceSearchTriggerNonce,
                         onWarmUpActors = { viewModel.warmUpVodActorsForSearch() },
-                        onBack = {
-                            showSearchScreen = false
-                            searchInitialType = null
-                        },
+                        onBack = closeSmartSearch,
                         onSelectMedia = { id ->
                             viewModel.openMediaDetail(id)
                             showDetailScreen = true
@@ -967,7 +1037,7 @@ fun PlexoRootApp(
                 }
             }
         } else if (currentTab == PlexoTab.LIVE) {
-            val isKids = activeProfile?.isKidsMode == true
+            val isKids = activeProfileMode == PlexoProfileMode.KIDS
             BackHandler {
                 when {
                     pendingUnlockCategory != null -> {
@@ -990,6 +1060,7 @@ fun PlexoRootApp(
                         categoryConfigs = categoryConfigs,
                         favoriteIds = favoriteIds,
                         isKidsMode = isKids,
+                        profileMode = activeProfileMode,
                         playerEngine = playerEngine,
                         epgMap = channelEpgMap,
                         scheduledReminderIds = epgReminderIds,
@@ -997,13 +1068,9 @@ fun PlexoRootApp(
                         unlockedCategories = unlockedCategories,
                         initialChannelId = lastLiveChannelId,
                         initialCategory = lastLiveCategory,
-                        bouquetListState = liveBouquetListState,
-                        channelListState = liveChannelListState,
+                        cursorState = liveCursorState,
                         onBack = { currentTab = PlexoTab.HOME },
-                        onOpenSmartSearch = {
-                            searchInitialType = MediaType.LIVE
-                            showSearchScreen = true
-                        },
+                        onOpenSmartSearch = { openSmartSearch(MediaType.LIVE) },
                         onPreviewChannelChanged = { ch ->
                             viewModel.setLastLiveChannel(ch.id, ch.categoryName)
                         },
@@ -1019,7 +1086,7 @@ fun PlexoRootApp(
                 }
             }
         } else if (currentTab == PlexoTab.MOVIES) {
-            val isKids = activeProfile?.isKidsMode == true
+            val isKids = activeProfileMode == PlexoProfileMode.KIDS
             BackHandler {
                 when {
                     pendingUnlockCategory != null -> {
@@ -1044,18 +1111,14 @@ fun PlexoRootApp(
                         favoriteIds = favoriteIds,
                         watchedIds = watchedIds,
                         isKidsMode = isKids,
+                        profileMode = activeProfileMode,
                         lockedCategories = lockedCategories,
                         unlockedCategories = unlockedCategories,
                         initialCategory = lastMovieCategory,
-                        gridState = movieGridState,
-                        lastFocusedItemKey = movieLastFocusedId,
-                        onRememberFocusedItem = { movieLastFocusedId = it },
+                        cursorState = movieCursorState,
                         onCategoryChanged = viewModel::setLastMovieCategory,
                         onBack = { currentTab = PlexoTab.HOME },
-                        onOpenSmartSearch = { targetType ->
-                            searchInitialType = targetType
-                            showSearchScreen = true
-                        },
+                        onOpenSmartSearch = { targetType -> openSmartSearch(targetType) },
                         onRequestUnlockCategory = { cat ->
                             pinDialogError = null
                             pendingUnlockCategory = cat
@@ -1070,7 +1133,7 @@ fun PlexoRootApp(
                 }
             }
         } else if (currentTab == PlexoTab.SERIES) {
-            val isKids = activeProfile?.isKidsMode == true
+            val isKids = activeProfileMode == PlexoProfileMode.KIDS
             BackHandler {
                 when {
                     pendingUnlockCategory != null -> {
@@ -1095,18 +1158,14 @@ fun PlexoRootApp(
                         favoriteIds = favoriteIds,
                         watchedIds = watchedIds,
                         isKidsMode = isKids,
+                        profileMode = activeProfileMode,
                         lockedCategories = lockedCategories,
                         unlockedCategories = unlockedCategories,
                         initialCategory = lastSeriesCategory,
-                        gridState = seriesGridState,
-                        lastFocusedItemKey = seriesLastFocusedId,
-                        onRememberFocusedItem = { seriesLastFocusedId = it },
+                        cursorState = seriesCursorState,
                         onCategoryChanged = viewModel::setLastSeriesCategory,
                         onBack = { currentTab = PlexoTab.HOME },
-                        onOpenSmartSearch = { targetType ->
-                            searchInitialType = targetType
-                            showSearchScreen = true
-                        },
+                        onOpenSmartSearch = { targetType -> openSmartSearch(targetType) },
                         onRequestUnlockCategory = { cat ->
                             pinDialogError = null
                             pendingUnlockCategory = cat
@@ -1125,10 +1184,7 @@ fun PlexoRootApp(
                 when {
                     showNotificationsSheet -> showNotificationsSheet = false
                     showProfileSheet -> showProfileSheet = false
-                    showSearchScreen -> {
-                        showSearchScreen = false
-                        searchInitialType = null
-                    }
+                    showSearchScreen -> closeSmartSearch()
                     currentTab != PlexoTab.HOME -> currentTab = PlexoTab.HOME
                     else -> {
                         val now = System.currentTimeMillis()
@@ -1233,16 +1289,13 @@ fun PlexoRootApp(
                             showNavTabs = showInlineTopNavTabs,
                             onOpenSearch = {
                                 if (showSearchScreen) {
-                                    showSearchScreen = false
-                                    searchInitialType = null
+                                    closeSmartSearch()
                                 } else {
-                                    searchInitialType = null
-                                    showSearchScreen = true
+                                    openSmartSearch(null)
                                 }
                             },
                             onVoiceSearch = {
-                                searchInitialType = null
-                                showSearchScreen = true
+                                openSmartSearch(null)
                                 voiceSearchTriggerNonce++
                             },
                             onOpenQrPairing = { openQrModal(QrSheetTab.PAIR_SHOW) },
@@ -1356,13 +1409,14 @@ fun PlexoRootApp(
                             }
 
                             Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                                val isKids = activeProfile?.isKidsMode == true
+                                val isKids = activeProfileMode == PlexoProfileMode.KIDS
                                 when (currentTab) {
                                     PlexoTab.FAVORITES -> FavoritesScreen(
                                         strings = strings,
                                         catalog = unlockedVisibleCatalog,
                                         favoriteIds = favoriteIds,
                                         watchedIds = watchedIds,
+                                        cursorState = favoritesCursorState,
                                         onSelectMedia = { id ->
                                             viewModel.openMediaDetail(id)
                                             showDetailScreen = true
@@ -1384,10 +1438,14 @@ fun PlexoRootApp(
                                         watchHistory = watchHistory,
                                         favoriteIds = favoriteIds,
                                         watchedIds = watchedIds,
-                                        listState = homeListState,
-                                        lastFocusedKey = homeLastFocusedKey,
-                                        onRememberFocusedKey = { homeLastFocusedKey = it },
+                                        cursorState = homeCursorState,
                                         isKidsMode = isKids,
+                                        profileMode = activeProfileMode,
+                                        worldSportsEvents = worldSportsEvents,
+                                        isLoadingSportsEvents = isLoadingSportsEvents,
+                                        sportsEventsError = sportsEventsError,
+                                        onRefreshWorldSports = viewModel::refreshWorldSportsEvents,
+                                        onSwitchWatchingMode = viewModel::openModeSelector,
                                         activeServer = activeServer,
                                         weatherInfo = weatherInfo,
                                         appUpdateInfo = appUpdateInfo,
@@ -1400,10 +1458,7 @@ fun PlexoRootApp(
                                         onPlayNow = { media -> viewModel.startPlayback(media) },
                                         onResumeHistory = { entry -> viewModel.playFromHistory(entry) },
                                         onToggleFavorite = viewModel::toggleFavorite,
-                                        onOpenSmartSearch = {
-                                            searchInitialType = null
-                                            showSearchScreen = true
-                                        },
+                                        onOpenSmartSearch = { openSmartSearch(null) },
                                         onSeeAllLive = { currentTab = PlexoTab.LIVE },
                                         onSeeAllMovies = { currentTab = PlexoTab.MOVIES },
                                         onSeeAllSeries = { currentTab = PlexoTab.SERIES },
@@ -1446,18 +1501,20 @@ fun PlexoRootApp(
                 activeProfile = activeProfile,
                 onSelectProfile = { targetId ->
                     val target = profiles.firstOrNull { it.id == targetId }
-                    val leavingKidsWithPin = activeProfile?.isKidsMode == true &&
-                        target?.isKidsMode == false &&
+                    val leavingKidsWithPin = activeProfileMode == PlexoProfileMode.KIDS &&
+                        CategoryOrderHelper.resolveProfileMode(target) != PlexoProfileMode.KIDS &&
                         parentalPin.length == 4
                     if (leavingKidsWithPin) {
                         showProfileSheet = false
                         pinDialogError = null
+                        pendingEnterFromModeSelector = false
                         pendingSwitchProfileId = targetId
                     } else {
                         viewModel.selectProfile(targetId)
                     }
                 },
                 onAddProfile = viewModel::addProfile,
+                onOpenModeSelector = viewModel::openModeSelector,
                 onDismiss = { showProfileSheet = false },
             )
         }
@@ -1493,7 +1550,13 @@ fun PlexoRootApp(
                 errorMessage = pinDialogError,
                 onSubmitPin = { entered ->
                     if (viewModel.verifyParentalPin(entered)) {
-                        viewModel.selectProfile(targetId)
+                        if (pendingEnterFromModeSelector) {
+                            currentTab = PlexoTab.HOME
+                            viewModel.selectProfileAndEnter(targetId)
+                        } else {
+                            viewModel.selectProfile(targetId)
+                        }
+                        pendingEnterFromModeSelector = false
                         pendingSwitchProfileId = null
                         pinDialogError = null
                     } else {
@@ -1501,6 +1564,7 @@ fun PlexoRootApp(
                     }
                 },
                 onDismiss = {
+                    pendingEnterFromModeSelector = false
                     pendingSwitchProfileId = null
                     pinDialogError = null
                 },

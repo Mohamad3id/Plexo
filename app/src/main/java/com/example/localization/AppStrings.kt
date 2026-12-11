@@ -5,258 +5,318 @@ import java.util.Locale
 
 class PlexoStrings(
     val isArabic: Boolean,
-    val welcomeTitle: String,
-    val welcomeSubtitle: String,
-    val setupGuideTitle: String,
-    val setupGuideAction: String,
-    val connectButton: String,
-    val demoButton: String,
-    val savedServersTitle: String,
-    val tabUserPass: String,
-    val tabCode12: String,
-    val tabM3u: String,
-    val tabServerSettings: String,
-    val serverUrlHint: String,
-    val usernameHint: String,
-    val passwordHint: String,
-    val code12Hint: String,
-    val m3uUrlHint: String,
-    val pickM3uFile: String,
-    val serverNameHint: String,
-    val navHome: String,
-    val navLive: String,
-    val navMovies: String,
-    val navSeries: String,
-    val navFavorites: String,
-    val navSearch: String,
-    val navDownloads: String,
-    val navProfile: String,
-    val appSettingsTitle: String,
-    val logoutButton: String,
-    val exitAppButton: String,
-    val refreshServerLabel: String,
-    val serverOrderedBadge: String,
-    val latestSortedBadge: String,
-    val favoritesTitle: String,
-    val favoritesEmpty: String,
-    val categoryManagerTitle: String,
-    val categoryManagerSubtitle: String,
-    val resetServerOrder: String,
-    val hiddenBadge: String,
-    val qrPairingTitle: String,
-    val qrPairingSubtitle: String,
-    val qrShowTab: String,
-    val qrScanTab: String,
-    val qrCopyLink: String,
-    val qrSendToTv: String,
-    val qrImportHere: String,
-    val qrLoginButton: String,
-    val tvRemoteReadyBadge: String,
-    val notificationsToggleLabel: String,
-    val defaultQualityLabel: String,
-    val defaultSubtitlesLabel: String,
-    val defaultAudioLabel: String,
-    val whoIsWatching: String,
-    val addProfile: String,
-    val latestAdded: String,
-    val continueWatching: String,
-    val liveChannelsNow: String,
-    val moviesSection: String,
-    val seriesSection: String,
-    val watchNow: String,
-    val addToFavorites: String,
-    val removeFromFavorites: String,
-    val addToWatchlist: String,
-    val downloadOffline: String,
-    val serverVersionsTitle: String,
-    val similarTitles: String,
-    val castAndDirector: String,
-    val directorLabel: String,
-    val episodesTitle: String,
-    val seasonLabel: String,
-    val smartSearchHint: String,
-    val filterGenre: String,
-    val filterYear: String,
-    val filterRating: String,
-    val searchByTitles: String,
-    val searchByPeople: String,
-    val allLabel: String,
-    val downloadsTitle: String,
-    val downloadsEmpty: String,
-    val watchHistoryTitle: String,
-    val clearHistory: String,
-    val profilesSectionTitle: String,
-    val watchlistsSectionTitle: String,
-    val createWatchlist: String,
-    val notificationsTitle: String,
-    val checkNewReleases: String,
-    val languageTitle: String,
-    val switchServer: String,
-    val qualityLabel: String,
-    val audioDubbingLabel: String,
-    val subtitlesLabel: String,
-    val playbackSpeedLabel: String,
-    val pictureEnhanceLabel: String,
-    val technicalSignatureTitle: String,
-    val sortModeServer: String,
-    val sortModeLatest: String,
-    val sortModeAlpha: String,
-    val sortModeRating: String,
-    val pickedForYouTitle: String,
-    val latestMoviesTitle: String,
-    val latestSeriesTitle: String,
-    val channelFavoritesTitle: String,
-    val movieFavoritesTitle: String,
-    val seriesFavoritesTitle: String,
-    val kidsModeBannerTitle: String,
-    val kidsModeBannerSubtitle: String,
-    val qrShareAppTab: String,
-    val qrShareAppTitle: String,
-    val qrShareAppSubtitle: String,
-    val shareLinkAction: String,
-    val currentChannelLabel: String,
-    val previousChannelLabel: String,
-    val nextChannelLabel: String,
-    val channelListTitle: String,
-    val fullscreenModeLabel: String,
-    val netflixNewBadge: String,
-    val moreInfoLabel: String,
-    val bouquetsTitle: String,
-    val editChannelsTitle: String,
-    val epgNowLabel: String,
-    val epgNextLabel: String,
-    val epgRemindMe: String,
-    val epgReminderSet: String,
-    val nextEpisodeInLabel: String,
-    val playNextNowLabel: String,
-    val cancelLabel: String,
-    val pipModeLabel: String,
-    val subtitleSizeLabel: String,
-    val subtitleColorLabel: String,
-    val parentalControlTitle: String,
-    val parentalControlSubtitle: String,
-    val enterPinTitle: String,
-    val setPinTitle: String,
-    val pinMismatchError: String,
-    val lockedBadge: String,
-    val voiceSearchLabel: String,
-    val serverSpeedTitle: String,
-    val testSpeedAction: String,
-    val refreshPreserveNote: String,
-    val filterButtonLabel: String,
-    val filterSectionLabel: String,
-    val filterOriginLabel: String,
-    val originAll: String,
-    val originArabic: String,
-    val originForeign: String,
-    val originAsian: String,
-    val originIndian: String,
-    val originTurkish: String,
-    val serverActiveBadge: String,
-    val serverExpiringBadge: String,
-    val serverExpiredBadge: String,
-    val editServerTitle: String,
-    val deleteServerTitle: String,
-    val saveChangesLabel: String,
-    val openKeyboardLabel: String,
-    val hideKeyboardLabel: String,
-    val pressOkToTypeHint: String,
-    val tapAgainFullscreenHint: String,
-    val livePreviewBadge: String,
-    val pressBackAgainToExit: String,
-    val audioVolumeLabel: String,
-    val subtitlePositionLabel: String,
-    val clearFiltersLabel: String,
-    val playerEngineLabel: String,
-    val exoPlayerLabel: String,
-    val vlcPlayerLabel: String,
-    val switchServerQuickLabel: String,
-    val remainingDaysLabel: String,
-    val unlimitedSubscriptionLabel: String,
-    val weatherClearLabel: String,
-    val weatherCloudyLabel: String,
-    val weatherRainLabel: String,
-    val weatherStormLabel: String,
-    val weatherFogLabel: String,
-    val weatherSnowLabel: String,
-    val appUpdateAvailableTitle: String,
-    val currentVersionLabel: String,
-    val newVersionLabel: String,
-    val downloadUpdateAction: String,
-    val skipVersionAction: String,
-    val remindLaterAction: String,
-    val checkAppUpdatesAction: String,
-    val upToDateMessage: String,
-    val checkingUpdatesMessage: String,
-    val pickedMoviesTitle: String,
-    val pickedSeriesTitle: String,
-    val systemPlayerLabel: String,
-    val moviePromoBadge: String,
-    val remoteShortcutsTitle: String,
-    val remoteShortcutsSubtitle: String,
-    val playerSettingsLabel: String,
-    val selectedEpisodeBadge: String,
-    val appThemesTitle: String,
-    val appThemesSubtitle: String,
-    val startingAppTitle: String,
-    val startingAppLoadingPrefs: String,
-    val startingAppLoadingLibrary: String,
-    val connectingFastNote: String,
-    val latestInCategoryLabel: String,
-    val bilingualSearchHint: String,
-    val voiceSearchRemoteHint: String,
-    val internetSpeedTitle: String,
-    val internetSpeedAction: String,
-    val downloadSpeedLabel: String,
-    val uploadSpeedLabel: String,
-    val pingLatencyLabel: String,
-    val jitterLabel: String,
-    val ispNetworkLabel: String,
-    val hdrReadyLabel: String,
-    val retestSpeedAction: String,
-    val screenCastTitle: String,
-    val screenCastSubtitle: String,
-    val openWirelessCastAction: String,
-    val availableDisplaysLabel: String,
-    val ultraHdrPresetLabel: String,
-    val searchMoviesOnlyHint: String,
-    val searchSeriesOnlyHint: String,
-    val backLabel: String,
-    val watchTrailerLabel: String,
-    val listeningVoiceHint: String,
-    val liveChannelControlsTitle: String,
-    val settingsCategoryAccount: String,
-    val settingsCategoryPicture: String,
-    val settingsCategoryAudio: String,
-    val settingsCategoryPlayer: String,
-    val settingsCategoryThemes: String,
-    val settingsCategoryRemote: String,
-    val settingsCategoryChannels: String,
-    val settingsCategoryNetwork: String,
-    val updateDownloadingLabel: String,
-    val updateVerifyingLabel: String,
-    val updateInstallingLabel: String,
-    val updateGrantPermissionAction: String,
-    val updatePermissionHint: String,
-    val updateWaitingConfirmHint: String,
-    val updateUninstallAndReinstallAction: String,
-    val updateTrySystemInstallerAction: String,
-    val updateSavedToDownloadsLabel: String,
-    val updateSignatureConflictGuide: String,
-    val resumeOrRestartTitle: String,
-    val resumeOrRestartMessage: String,
-    val resumeWatchingAction: String,
-    val startFromBeginningAction: String,
-    val confirmExitPlaybackTitle: String,
-    val confirmExitPlaybackMessage: String,
-    val confirmExitAction: String,
-    val continueWatchingPlaybackAction: String,
-    val smartSearchActionLabel: String,
-    val watchedPercentLabel: String,
-    val allBouquetsToggleLabel: String,
-    val ultra4kPlayerLabel: String,
-    val watchedBadgeLabel: String,
 ) {
+    val welcomeTitle: String = if (isArabic) "🎬 مرحباً بك في Plexo" else "🎬 Welcome to Plexo"
+    val welcomeSubtitle: String = if (isArabic) {
+        "منصتك السينمائية الخاصة للبث المباشر، الأفلام، والمسلسلات بجودة 4K فائقة من سيرفراتك الخاصة. ✨"
+    } else {
+        "Your private 4K cinema platform for Live TV, Movies, and Series directly from your own servers. ✨"
+    }
+    val setupGuideTitle: String = if (isArabic) "📖 دليل التشغيل السريع" else "📖 Quick Setup Guide"
+    val setupGuideAction: String = if (isArabic) "عرض دليل الإضافة" else "Open Setup Guide"
+    val connectButton: String = if (isArabic) "🚀 تسجيل الدخول والاتصال" else "🚀 Connect & Sign In"
+    val demoButton: String = if (isArabic) "🎞️ تشغيل مكتبة العرض المفتوح (تجربة فورية)" else "🎞️ Launch Open Demo Library"
+    val savedServersTitle: String = if (isArabic) "🖥️ السيرفرات المحفوظة" else "🖥️ Saved Servers"
+    val tabUserPass: String = if (isArabic) "👤 اسم وكلمة مرور" else "👤 User & Pass"
+    val tabCode12: String = if (isArabic) "🔑 كود 12 رقم" else "🔑 12-Digit Code"
+    val tabM3u: String = if (isArabic) "📄 ملف M3U" else "📄 M3U File/URL"
+    val tabServerSettings: String = if (isArabic) "⚙️ إعدادات سيرفر" else "⚙️ Server Setup"
+    val serverUrlHint: String = if (isArabic) "رابط السيرفر (مثال: http://host:8080)" else "Server URL (e.g. http://host:8080)"
+    val usernameHint: String = if (isArabic) "اسم المستخدم" else "Username"
+    val passwordHint: String = if (isArabic) "كلمة المرور" else "Password"
+    val code12Hint: String = if (isArabic) "أدخل كود التفعيل (12 رقم) — للتجربة: 123456789012" else "Enter 12-Digit Code (Demo: 123456789012)"
+    val m3uUrlHint: String = if (isArabic) "رابط قائمة M3U / M3U8" else "M3U / M3U8 Playlist URL"
+    val pickM3uFile: String = if (isArabic) "اختيار ملف M3U من الجهاز" else "Pick M3U File from Device"
+    val serverNameHint: String = if (isArabic) "اسم السيرفر (اختياري)" else "Server Name (Optional)"
+    val navHome: String = if (isArabic) "🏠 الرئيسية" else "🏠 Home"
+    val navLive: String = if (isArabic) "📺 القنوات" else "📺 Live TV"
+    val navMovies: String = if (isArabic) "🎬 الأفلام" else "🎬 Movies"
+    val navSeries: String = if (isArabic) "🎞️ المسلسلات" else "🎞️ Series"
+    val navFavorites: String = if (isArabic) "❤️ المفضلة" else "❤️ Favorites"
+    val navSearch: String = if (isArabic) "🔍 بحث" else "🔍 Search"
+    val navDownloads: String = if (isArabic) "⬇️ التحميلات" else "⬇️ Downloads"
+    val navProfile: String = if (isArabic) "👤 ملفي" else "👤 Profile"
+    val appSettingsTitle: String = if (isArabic) "⚙️ إعدادات التطبيق" else "⚙️ App Settings"
+    val logoutButton: String = if (isArabic) "🚪 تسجيل الخروج" else "🚪 Logout"
+    val exitAppButton: String = if (isArabic) "⏻ إغلاق البرنامج" else "⏻ Exit App"
+    val refreshServerLabel: String = if (isArabic) "تحديث القنوات والأفلام والمسلسلات من السيرفر" else "Refresh Channels, Movies & Series from Server"
+    val serverOrderedBadge: String = if (isArabic) "البيانات والترتيب الأصلي من السيرفر" else "Ordered Directly by Server"
+    val latestSortedBadge: String = if (isArabic) "مرتب حسب السيرفر" else "Ordered as on Server"
+    val favoritesTitle: String = if (isArabic) "قائمة المفضلة" else "Favorites List"
+    val favoritesEmpty: String = if (isArabic) "لم تضف أي قنوات أو أفلام أو مسلسلات إلى المفضلة بعد." else "No favorite channels, movies, or series saved yet."
+    val categoryManagerTitle: String = if (isArabic) "ترتيب وإخفاء القوائم حسب المستخدم" else "Category Order & Hiding per User"
+    val categoryManagerSubtitle: String = if (isArabic) "رتّب القوائم أو اخفِ أي قسم للمستخدم الحالي (القنوات • الأفلام • المسلسلات)" else "Reorder or hide lists for the active user across Channels, Movies & Series"
+    val resetServerOrder: String = if (isArabic) "استعادة ترتيب السيرفر" else "Reset Server Order"
+    val hiddenBadge: String = if (isArabic) "مخفية" else "Hidden"
+    val qrPairingTitle: String = if (isArabic) "الربط بالهاتف عبر رمز QR" else "Phone QR Pairing & Sync"
+    val qrPairingSubtitle: String = if (isArabic) "امسح الرمز بالهاتف أو الصق رابط المزامنة لربط الحساب والقوائم وملفات المستخدمين" else "Scan with your phone or paste a sync code to link lists & user profiles"
+    val qrShowTab: String = if (isArabic) "عرض رمز QR" else "Show QR Code"
+    val qrScanTab: String = if (isArabic) "مسح أو ربط من الهاتف" else "Scan / Link Phone"
+    val qrCopyLink: String = if (isArabic) "نسخ رابط الربط" else "Copy Sync Link"
+    val qrSendToTv: String = if (isArabic) "إرسال القوائم والملفات للشاشة" else "Push Lists & Profiles to TV"
+    val qrImportHere: String = if (isArabic) "استيراد الحساب والقوائم هنا" else "Import Account & Lists Here"
+    val qrLoginButton: String = if (isArabic) "الدخول والربط عبر رمز QR" else "Pair & Sign In via Phone QR"
+    val tvRemoteReadyBadge: String = if (isArabic) "متوافق مع الجوال و Google TV و Android TV و Firestick" else "Mobile, Google TV, Android TV & Firestick Ready"
+    val notificationsToggleLabel: String = if (isArabic) "تفعيل الإشعارات الفورية" else "Enable Instant Notifications"
+    val defaultQualityLabel: String = if (isArabic) "جودة البث الافتراضية" else "Default Streaming Quality"
+    val defaultSubtitlesLabel: String = if (isArabic) "لغة الترجمة الافتراضية" else "Default Subtitle Language"
+    val defaultAudioLabel: String = if (isArabic) "لغة الصوت والدبلجة الافتراضية" else "Default Audio / Dubbing"
+    val whoIsWatching: String = if (isArabic) "من يشاهد الآن؟" else "Who's Watching?"
+    val addProfile: String = if (isArabic) "إضافة مستخدم" else "Add Profile"
+    val latestAdded: String = if (isArabic) "✨ أحدث ما أضيف" else "✨ Latest Added"
+    val continueWatching: String = if (isArabic) "⏯️ آخر ما تم مشاهدته" else "⏯️ Last Watched"
+    val liveChannelsNow: String = if (isArabic) "📡 القنوات المباشرة" else "📡 Live Channels"
+    val moviesSection: String = if (isArabic) "🎬 الأفلام" else "🎬 Movies"
+    val seriesSection: String = if (isArabic) "📺 المسلسلات" else "📺 Series"
+    val watchNow: String = if (isArabic) "▶️ مشاهدة الآن" else "▶️ Watch Now"
+    val addToFavorites: String = if (isArabic) "🤍 إضافة للمفضلة" else "🤍 Add to Favorites"
+    val removeFromFavorites: String = if (isArabic) "❤️ في المفضلة" else "❤️ Favorited"
+    val addToWatchlist: String = if (isArabic) "➕ حفظ في قائمة" else "➕ Save to List"
+    val downloadOffline: String = if (isArabic) "⬇️ تحميل للمشاهدة بدون نت" else "⬇️ Download Offline"
+    val serverVersionsTitle: String = if (isArabic) "🎞️ نسخ مشابهة في السيرفر" else "🎞️ Available Versions on Server"
+    val similarTitles: String = if (isArabic) "🍿 أعمال مشابهة قد تعجبك" else "🍿 Similar Movies & Series"
+    val castAndDirector: String = if (isArabic) "🎭 الممثلون والمخرج (اضغط لعرض كل الأعمال)" else "🎭 Cast & Director (Tap for full filmography)"
+    val directorLabel: String = if (isArabic) "🎬 المخرج" else "🎬 Director"
+    val episodesTitle: String = if (isArabic) "📺 المواسم والحلقات" else "📺 Seasons & Episodes"
+    val seasonLabel: String = if (isArabic) "الموسم" else "Season"
+    val smartSearchHint: String = if (isArabic) "ابحث عن فيلم، مسلسل، ممثل، مخرج أو تصنيف..." else "Search movie, series, actor, director, or genre..."
+    val filterGenre: String = if (isArabic) "النوع" else "Genre"
+    val filterYear: String = if (isArabic) "السنة" else "Year"
+    val filterRating: String = if (isArabic) "التقييم" else "Rating"
+    val searchByTitles: String = if (isArabic) "الأعمال" else "Titles"
+    val searchByPeople: String = if (isArabic) "الممثلين والمخرجين" else "Actors & Directors"
+    val allLabel: String = if (isArabic) "الكل" else "All"
+    val downloadsTitle: String = if (isArabic) "المشاهدة دون اتصال" else "Offline Downloads"
+    val downloadsEmpty: String = if (isArabic) "لا توجد تحميلات بعد. حمّل أفلامك أو حلقاتك المفضلة للمشاهدة في أي وقت بدون إنترنت." else "No downloads yet. Save movies or episodes here to watch anytime without internet."
+    val watchHistoryTitle: String = if (isArabic) "سجل المشاهدة الكامل" else "Full Watch History"
+    val clearHistory: String = if (isArabic) "مسح السجل" else "Clear History"
+    val profilesSectionTitle: String = if (isArabic) "المستخدمون داخل الحساب" else "Profiles Under This Login"
+    val watchlistsSectionTitle: String = if (isArabic) "قوائم المشاهدة المحفوظة" else "Saved Watchlists"
+    val createWatchlist: String = if (isArabic) "إنشاء قائمة جديدة" else "Create Watchlist"
+    val notificationsTitle: String = if (isArabic) "إشعارات الحلقات والأفلام الجديدة" else "New Release & Episode Alerts"
+    val checkNewReleases: String = if (isArabic) "فحص الإصدارات الجديدة الآن" else "Check New Releases Now"
+    val languageTitle: String = if (isArabic) "لغة التطبيق والمعلومات" else "App & Metadata Language"
+    val switchServer: String = if (isArabic) "تبديل / إدارة السيرفرات" else "Switch / Manage Servers"
+    val qualityLabel: String = if (isArabic) "الدقة" else "Quality"
+    val audioDubbingLabel: String = if (isArabic) "الصوت والدبلجة" else "Audio & Dubbing"
+    val subtitlesLabel: String = if (isArabic) "الترجمة" else "Subtitles"
+    val playbackSpeedLabel: String = if (isArabic) "سرعة التشغيل" else "Playback Speed"
+    val pictureEnhanceLabel: String = if (isArabic) "تحسين دقة الصورة" else "Picture Enhancement"
+    val technicalSignatureTitle: String = if (isArabic) "التوقيع الرقمي التقني للمشروع" else "Project Technical Digital Signature"
+    val sortModeServer: String = if (isArabic) "ترتيب السيرفر" else "Server Order"
+    val sortModeLatest: String = if (isArabic) "الأحدث إضافة" else "Latest Added"
+    val sortModeAlpha: String = if (isArabic) "الترتيب الأبجدي" else "A–Z Order"
+    val sortModeRating: String = if (isArabic) "الأعلى تقييماً" else "Top Rated"
+    val pickedForYouTitle: String = if (isArabic) "✨ اخترنا لك • قد تحب مشاهدته" else "✨ Picked For You • You May Like"
+    val latestMoviesTitle: String = if (isArabic) "🆕 أحدث الأفلام المضافة" else "🆕 Latest Added Movies"
+    val latestSeriesTitle: String = if (isArabic) "🆕 أحدث المسلسلات المضافة" else "🆕 Latest Added Series"
+    val channelFavoritesTitle: String = if (isArabic) "📺 مفضلة القنوات" else "📺 Channel Favorites"
+    val movieFavoritesTitle: String = if (isArabic) "🎬 مفضلة الأفلام" else "🎬 Movie Favorites"
+    val seriesFavoritesTitle: String = if (isArabic) "🎞️ مفضلة المسلسلات" else "🎞️ Series Favorites"
+    val kidsModeBannerTitle: String = if (isArabic) "🧸 وضع الأطفال والأنيمي نشط" else "🧸 Kids & Anime Mode Active"
+    val kidsModeBannerSubtitle: String = if (isArabic) "يتم عرض قنوات وأفلام ومسلسلات الأطفال والأنيمي فقط من السيرفر ✨" else "Showing only Kids & Anime channels, movies, and series from server ✨"
+    val qrShareAppTab: String = if (isArabic) "مشاركة وتحميل التطبيق" else "Share & Download App"
+    val qrShareAppTitle: String = if (isArabic) "مشاركة التطبيق للتحميل عبر QR" else "Share App Download QR"
+    val qrShareAppSubtitle: String = if (isArabic) "امسح الرمز من أي هاتف أو تلفاز لتحميل وتثبيت Plexo فوراً" else "Scan from another phone or TV to download and install Plexo"
+    val shareLinkAction: String = if (isArabic) "مشاركة الرابط" else "Share Link"
+    val currentChannelLabel: String = if (isArabic) "القناة الحالية" else "Current Channel"
+    val previousChannelLabel: String = if (isArabic) "القناة السابقة ▲" else "Prev Channel ▲"
+    val nextChannelLabel: String = if (isArabic) "القناة التالية ▼" else "Next Channel ▼"
+    val channelListTitle: String = if (isArabic) "قائمة القنوات" else "Channel List"
+    val fullscreenModeLabel: String = if (isArabic) "ملء الشاشة" else "Fullscreen"
+    val netflixNewBadge: String = if (isArabic) "أحدث الإضافات" else "NEW RELEASE"
+    val moreInfoLabel: String = if (isArabic) "معلومات الفيلم" else "Movie Info"
+    val bouquetsTitle: String = if (isArabic) "الباقات" else "Packages"
+    val editChannelsTitle: String = if (isArabic) "تعديل القنوات والقوائم" else "Edit Channels & Lists"
+    val epgNowLabel: String = if (isArabic) "يُعرض الآن" else "Now"
+    val epgNextLabel: String = if (isArabic) "التالي" else "Up Next"
+    val epgRemindMe: String = if (isArabic) "تذكير" else "Remind"
+    val epgReminderSet: String = if (isArabic) "تم ضبط التذكير" else "Reminder Set"
+    val nextEpisodeInLabel: String = if (isArabic) "الحلقة التالية خلال" else "Next episode in"
+    val playNextNowLabel: String = if (isArabic) "تشغيل الآن" else "Play Now"
+    val cancelLabel: String = if (isArabic) "إلغاء" else "Cancel"
+    val pipModeLabel: String = if (isArabic) "صورة داخل صورة" else "Picture-in-Picture"
+    val subtitleSizeLabel: String = if (isArabic) "حجم خط الترجمة" else "Subtitle Size"
+    val subtitleColorLabel: String = if (isArabic) "لون الترجمة" else "Subtitle Color"
+    val parentalControlTitle: String = if (isArabic) "الرقابة الأبوية وقفل الباقات (PIN)" else "Parental Control & Locks (PIN)"
+    val parentalControlSubtitle: String = if (isArabic) "حماية الخروج من وضع الأطفال وقفل الباقات برمز سري من 4 أرقام" else "Protect Kids mode exit & lock bouquets with a 4-digit PIN"
+    val enterPinTitle: String = if (isArabic) "أدخل الرمز السري (4 أرقام)" else "Enter 4-Digit PIN"
+    val setPinTitle: String = if (isArabic) "تعيين رمز سري (4 أرقام)" else "Set 4-Digit PIN"
+    val pinMismatchError: String = if (isArabic) "الرمز السري غير صحيح" else "Incorrect PIN code"
+    val lockedBadge: String = if (isArabic) "مقفلة" else "Locked"
+    val voiceSearchLabel: String = if (isArabic) "بحث صوتي" else "Voice Search"
+    val serverSpeedTitle: String = if (isArabic) "فحص سرعة السيرفر وتحديث المحتوى" else "Server Speed & Content Sync"
+    val testSpeedAction: String = if (isArabic) "فحص السرعة" else "Test Speed"
+    val refreshPreserveNote: String = if (isArabic) "يحافظ التحديث على المفضلة وترتيب القوائم والرقابة الأبوية" else "Sync preserves favorites, custom category order & locks"
+    val filterButtonLabel: String = if (isArabic) "فلترة وترتيب" else "Filter & Sort"
+    val filterSectionLabel: String = if (isArabic) "القسم" else "Section"
+    val filterOriginLabel: String = if (isArabic) "المنطقة واللغة" else "Origin / Language"
+    val originAll: String = if (isArabic) "الكل" else "All"
+    val originArabic: String = if (isArabic) "عربي" else "Arabic"
+    val originForeign: String = if (isArabic) "أجنبي" else "Foreign"
+    val originAsian: String = if (isArabic) "آسيوي" else "Asian"
+    val originIndian: String = if (isArabic) "هندي" else "Indian"
+    val originTurkish: String = if (isArabic) "تركي" else "Turkish"
+    val serverActiveBadge: String = if (isArabic) "فعال" else "Active"
+    val serverExpiringBadge: String = if (isArabic) "قريب الانتهاء" else "Expiring Soon"
+    val serverExpiredBadge: String = if (isArabic) "منتهي" else "Expired"
+    val editServerTitle: String = if (isArabic) "تعديل بيانات السيرفر" else "Edit Saved Server"
+    val deleteServerTitle: String = if (isArabic) "حذف السيرفر" else "Delete Server"
+    val saveChangesLabel: String = if (isArabic) "حفظ التعديلات" else "Save Changes"
+    val openKeyboardLabel: String = if (isArabic) "لوحة المفاتيح" else "Keyboard"
+    val hideKeyboardLabel: String = if (isArabic) "إخفاء الكيبورد" else "Hide Keyboard"
+    val pressOkToTypeHint: String = if (isArabic) "اضغط OK للكتابة" else "Press OK to edit"
+    val tapAgainFullscreenHint: String = if (isArabic) "اضغط مرة أخرى على القناة للتشغيل بملء الشاشة" else "Click again to open Fullscreen"
+    val livePreviewBadge: String = if (isArabic) "معاينة مباشرة" else "Live Preview"
+    val pressBackAgainToExit: String = if (isArabic) "اضغط رجوع مرة أخرى للخروج من التطبيق" else "Press Back again to exit Plexo"
+    val audioVolumeLabel: String = if (isArabic) "مستوى الصوت" else "Volume Level"
+    val subtitlePositionLabel: String = if (isArabic) "موضع الترجمة" else "Subtitle Position"
+    val clearFiltersLabel: String = if (isArabic) "إعادة ضبط الفلتر" else "Reset Filters"
+    val playerEngineLabel: String = if (isArabic) "مشغل الفيديو" else "Player Engine"
+    val exoPlayerLabel: String = if (isArabic) "ExoPlayer (رئيسي)" else "ExoPlayer (Primary)"
+    val vlcPlayerLabel: String = if (isArabic) "مشغل VLC" else "VLC Player"
+    val switchServerQuickLabel: String = if (isArabic) "تبديل السيرفر" else "Switch Server"
+    val remainingDaysLabel: String = if (isArabic) "المتبقي" else "Remaining"
+    val unlimitedSubscriptionLabel: String = if (isArabic) "اشتراك فعال" else "Active Plan"
+    val weatherClearLabel: String = if (isArabic) "صافي" else "Clear"
+    val weatherCloudyLabel: String = if (isArabic) "غائم" else "Cloudy"
+    val weatherRainLabel: String = if (isArabic) "ممطر" else "Rain"
+    val weatherStormLabel: String = if (isArabic) "عاصف" else "Storm"
+    val weatherFogLabel: String = if (isArabic) "ضباب" else "Fog"
+    val weatherSnowLabel: String = if (isArabic) "ثلجي" else "Snow"
+    val appUpdateAvailableTitle: String = if (isArabic) "يتوفر تحديث جديد لتطبيق Plexo" else "New Plexo App Update Available"
+    val currentVersionLabel: String = if (isArabic) "الإصدار الحالي" else "Current Version"
+    val newVersionLabel: String = if (isArabic) "الإصدار الجديد" else "New Version"
+    val downloadUpdateAction: String = if (isArabic) "تحميل وتحديث الآن" else "Download & Update"
+    val skipVersionAction: String = if (isArabic) "تجاهل هذا الإصدار" else "Skip Version"
+    val remindLaterAction: String = if (isArabic) "لاحقاً" else "Later"
+    val checkAppUpdatesAction: String = if (isArabic) "فحص تحديثات التطبيق" else "Check for App Updates"
+    val upToDateMessage: String = if (isArabic) "أنت تستخدم أحدث إصدار من التطبيق بالفعل" else "You are already running the latest app version"
+    val checkingUpdatesMessage: String = if (isArabic) "جاري التحقق من التحديثات..." else "Checking for updates..."
+    val pickedMoviesTitle: String = if (isArabic) "🎬 اخترنا لك • أفلام" else "🎬 Picked For You • Movies"
+    val pickedSeriesTitle: String = if (isArabic) "📺 اخترنا لك • مسلسلات" else "📺 Picked For You • Series"
+    val systemPlayerLabel: String = if (isArabic) "مشغل الجهاز الأساسي" else "Built-in System Player"
+    val moviePromoBadge: String = if (isArabic) "🎬 برومو ومعلومات الفيلم" else "🎬 Movie Promo & Arabic Info"
+    val remoteShortcutsTitle: String = if (isArabic) "🎛️ اختصارات أزرار الريموت الملونة" else "🎛️ TV Remote Color Button Shortcuts"
+    val remoteShortcutsSubtitle: String = if (isArabic) "خصّص وظائف الأزرار الملونة (الأحمر، الأخضر، الأصفر، الأزرق) للعمل في كل أنحاء التطبيق" else "Customize Red, Green, Yellow, and Blue remote buttons across the entire app"
+    val playerSettingsLabel: String = if (isArabic) "🎛️ إعدادات المشغل" else "🎛️ Player Settings"
+    val selectedEpisodeBadge: String = if (isArabic) "✅ محدد" else "✅ Selected"
+    val appThemesTitle: String = if (isArabic) "🎨 ثيمات وموديلات التطبيق" else "🎨 App Themes & Streaming Styles"
+    val appThemesSubtitle: String = if (isArabic) "اختر الموديل المفضل (نتفليكس، برايم فيديو، شاهد VIP، ديزني+) لتغيير الألوان والأيقونات والتصميم ✨" else "Switch between Netflix, Prime Video, Shahid VIP, Disney+ and studio palettes ✨"
+    val startingAppTitle: String = if (isArabic) "🎬 يتم تشغيل التطبيق..." else "🎬 Starting Plexo..."
+    val startingAppLoadingPrefs: String = if (isArabic) "🎨 جاري تجهيز المظهر والإعدادات..." else "🎨 Loading theme & preferences..."
+    val startingAppLoadingLibrary: String = if (isArabic) "📚 جاري فتح المكتبة والقنوات..." else "📚 Preparing channels & library..."
+    val connectingFastNote: String = if (isArabic) "⚡ جاري الاتصال السريع وجلب قوائم السيرفر..." else "⚡ Fast connecting & loading server lists..."
+    val latestInCategoryLabel: String = if (isArabic) "🆕 أحدث ما أضيف في هذا التصنيف" else "🆕 Recently Added in This Category"
+    val bilingualSearchHint: String = if (isArabic) "🌐 بحث ذكي ثنائي اللغة (العربية والإنكليزية)" else "🌐 Bilingual Arabic & English Search"
+    val voiceSearchRemoteHint: String = if (isArabic) "🎙️ مدمج مع زر البحث الصوتي في الريموت" else "🎙️ Synced with TV Remote Search Key"
+    val internetSpeedTitle: String = if (isArabic) "🌐 اختبار سرعة الإنترنت ومعلومات الشبكة" else "🌐 Internet Speed Test & Network Info"
+    val internetSpeedAction: String = if (isArabic) "⚡ فحص سرعة الإنترنت" else "⚡ Internet Speed Test"
+    val downloadSpeedLabel: String = if (isArabic) "سرعة التحميل" else "Download Speed"
+    val uploadSpeedLabel: String = if (isArabic) "سرعة الرفع" else "Upload Speed"
+    val pingLatencyLabel: String = if (isArabic) "البينغ والاستجابة" else "Ping Latency"
+    val jitterLabel: String = if (isArabic) "تذبذب الشبكة" else "Network Jitter"
+    val ispNetworkLabel: String = if (isArabic) "مزود الخدمة والشبكة" else "ISP & Connection Info"
+    val hdrReadyLabel: String = if (isArabic) "جاهزية البث 4K / HDR" else "4K / 8K HDR Readiness"
+    val retestSpeedAction: String = if (isArabic) "🔄 بدء / إعادة الاختبار" else "🔄 Start / Retest Speed"
+    val screenCastTitle: String = if (isArabic) "📺 مشاركة الشاشة إلى التلفاز (Samsung / LG)" else "📺 Screen Cast to Smart TV (Samsung / LG)"
+    val screenCastSubtitle: String = if (isArabic) "عرض شاشة الجوال لاسلكياً على شاشات سامسونج و إل جي والتلفاز الذكي" else "Wirelessly mirror or cast your mobile screen to Samsung, LG & Smart TVs"
+    val openWirelessCastAction: String = if (isArabic) "📡 فتح مشاركة الشاشة اللاسلكية" else "📡 Open Wireless Cast / Smart View"
+    val availableDisplaysLabel: String = if (isArabic) "الشاشات والأجهزة المكتشفة" else "Detected Displays & Receivers"
+    val ultraHdrPresetLabel: String = if (isArabic) "✨ HDR فائق الدقة" else "✨ Ultra HDR"
+    val searchMoviesOnlyHint: String = if (isArabic) "🔍 ابحث في الأفلام فقط (اسم، ممثل، مخرج، نوع، تقييم، سنة) بالعربية أو الإنكليزية..." else "🔍 Search Movies only (title, actor, director, genre, rating, year) in Arabic or English..."
+    val searchSeriesOnlyHint: String = if (isArabic) "🔍 ابحث في المسلسلات فقط (اسم، ممثل، مخرج، نوع، تقييم، سنة) بالعربية أو الإنكليزية..." else "🔍 Search Series only (title, actor, director, genre, rating, year) in Arabic or English..."
+    val backLabel: String = if (isArabic) "رجوع" else "Back"
+    val watchTrailerLabel: String = if (isArabic) "🎥 مشاهدة البرومو" else "🎥 Watch Trailer"
+    val listeningVoiceHint: String = if (isArabic) "🎙️ جاري الاستماع... تحدث الآن" else "🎙️ Listening... Speak now"
+    val liveChannelControlsTitle: String = if (isArabic) "🎛️ تحكم القناة: الصوت والترجمة وجودة الصورة" else "🎛️ Channel Controls: Audio, Subtitles & Picture"
+    val settingsCategoryAccount: String = if (isArabic) "👤 الحساب والملفات" else "👤 Account & Profiles"
+    val settingsCategoryPicture: String = if (isArabic) "🖼️ الصورة و HDR" else "🖼️ Picture & HDR"
+    val settingsCategoryAudio: String = if (isArabic) "🔊 الصوت والترجمة" else "🔊 Audio & Subtitles"
+    val settingsCategoryPlayer: String = if (isArabic) "▶️ المشغل والجودة" else "▶️ Player & Quality"
+    val settingsCategoryThemes: String = if (isArabic) "🎨 الثيمات واللغة" else "🎨 Themes & Language"
+    val settingsCategoryRemote: String = if (isArabic) "🎛️ اختصارات الريموت" else "🎛️ Remote Shortcuts"
+    val settingsCategoryChannels: String = if (isArabic) "📺 القنوات والرقابة" else "📺 Channels & Parental"
+    val settingsCategoryNetwork: String = if (isArabic) "🌐 الإنترنت والتحديثات" else "🌐 Network & Updates"
+    val updateDownloadingLabel: String = if (isArabic) "⬇️ جاري تحميل التحديث داخل التطبيق..." else "⬇️ Downloading update inside Plexo..."
+    val updateVerifyingLabel: String = if (isArabic) "🛡️ جاري فحص التحديث والتحقق من التوقيع والمعمارية..." else "🛡️ Verifying APK signature & ABI..."
+    val updateInstallingLabel: String = if (isArabic) "⚙️ جاري تثبيت التحديث داخل التطبيق..." else "⚙️ Installing update inside app..."
+    val updateGrantPermissionAction: String = if (isArabic) "السماح بالتثبيت من هذا التطبيق" else "Allow App Updates Permission"
+    val updatePermissionHint: String = if (isArabic) "يرجى تفعيل إذن تثبيت التطبيقات من Plexo ليكتمل التحديث تلقائياً داخل التطبيق." else "Enable 'Install unknown apps' for Plexo to complete the in-app update."
+    val updateWaitingConfirmHint: String = if (isArabic) "أكد التثبيت في نافذة النظام لإتمام التحديث." else "Confirm the installation prompt to finish updating."
+    val updateUninstallAndReinstallAction: String = if (isArabic) "إزالة النسخة القديمة وتثبيت التحديث" else "Uninstall Old Build & Install"
+    val updateTrySystemInstallerAction: String = if (isArabic) "التثبيت عبر مثبت الحزم البديل" else "Open Alternative Installer"
+    val updateSavedToDownloadsLabel: String = if (isArabic) "تم حفظ نسخة التحديث في مجلد التنزيلات:" else "Update APK saved to:"
+    val updateSignatureConflictGuide: String = if (isArabic) {
+        "يحدث تعارض التوقيع عندما تكون النسخة المثبتة موقّعة بمفتاح بناء مختلف عن التحديث الرسمي. بعد إزالة النسخة القديمة، افتح الملف المحفوظ في التنزيلات لإتمام التثبيت."
+    } else {
+        "A signature conflict occurs when the installed build uses a different signing key from the official release. Uninstall the old build first, then install the saved APK from Downloads."
+    }
+    val resumeOrRestartTitle: String = if (isArabic) "⏯️ استئناف المشاهدة" else "⏯️ Resume Playback"
+    val resumeOrRestartMessage: String = if (isArabic) "وصلت سابقاً إلى {0} في \"{1}\". هل تريد متابعة المشاهدة أم البدء من جديد؟" else "You previously reached {0} in \"{1}\". Continue watching or start from beginning?"
+    val resumeWatchingAction: String = if (isArabic) "▶️ متابعة المشاهدة" else "▶️ Resume Watching"
+    val startFromBeginningAction: String = if (isArabic) "🔄 البدء من جديد" else "🔄 Start from Beginning"
+    val confirmExitPlaybackTitle: String = if (isArabic) "🚪 تأكيد الخروج من المشاهدة" else "🚪 Confirm Exit Playback"
+    val confirmExitPlaybackMessage: String = if (isArabic) "هل تريد الخروج من المشاهدة وحفظ موقعك الحالي والعودة إلى الصفحة السابقة؟" else "Do you want to exit playback, save your progress, and return to the previous page?"
+    val confirmExitAction: String = if (isArabic) "🔙 العودة للصفحة السابقة" else "🔙 Back to Previous Page"
+    val continueWatchingPlaybackAction: String = if (isArabic) "▶️ البقاء ومتابعة المشاهدة" else "▶️ Stay & Continue"
+    val smartSearchActionLabel: String = if (isArabic) "⚡ البحث الذكي" else "⚡ Smart Search"
+    val watchedPercentLabel: String = if (isArabic) "المُشاهد" else "Watched"
+    val allBouquetsToggleLabel: String = if (isArabic) "📚 الباقات والأقسام" else "📚 Bouquets & Sections"
+    val ultra4kPlayerLabel: String = if (isArabic) "⚡ مشغل Ultra 4K (دقة خرافية ومنع التقطيع)" else "⚡ Ultra 4K Engine (Max Clarity & Anti-Buffer)"
+    val watchedBadgeLabel: String = if (isArabic) "✓ تمت المشاهدة" else "✓ Watched"
+    val whoIsWatchingSubtitle: String = if (isArabic) "اختر وضع المشاهدة المناسب لك الآن أو أنشئ وضعاً خاصاً بك" else "Pick a watching mode — library lists and theme colors adapt automatically ✨"
+    val switchModeActionLabel: String = if (isArabic) "👥 تبديل وضع المشاهدة" else "Switch Mode"
+    val originalModeTitle: String = if (isArabic) "✨ الوضع الأصلي" else "Original Full Mode"
+    val originalModeSubtitle: String = if (isArabic) "كامل باقات القنوات والأفلام والمسلسلات في السيرفر" else "Full server Live TV, Movies & Series catalog with your selected studio theme"
+    val kidsModeTitle: String = if (isArabic) "🧸 وضع الأطفال والأنيمي" else "Kids & Anime Mode"
+    val kidsModeSubtitle: String = if (isArabic) "قنوات وأفلام ومسلسلات الأطفال والأنيمي الآمنة فقط" else "All Kids & Anime live channels, movies & series only with a cheerful kids-safe theme"
+    val sportsModeTitle: String = if (isArabic) "🏆 وضع الرياضة" else "Sports Mode"
+    val sportsModeSubtitle: String = if (isArabic) "جميع القنوات الرياضية العربية والأجنبية والأفلام والمسلسلات الرياضية" else "All Arabic & foreign sports channels, sports movies & series + World Sports Events"
+    val sportsModeBannerTitle: String = if (isArabic) "⚽ وضع الرياضة النشط" else "⚽ Sports Arena Mode Active"
+    val sportsModeBannerSubtitle: String = if (isArabic) "عرض جميع القنوات الرياضية العربية والأجنبية والأفلام والمسلسلات الرياضية مع أهم الأحداث العالمية" else "Showing Arabic & international sports channels, sports movies & sports series only 🏆"
+    val customModeTitle: String = if (isArabic) "🎨 وضع خاص" else "Custom Mode"
+    val customModeSubtitle: String = if (isArabic) "وضع مخصص بالباقات التي تختارها بنفسك" else "Curated Live TV, Movies & Series bouquets chosen by you"
+    val customModeBannerTitle: String = if (isArabic) "🎯 وضع خاص مخصص" else "✨ Custom Mode Active"
+    val customModeBannerSubtitle: String = if (isArabic) "عرض الباقات المختارة فقط في القنوات والأفلام والمسلسلات" else "Showing only the bouquets selected for this custom mode 🎯"
+    val addCustomModeButton: String = if (isArabic) "➕ إضافة وضع خاص" else "Add Custom Mode"
+    val editCustomModeAction: String = if (isArabic) "✏️ تعديل الوضع" else "Edit Bouquets"
+    val customModeExplainTitle: String = if (isArabic) "✨ إنشاء وضع مشاهدة خاص بك" else "✨ What Can Custom Mode Do?"
+    val customModeExplainMessage: String = if (isArabic) {
+        "يتيح لك الوضع الخاص:\n• تسمية الوضع بالاسم والرمز الذي تفضله.\n• اختيار باقات القنوات المباشرة التي تريد ظهورها فقط.\n• تحديد باقات الأفلام وباقات المسلسلات الخاصة بهذا الوضع.\n• عزل المفضلة وسجل المشاهدة داخل هذا الوضع لخصوصية وتجربة تناسبك أو تناسب أفراد عائلتك."
+    } else {
+        "Custom Mode lets you:\n• Name your mode with any title, emoji, and badge color.\n• Pick only specific Live TV channel bouquets.\n• Pick only specific Movie bouquets and Series bouquets.\n• Keep Favorites, Watch History, and Watchlists completely separate."
+    }
+    val customModeExplainConfirm: String = if (isArabic) "🚀 ابدأ إنشاء الوضع الخاص" else "Got It • Create Custom Mode"
+    val customModeNameHint: String = if (isArabic) "اكتب اسم الوضع (مثلاً: باقة العائلة، دراما، أخبار...)" else "Mode Name (e.g. Cinema Night, Family Mix...)"
+    val customModePickLiveTab: String = if (isArabic) "📺 باقات القنوات" else "📺 Channel Bouquets"
+    val customModePickMoviesTab: String = if (isArabic) "🎬 باقات الأفلام" else "🎬 Movie Bouquets"
+    val customModePickSeriesTab: String = if (isArabic) "🎞️ باقات المسلسلات" else "🎞️ Series Bouquets"
+    val customModeSelectAll: String = if (isArabic) "تحديد الكل" else "Select All"
+    val customModeClearAll: String = if (isArabic) "إلغاء التحديد" else "Clear All"
+    val customModeSelectedCount: String = if (isArabic) "الباقات المختارة: {0}" else "Selected: {0}"
+    val customModeNoSelectionError: String = if (isArabic) "يرجى اختيار باقة واحدة على الأقل (قنوات أو أفلام أو مسلسلات) وكتابة اسم الوضع." else "Please enter a name and select at least one bouquet across Live, Movies, or Series"
+    val customModeCreateButton: String = if (isArabic) "✅ إنشاء الوضع والدخول" else "Create & Enter Mode"
+    val customModeSaveButton: String = if (isArabic) "💾 حفظ التعديلات" else "Save Changes"
+    val worldSportsHubTitle: String = if (isArabic) "🌍 أهم الأحداث الرياضية في العالم" else "🌍 Top World Sports Events"
+    val worldSportsHubSubtitle: String = if (isArabic) "نتائج وجدول البطولات العالمية مباشرة حسب كل لعبة" else "Live & upcoming global tournaments organized by sport"
+    val sportCatAll: String = if (isArabic) "🏆 الكل" else "🏆 All"
+    val sportCatFootball: String = if (isArabic) "⚽ كرة القدم" else "⚽ Football"
+    val sportCatBasketball: String = if (isArabic) "🏀 كرة السلة" else "🏀 Basketball"
+    val sportCatMotorsport: String = if (isArabic) "🏎️ فورمولا 1" else "🏎️ Motorsport"
+    val sportCatTennis: String = if (isArabic) "🎾 التنس" else "🎾 Tennis"
+    val sportCatCombat: String = if (isArabic) "🥊 الفنون القتالية" else "🥊 Combat"
+    val sportsLiveNowBadge: String = if (isArabic) "🔴 مباشر الآن" else "🔴 LIVE NOW"
+    val sportsScheduledBadge: String = if (isArabic) "🕒 قريباً" else "🗓️ UPCOMING"
+    val sportsFinalBadge: String = if (isArabic) "✅ انتهت" else "✅ FINAL"
+    val sportsLoadingEvents: String = if (isArabic) "جاري جلب أحدث الأحداث الرياضية العالمية..." else "Loading live global sports events..."
+    val sportsErrorEvents: String = if (isArabic) "تعذر تحديث جدول الأحداث الرياضية حالياً." else "Unable to load live sports schedule right now"
+    val sportsEmptyEvents: String = if (isArabic) "لا توجد مباريات أو أحداث مسجلة ضمن هذا التصنيف حالياً." else "No events scheduled in this sport category right now"
+    val sportsRetryAction: String = if (isArabic) "🔄 إعادة المحاولة" else "🔄 Retry"
+    val sportsQuickLiveBtn: String = if (isArabic) "📺 القنوات الرياضية" else "📺 Arabic & Foreign Sports TV"
+    val sportsQuickMoviesBtn: String = if (isArabic) "🎬 أفلام رياضية" else "🎬 Sports Movies"
+    val sportsQuickSeriesBtn: String = if (isArabic) "🎞️ مسلسلات رياضية" else "🎞️ Sports Series"
+
     override fun equals(other: Any?): Boolean =
         this === other || (other is PlexoStrings && other.isArabic == isArabic)
 
@@ -269,516 +329,5 @@ fun resolveStrings(appLanguage: AppLanguage): PlexoStrings {
         AppLanguage.ENGLISH -> false
         AppLanguage.SYSTEM -> Locale.getDefault().language.equals("ar", ignoreCase = true)
     }
-
-    return if (isArabic) {
-        PlexoStrings(
-            isArabic = true,
-            welcomeTitle = "🎬 مرحباً بك في Plexo",
-            welcomeSubtitle = "منصتك السينمائية الخاصة للبث المباشر، الأفلام، والمسلسلات بجودة 4K فائقة من سيرفراتك الخاصة. ✨",
-            setupGuideTitle = "📖 دليل التشغيل السريع",
-            setupGuideAction = "عرض دليل الإضافة",
-            connectButton = "🚀 تسجيل الدخول والاتصال",
-            demoButton = "🎞️ تشغيل مكتبة العرض المفتوح (تجربة فورية)",
-            savedServersTitle = "🖥️ السيرفرات المحفوظة",
-            tabUserPass = "👤 اسم وكلمة مرور",
-            tabCode12 = "🔑 كود 12 رقم",
-            tabM3u = "📄 ملف M3U",
-            tabServerSettings = "⚙️ إعدادات سيرفر",
-            serverUrlHint = "رابط السيرفر (مثال: http://host:8080)",
-            usernameHint = "اسم المستخدم",
-            passwordHint = "كلمة المرور",
-            code12Hint = "أدخل كود التفعيل (12 رقم) — للتجربة: 123456789012",
-            m3uUrlHint = "رابط قائمة M3U / M3U8",
-            pickM3uFile = "اختيار ملف M3U من الجهاز",
-            serverNameHint = "اسم السيرفر (اختياري)",
-            navHome = "🏠 الرئيسية",
-            navLive = "📺 القنوات",
-            navMovies = "🎬 الأفلام",
-            navSeries = "🎞️ المسلسلات",
-            navFavorites = "❤️ المفضلة",
-            navSearch = "🔍 بحث",
-            navDownloads = "⬇️ التحميلات",
-            navProfile = "👤 ملفي",
-            appSettingsTitle = "⚙️ إعدادات التطبيق",
-            logoutButton = "🚪 تسجيل الخروج",
-            exitAppButton = "⏻ إغلاق البرنامج",
-            refreshServerLabel = "تحديث القنوات والأفلام والمسلسلات من السيرفر",
-            serverOrderedBadge = "البيانات والترتيب الأصلي من السيرفر",
-            latestSortedBadge = "مرتب حسب السيرفر",
-            favoritesTitle = "قائمة المفضلة",
-            favoritesEmpty = "لم تضف أي قنوات أو أفلام أو مسلسلات إلى المفضلة بعد.",
-            categoryManagerTitle = "ترتيب وإخفاء القوائم حسب المستخدم",
-            categoryManagerSubtitle = "رتّب القوائم أو اخفِ أي قسم للمستخدم الحالي (القنوات • الأفلام • المسلسلات)",
-            resetServerOrder = "استعادة ترتيب السيرفر",
-            hiddenBadge = "مخفية",
-            qrPairingTitle = "الربط بالهاتف عبر رمز QR",
-            qrPairingSubtitle = "امسح الرمز بالهاتف أو الصق رابط المزامنة لربط الحساب والقوائم وملفات المستخدمين",
-            qrShowTab = "عرض رمز QR",
-            qrScanTab = "مسح أو ربط من الهاتف",
-            qrCopyLink = "نسخ رابط الربط",
-            qrSendToTv = "إرسال القوائم والملفات للشاشة",
-            qrImportHere = "استيراد الحساب والقوائم هنا",
-            qrLoginButton = "الدخول والربط عبر رمز QR",
-            tvRemoteReadyBadge = "متوافق مع الجوال و Google TV و Android TV و Firestick",
-            notificationsToggleLabel = "تفعيل الإشعارات الفورية",
-            defaultQualityLabel = "جودة البث الافتراضية",
-            defaultSubtitlesLabel = "لغة الترجمة الافتراضية",
-            defaultAudioLabel = "لغة الصوت والدبلجة الافتراضية",
-            whoIsWatching = "من يشاهد الآن؟",
-            addProfile = "إضافة مستخدم",
-            latestAdded = "✨ أحدث ما أضيف",
-            continueWatching = "⏯️ آخر ما تم مشاهدته",
-            liveChannelsNow = "📡 القنوات المباشرة",
-            moviesSection = "🎬 الأفلام",
-            seriesSection = "📺 المسلسلات",
-            watchNow = "▶️ مشاهدة الآن",
-            addToFavorites = "🤍 إضافة للمفضلة",
-            removeFromFavorites = "❤️ في المفضلة",
-            addToWatchlist = "➕ حفظ في قائمة",
-            downloadOffline = "⬇️ تحميل للمشاهدة بدون نت",
-            serverVersionsTitle = "🎞️ نسخ مشابهة في السيرفر",
-            similarTitles = "🍿 أعمال مشابهة قد تعجبك",
-            castAndDirector = "🎭 الممثلون والمخرج (اضغط لعرض كل الأعمال)",
-            directorLabel = "🎬 المخرج",
-            episodesTitle = "📺 المواسم والحلقات",
-            seasonLabel = "الموسم",
-            smartSearchHint = "ابحث عن فيلم، مسلسل، ممثل، مخرج أو تصنيف...",
-            filterGenre = "النوع",
-            filterYear = "السنة",
-            filterRating = "التقييم",
-            searchByTitles = "الأعمال",
-            searchByPeople = "الممثلين والمخرجين",
-            allLabel = "الكل",
-            downloadsTitle = "المشاهدة دون اتصال",
-            downloadsEmpty = "لا توجد تحميلات بعد. حمّل أفلامك أو حلقاتك المفضلة للمشاهدة في أي وقت بدون إنترنت.",
-            watchHistoryTitle = "سجل المشاهدة الكامل",
-            clearHistory = "مسح السجل",
-            profilesSectionTitle = "المستخدمون داخل الحساب",
-            watchlistsSectionTitle = "قوائم المشاهدة المحفوظة",
-            createWatchlist = "إنشاء قائمة جديدة",
-            notificationsTitle = "إشعارات الحلقات والأفلام الجديدة",
-            checkNewReleases = "فحص الإصدارات الجديدة الآن",
-            languageTitle = "لغة التطبيق والمعلومات",
-            switchServer = "تبديل / إدارة السيرفرات",
-            qualityLabel = "الدقة",
-            audioDubbingLabel = "الصوت والدبلجة",
-            subtitlesLabel = "الترجمة",
-            playbackSpeedLabel = "سرعة التشغيل",
-            pictureEnhanceLabel = "تحسين دقة الصورة",
-            technicalSignatureTitle = "التوقيع الرقمي التقني للمشروع",
-            sortModeServer = "ترتيب السيرفر",
-            sortModeLatest = "الأحدث إضافة",
-            sortModeAlpha = "الترتيب الأبجدي",
-            sortModeRating = "الأعلى تقييماً",
-            pickedForYouTitle = "✨ اخترنا لك • قد تحب مشاهدته",
-            latestMoviesTitle = "🆕 أحدث الأفلام المضافة",
-            latestSeriesTitle = "🆕 أحدث المسلسلات المضافة",
-            channelFavoritesTitle = "📺 مفضلة القنوات",
-            movieFavoritesTitle = "🎬 مفضلة الأفلام",
-            seriesFavoritesTitle = "🎞️ مفضلة المسلسلات",
-            kidsModeBannerTitle = "🧸 وضع الأطفال والأنيمي نشط",
-            kidsModeBannerSubtitle = "يتم عرض قنوات وأفلام ومسلسلات الأطفال والأنيمي فقط من السيرفر ✨",
-            qrShareAppTab = "مشاركة وتحميل التطبيق",
-            qrShareAppTitle = "مشاركة التطبيق للتحميل عبر QR",
-            qrShareAppSubtitle = "امسح الرمز من أي هاتف أو تلفاز لتحميل وتثبيت Plexo فوراً",
-            shareLinkAction = "مشاركة الرابط",
-            currentChannelLabel = "القناة الحالية",
-            previousChannelLabel = "القناة السابقة ▲",
-            nextChannelLabel = "القناة التالية ▼",
-            channelListTitle = "قائمة القنوات",
-            fullscreenModeLabel = "ملء الشاشة",
-            netflixNewBadge = "أحدث الإضافات",
-            moreInfoLabel = "معلومات الفيلم",
-            bouquetsTitle = "الباقات",
-            editChannelsTitle = "تعديل القنوات والقوائم",
-            epgNowLabel = "يُعرض الآن",
-            epgNextLabel = "التالي",
-            epgRemindMe = "تذكير",
-            epgReminderSet = "تم ضبط التذكير",
-            nextEpisodeInLabel = "الحلقة التالية خلال",
-            playNextNowLabel = "تشغيل الآن",
-            cancelLabel = "إلغاء",
-            pipModeLabel = "صورة داخل صورة",
-            subtitleSizeLabel = "حجم خط الترجمة",
-            subtitleColorLabel = "لون الترجمة",
-            parentalControlTitle = "الرقابة الأبوية وقفل الباقات (PIN)",
-            parentalControlSubtitle = "حماية الخروج من وضع الأطفال وقفل الباقات برمز سري من 4 أرقام",
-            enterPinTitle = "أدخل الرمز السري (4 أرقام)",
-            setPinTitle = "تعيين رمز سري (4 أرقام)",
-            pinMismatchError = "الرمز السري غير صحيح",
-            lockedBadge = "مقفلة",
-            voiceSearchLabel = "بحث صوتي",
-            serverSpeedTitle = "فحص سرعة السيرفر وتحديث المحتوى",
-            testSpeedAction = "فحص السرعة",
-            refreshPreserveNote = "يحافظ التحديث على المفضلة وترتيب القوائم والرقابة الأبوية",
-            filterButtonLabel = "فلترة وترتيب",
-            filterSectionLabel = "القسم",
-            filterOriginLabel = "المنطقة واللغة",
-            originAll = "الكل",
-            originArabic = "عربي",
-            originForeign = "أجنبي",
-            originAsian = "آسيوي",
-            originIndian = "هندي",
-            originTurkish = "تركي",
-            serverActiveBadge = "فعال",
-            serverExpiringBadge = "قريب الانتهاء",
-            serverExpiredBadge = "منتهي",
-            editServerTitle = "تعديل بيانات السيرفر",
-            deleteServerTitle = "حذف السيرفر",
-            saveChangesLabel = "حفظ التعديلات",
-            openKeyboardLabel = "لوحة المفاتيح",
-            hideKeyboardLabel = "إخفاء الكيبورد",
-            pressOkToTypeHint = "اضغط OK للكتابة",
-            tapAgainFullscreenHint = "اضغط مرة أخرى على القناة للتشغيل بملء الشاشة",
-            livePreviewBadge = "معاينة مباشرة",
-            pressBackAgainToExit = "اضغط رجوع مرة أخرى للخروج من التطبيق",
-            audioVolumeLabel = "مستوى الصوت",
-            subtitlePositionLabel = "موضع الترجمة",
-            clearFiltersLabel = "إعادة ضبط الفلتر",
-            playerEngineLabel = "مشغل الفيديو",
-            exoPlayerLabel = "ExoPlayer (رئيسي)",
-            vlcPlayerLabel = "مشغل VLC",
-            switchServerQuickLabel = "تبديل السيرفر",
-            remainingDaysLabel = "المتبقي",
-            unlimitedSubscriptionLabel = "اشتراك فعال",
-            weatherClearLabel = "صافي",
-            weatherCloudyLabel = "غائم",
-            weatherRainLabel = "ممطر",
-            weatherStormLabel = "عاصف",
-            weatherFogLabel = "ضباب",
-            weatherSnowLabel = "ثلجي",
-            appUpdateAvailableTitle = "يتوفر تحديث جديد لتطبيق Plexo",
-            currentVersionLabel = "الإصدار الحالي",
-            newVersionLabel = "الإصدار الجديد",
-            downloadUpdateAction = "تحميل وتحديث الآن",
-            skipVersionAction = "تجاهل هذا الإصدار",
-            remindLaterAction = "لاحقاً",
-            checkAppUpdatesAction = "فحص تحديثات التطبيق",
-            upToDateMessage = "أنت تستخدم أحدث إصدار من التطبيق بالفعل",
-            checkingUpdatesMessage = "جاري التحقق من التحديثات...",
-            pickedMoviesTitle = "🎬 اخترنا لك • أفلام",
-            pickedSeriesTitle = "📺 اخترنا لك • مسلسلات",
-            systemPlayerLabel = "مشغل الجهاز الأساسي",
-            moviePromoBadge = "🎬 برومو ومعلومات الفيلم",
-            remoteShortcutsTitle = "🎛️ اختصارات أزرار الريموت الملونة",
-            remoteShortcutsSubtitle = "خصّص وظائف الأزرار الملونة (الأحمر، الأخضر، الأصفر، الأزرق) للعمل في كل أنحاء التطبيق",
-            playerSettingsLabel = "🎛️ إعدادات المشغل",
-            selectedEpisodeBadge = "✅ محدد",
-            appThemesTitle = "🎨 ثيمات وموديلات التطبيق",
-            appThemesSubtitle = "اختر الموديل المفضل (نتفليكس، برايم فيديو، شاهد VIP، ديزني+) لتغيير الألوان والأيقونات والتصميم ✨",
-            startingAppTitle = "🎬 يتم تشغيل التطبيق...",
-            startingAppLoadingPrefs = "🎨 جاري تجهيز المظهر والإعدادات...",
-            startingAppLoadingLibrary = "📚 جاري فتح المكتبة والقنوات...",
-            connectingFastNote = "⚡ جاري الاتصال السريع وجلب قوائم السيرفر...",
-            latestInCategoryLabel = "🆕 أحدث ما أضيف في هذا التصنيف",
-            bilingualSearchHint = "🌐 بحث ذكي ثنائي اللغة (العربية والإنكليزية)",
-            voiceSearchRemoteHint = "🎙️ مدمج مع زر البحث الصوتي في الريموت",
-            internetSpeedTitle = "🌐 اختبار سرعة الإنترنت ومعلومات الشبكة",
-            internetSpeedAction = "⚡ فحص سرعة الإنترنت",
-            downloadSpeedLabel = "سرعة التحميل",
-            uploadSpeedLabel = "سرعة الرفع",
-            pingLatencyLabel = "البينغ والاستجابة",
-            jitterLabel = "تذبذب الشبكة",
-            ispNetworkLabel = "مزود الخدمة والشبكة",
-            hdrReadyLabel = "جاهزية البث 4K / HDR",
-            retestSpeedAction = "🔄 بدء / إعادة الاختبار",
-            screenCastTitle = "📺 مشاركة الشاشة إلى التلفاز (Samsung / LG)",
-            screenCastSubtitle = "عرض شاشة الجوال لاسلكياً على شاشات سامسونج و إل جي والتلفاز الذكي",
-            openWirelessCastAction = "📡 فتح مشاركة الشاشة اللاسلكية",
-            availableDisplaysLabel = "الشاشات والأجهزة المكتشفة",
-            ultraHdrPresetLabel = "✨ HDR فائق الدقة",
-            searchMoviesOnlyHint = "🔍 ابحث في الأفلام فقط (اسم، ممثل، مخرج، نوع، تقييم، سنة) بالعربية أو الإنكليزية...",
-            searchSeriesOnlyHint = "🔍 ابحث في المسلسلات فقط (اسم، ممثل، مخرج، نوع، تقييم، سنة) بالعربية أو الإنكليزية...",
-            backLabel = "رجوع",
-            watchTrailerLabel = "🎥 مشاهدة البرومو",
-            listeningVoiceHint = "🎙️ جاري الاستماع... تحدث الآن",
-            liveChannelControlsTitle = "🎛️ تحكم القناة: الصوت والترجمة وجودة الصورة",
-            settingsCategoryAccount = "👤 الحساب والملفات",
-            settingsCategoryPicture = "🖼️ الصورة و HDR",
-            settingsCategoryAudio = "🔊 الصوت والترجمة",
-            settingsCategoryPlayer = "▶️ المشغل والجودة",
-            settingsCategoryThemes = "🎨 الثيمات واللغة",
-            settingsCategoryRemote = "🎛️ اختصارات الريموت",
-            settingsCategoryChannels = "📺 القنوات والرقابة",
-            settingsCategoryNetwork = "🌐 الإنترنت والتحديثات",
-            updateDownloadingLabel = "⬇️ جاري تحميل التحديث داخل التطبيق...",
-            updateVerifyingLabel = "🛡️ جاري فحص التحديث والتحقق من التوقيع والمعمارية...",
-            updateInstallingLabel = "⚙️ جاري تثبيت التحديث داخل التطبيق...",
-            updateGrantPermissionAction = "السماح بالتثبيت من هذا التطبيق",
-            updatePermissionHint = "يرجى تفعيل إذن تثبيت التطبيقات من Plexo ليكتمل التحديث تلقائياً داخل التطبيق.",
-            updateWaitingConfirmHint = "أكد التثبيت في نافذة النظام لإتمام التحديث.",
-            updateUninstallAndReinstallAction = "إزالة النسخة القديمة وتثبيت التحديث",
-            updateTrySystemInstallerAction = "التثبيت عبر مثبت الحزم البديل",
-            updateSavedToDownloadsLabel = "تم حفظ نسخة التحديث في مجلد التنزيلات:",
-            updateSignatureConflictGuide = "يحدث تعارض التوقيع عندما تكون النسخة المثبتة موقّعة بمفتاح بناء مختلف عن التحديث الرسمي. بعد إزالة النسخة القديمة، افتح الملف المحفوظ في التنزيلات لإتمام التثبيت.",
-            resumeOrRestartTitle = "⏯️ استئناف المشاهدة",
-            resumeOrRestartMessage = "وصلت سابقاً إلى {0} في \"{1}\". هل تريد متابعة المشاهدة أم البدء من جديد؟",
-            resumeWatchingAction = "▶️ متابعة المشاهدة",
-            startFromBeginningAction = "🔄 البدء من جديد",
-            confirmExitPlaybackTitle = "🚪 تأكيد الخروج من المشاهدة",
-            confirmExitPlaybackMessage = "هل تريد الخروج من المشاهدة وحفظ موقعك الحالي والعودة إلى الصفحة السابقة؟",
-            confirmExitAction = "🔙 العودة للصفحة السابقة",
-            continueWatchingPlaybackAction = "▶️ البقاء ومتابعة المشاهدة",
-            smartSearchActionLabel = "⚡ البحث الذكي",
-            watchedPercentLabel = "المُشاهد",
-            allBouquetsToggleLabel = "📚 الباقات والأقسام",
-            ultra4kPlayerLabel = "⚡ مشغل Ultra 4K (دقة خرافية ومنع التقطيع)",
-            watchedBadgeLabel = "✓ تمت المشاهدة",
-        )
-    } else {
-        PlexoStrings(
-            isArabic = false,
-            welcomeTitle = "🎬 Welcome to Plexo",
-            welcomeSubtitle = "Your private 4K cinema platform for Live TV, Movies, and Series directly from your own servers. ✨",
-            setupGuideTitle = "📖 Quick Setup Guide",
-            setupGuideAction = "Open Setup Guide",
-            connectButton = "🚀 Connect & Sign In",
-            demoButton = "🎞️ Launch Open Demo Library",
-            savedServersTitle = "🖥️ Saved Servers",
-            tabUserPass = "👤 User & Pass",
-            tabCode12 = "🔑 12-Digit Code",
-            tabM3u = "📄 M3U File/URL",
-            tabServerSettings = "⚙️ Server Setup",
-            serverUrlHint = "Server URL (e.g. http://host:8080)",
-            usernameHint = "Username",
-            passwordHint = "Password",
-            code12Hint = "Enter 12-Digit Code (Demo: 123456789012)",
-            m3uUrlHint = "M3U / M3U8 Playlist URL",
-            pickM3uFile = "Pick M3U File from Device",
-            serverNameHint = "Server Name (Optional)",
-            navHome = "🏠 Home",
-            navLive = "📺 Live TV",
-            navMovies = "🎬 Movies",
-            navSeries = "🎞️ Series",
-            navFavorites = "❤️ Favorites",
-            navSearch = "🔍 Search",
-            navDownloads = "⬇️ Downloads",
-            navProfile = "👤 Profile",
-            appSettingsTitle = "⚙️ App Settings",
-            logoutButton = "🚪 Logout",
-            exitAppButton = "⏻ Exit App",
-            refreshServerLabel = "Refresh Channels, Movies & Series from Server",
-            serverOrderedBadge = "Ordered Directly by Server",
-            latestSortedBadge = "Ordered as on Server",
-            favoritesTitle = "Favorites List",
-            favoritesEmpty = "No favorite channels, movies, or series saved yet.",
-            categoryManagerTitle = "Category Order & Hiding per User",
-            categoryManagerSubtitle = "Reorder or hide lists for the active user across Channels, Movies & Series",
-            resetServerOrder = "Reset Server Order",
-            hiddenBadge = "Hidden",
-            qrPairingTitle = "Phone QR Pairing & Sync",
-            qrPairingSubtitle = "Scan with your phone or paste a sync code to link lists & user profiles",
-            qrShowTab = "Show QR Code",
-            qrScanTab = "Scan / Link Phone",
-            qrCopyLink = "Copy Sync Link",
-            qrSendToTv = "Push Lists & Profiles to TV",
-            qrImportHere = "Import Account & Lists Here",
-            qrLoginButton = "Pair & Sign In via Phone QR",
-            tvRemoteReadyBadge = "Mobile, Google TV, Android TV & Firestick Ready",
-            notificationsToggleLabel = "Enable Instant Notifications",
-            defaultQualityLabel = "Default Streaming Quality",
-            defaultSubtitlesLabel = "Default Subtitle Language",
-            defaultAudioLabel = "Default Audio / Dubbing",
-            whoIsWatching = "Who's Watching?",
-            addProfile = "Add Profile",
-            latestAdded = "✨ Latest Added",
-            continueWatching = "⏯️ Last Watched",
-            liveChannelsNow = "📡 Live Channels",
-            moviesSection = "🎬 Movies",
-            seriesSection = "📺 Series",
-            watchNow = "▶️ Watch Now",
-            addToFavorites = "🤍 Add to Favorites",
-            removeFromFavorites = "❤️ Favorited",
-            addToWatchlist = "➕ Save to List",
-            downloadOffline = "⬇️ Download Offline",
-            serverVersionsTitle = "🎞️ Available Versions on Server",
-            similarTitles = "🍿 Similar Movies & Series",
-            castAndDirector = "🎭 Cast & Director (Tap for full filmography)",
-            directorLabel = "🎬 Director",
-            episodesTitle = "📺 Seasons & Episodes",
-            seasonLabel = "Season",
-            smartSearchHint = "Search movie, series, actor, director, or genre...",
-            filterGenre = "Genre",
-            filterYear = "Year",
-            filterRating = "Rating",
-            searchByTitles = "Titles",
-            searchByPeople = "Actors & Directors",
-            allLabel = "All",
-            downloadsTitle = "Offline Downloads",
-            downloadsEmpty = "No downloads yet. Save movies or episodes here to watch anytime without internet.",
-            watchHistoryTitle = "Full Watch History",
-            clearHistory = "Clear History",
-            profilesSectionTitle = "Profiles Under This Login",
-            watchlistsSectionTitle = "Saved Watchlists",
-            createWatchlist = "Create Watchlist",
-            notificationsTitle = "New Release & Episode Alerts",
-            checkNewReleases = "Check New Releases Now",
-            languageTitle = "App & Metadata Language",
-            switchServer = "Switch / Manage Servers",
-            qualityLabel = "Quality",
-            audioDubbingLabel = "Audio & Dubbing",
-            subtitlesLabel = "Subtitles",
-            playbackSpeedLabel = "Playback Speed",
-            pictureEnhanceLabel = "Picture Enhancement",
-            technicalSignatureTitle = "Project Technical Digital Signature",
-            sortModeServer = "Server Order",
-            sortModeLatest = "Latest Added",
-            sortModeAlpha = "A–Z Order",
-            sortModeRating = "Top Rated",
-            pickedForYouTitle = "✨ Picked For You • You May Like",
-            latestMoviesTitle = "🆕 Latest Added Movies",
-            latestSeriesTitle = "🆕 Latest Added Series",
-            channelFavoritesTitle = "📺 Channel Favorites",
-            movieFavoritesTitle = "🎬 Movie Favorites",
-            seriesFavoritesTitle = "🎞️ Series Favorites",
-            kidsModeBannerTitle = "🧸 Kids & Anime Mode Active",
-            kidsModeBannerSubtitle = "Showing only Kids & Anime channels, movies, and series from server ✨",
-            qrShareAppTab = "Share & Download App",
-            qrShareAppTitle = "Share App Download QR",
-            qrShareAppSubtitle = "Scan from another phone or TV to download and install Plexo",
-            shareLinkAction = "Share Link",
-            currentChannelLabel = "Current Channel",
-            previousChannelLabel = "Prev Channel ▲",
-            nextChannelLabel = "Next Channel ▼",
-            channelListTitle = "Channel List",
-            fullscreenModeLabel = "Fullscreen",
-            netflixNewBadge = "NEW RELEASE",
-            moreInfoLabel = "Movie Info",
-            bouquetsTitle = "Packages",
-            editChannelsTitle = "Edit Channels & Lists",
-            epgNowLabel = "Now",
-            epgNextLabel = "Up Next",
-            epgRemindMe = "Remind",
-            epgReminderSet = "Reminder Set",
-            nextEpisodeInLabel = "Next episode in",
-            playNextNowLabel = "Play Now",
-            cancelLabel = "Cancel",
-            pipModeLabel = "Picture-in-Picture",
-            subtitleSizeLabel = "Subtitle Size",
-            subtitleColorLabel = "Subtitle Color",
-            parentalControlTitle = "Parental Control & Locks (PIN)",
-            parentalControlSubtitle = "Protect Kids mode exit & lock bouquets with a 4-digit PIN",
-            enterPinTitle = "Enter 4-Digit PIN",
-            setPinTitle = "Set 4-Digit PIN",
-            pinMismatchError = "Incorrect PIN code",
-            lockedBadge = "Locked",
-            voiceSearchLabel = "Voice Search",
-            serverSpeedTitle = "Server Speed & Content Sync",
-            testSpeedAction = "Test Speed",
-            refreshPreserveNote = "Sync preserves favorites, custom category order & locks",
-            filterButtonLabel = "Filter & Sort",
-            filterSectionLabel = "Section",
-            filterOriginLabel = "Origin / Language",
-            originAll = "All",
-            originArabic = "Arabic",
-            originForeign = "Foreign",
-            originAsian = "Asian",
-            originIndian = "Indian",
-            originTurkish = "Turkish",
-            serverActiveBadge = "Active",
-            serverExpiringBadge = "Expiring Soon",
-            serverExpiredBadge = "Expired",
-            editServerTitle = "Edit Saved Server",
-            deleteServerTitle = "Delete Server",
-            saveChangesLabel = "Save Changes",
-            openKeyboardLabel = "Keyboard",
-            hideKeyboardLabel = "Hide Keyboard",
-            pressOkToTypeHint = "Press OK to edit",
-            tapAgainFullscreenHint = "Click again to open Fullscreen",
-            livePreviewBadge = "Live Preview",
-            pressBackAgainToExit = "Press Back again to exit Plexo",
-            audioVolumeLabel = "Volume Level",
-            subtitlePositionLabel = "Subtitle Position",
-            clearFiltersLabel = "Reset Filters",
-            playerEngineLabel = "Player Engine",
-            exoPlayerLabel = "ExoPlayer (Primary)",
-            vlcPlayerLabel = "VLC Player",
-            switchServerQuickLabel = "Switch Server",
-            remainingDaysLabel = "Remaining",
-            unlimitedSubscriptionLabel = "Active Plan",
-            weatherClearLabel = "Clear",
-            weatherCloudyLabel = "Cloudy",
-            weatherRainLabel = "Rain",
-            weatherStormLabel = "Storm",
-            weatherFogLabel = "Fog",
-            weatherSnowLabel = "Snow",
-            appUpdateAvailableTitle = "New Plexo App Update Available",
-            currentVersionLabel = "Current Version",
-            newVersionLabel = "New Version",
-            downloadUpdateAction = "Download & Update",
-            skipVersionAction = "Skip Version",
-            remindLaterAction = "Later",
-            checkAppUpdatesAction = "Check for App Updates",
-            upToDateMessage = "You are already running the latest app version",
-            checkingUpdatesMessage = "Checking for updates...",
-            pickedMoviesTitle = "🎬 Picked For You • Movies",
-            pickedSeriesTitle = "📺 Picked For You • Series",
-            systemPlayerLabel = "Built-in System Player",
-            moviePromoBadge = "🎬 Movie Promo & Arabic Info",
-            remoteShortcutsTitle = "🎛️ TV Remote Color Button Shortcuts",
-            remoteShortcutsSubtitle = "Customize Red, Green, Yellow, and Blue remote buttons across the entire app",
-            playerSettingsLabel = "🎛️ Player Settings",
-            selectedEpisodeBadge = "✅ Selected",
-            appThemesTitle = "🎨 App Themes & Streaming Styles",
-            appThemesSubtitle = "Switch between Netflix, Prime Video, Shahid VIP, Disney+ and studio palettes ✨",
-            startingAppTitle = "🎬 Starting Plexo...",
-            startingAppLoadingPrefs = "🎨 Loading theme & preferences...",
-            startingAppLoadingLibrary = "📚 Preparing channels & library...",
-            connectingFastNote = "⚡ Fast connecting & loading server lists...",
-            latestInCategoryLabel = "🆕 Recently Added in This Category",
-            bilingualSearchHint = "🌐 Bilingual Arabic & English Search",
-            voiceSearchRemoteHint = "🎙️ Synced with TV Remote Search Key",
-            internetSpeedTitle = "🌐 Internet Speed Test & Network Info",
-            internetSpeedAction = "⚡ Internet Speed Test",
-            downloadSpeedLabel = "Download Speed",
-            uploadSpeedLabel = "Upload Speed",
-            pingLatencyLabel = "Ping Latency",
-            jitterLabel = "Network Jitter",
-            ispNetworkLabel = "ISP & Connection Info",
-            hdrReadyLabel = "4K / 8K HDR Readiness",
-            retestSpeedAction = "🔄 Start / Retest Speed",
-            screenCastTitle = "📺 Screen Cast to Smart TV (Samsung / LG)",
-            screenCastSubtitle = "Wirelessly mirror or cast your mobile screen to Samsung, LG & Smart TVs",
-            openWirelessCastAction = "📡 Open Wireless Cast / Smart View",
-            availableDisplaysLabel = "Detected Displays & Receivers",
-            ultraHdrPresetLabel = "✨ Ultra HDR",
-            searchMoviesOnlyHint = "🔍 Search Movies only (title, actor, director, genre, rating, year) in Arabic or English...",
-            searchSeriesOnlyHint = "🔍 Search Series only (title, actor, director, genre, rating, year) in Arabic or English...",
-            backLabel = "Back",
-            watchTrailerLabel = "🎥 Watch Trailer",
-            listeningVoiceHint = "🎙️ Listening... Speak now",
-            liveChannelControlsTitle = "🎛️ Channel Controls: Audio, Subtitles & Picture",
-            settingsCategoryAccount = "👤 Account & Profiles",
-            settingsCategoryPicture = "🖼️ Picture & HDR",
-            settingsCategoryAudio = "🔊 Audio & Subtitles",
-            settingsCategoryPlayer = "▶️ Player & Quality",
-            settingsCategoryThemes = "🎨 Themes & Language",
-            settingsCategoryRemote = "🎛️ Remote Shortcuts",
-            settingsCategoryChannels = "📺 Channels & Parental",
-            settingsCategoryNetwork = "🌐 Network & Updates",
-            updateDownloadingLabel = "⬇️ Downloading update inside Plexo...",
-            updateVerifyingLabel = "🛡️ Verifying APK signature & ABI...",
-            updateInstallingLabel = "⚙️ Installing update inside app...",
-            updateGrantPermissionAction = "Allow App Updates Permission",
-            updatePermissionHint = "Enable 'Install unknown apps' for Plexo to complete the in-app update.",
-            updateWaitingConfirmHint = "Confirm the installation prompt to finish updating.",
-            updateUninstallAndReinstallAction = "Uninstall Old Build & Install",
-            updateTrySystemInstallerAction = "Open Alternative Installer",
-            updateSavedToDownloadsLabel = "Update APK saved to:",
-            updateSignatureConflictGuide = "A signature conflict occurs when the installed build uses a different signing key from the official release. Uninstall the old build first, then install the saved APK from Downloads.",
-            resumeOrRestartTitle = "⏯️ Resume Playback",
-            resumeOrRestartMessage = "You previously reached {0} in \"{1}\". Continue watching or start from beginning?",
-            resumeWatchingAction = "▶️ Resume Watching",
-            startFromBeginningAction = "🔄 Start from Beginning",
-            confirmExitPlaybackTitle = "🚪 Confirm Exit Playback",
-            confirmExitPlaybackMessage = "Do you want to exit playback, save your progress, and return to the previous page?",
-            confirmExitAction = "🔙 Back to Previous Page",
-            continueWatchingPlaybackAction = "▶️ Stay & Continue",
-            smartSearchActionLabel = "⚡ Smart Search",
-            watchedPercentLabel = "Watched",
-            allBouquetsToggleLabel = "📚 Bouquets & Sections",
-            ultra4kPlayerLabel = "⚡ Ultra 4K Engine (Max Clarity & Anti-Buffer)",
-            watchedBadgeLabel = "✓ Watched",
-        )
-    }
+    return PlexoStrings(isArabic = isArabic)
 }

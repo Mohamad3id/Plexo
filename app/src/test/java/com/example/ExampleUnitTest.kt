@@ -2,11 +2,13 @@ package com.example
 
 import com.example.data.local.ServerConnectionEntity
 import com.example.data.local.ServerExpiryState
+import com.example.data.local.UserProfileEntity
 import com.example.data.local.WatchHistoryEntity
 import com.example.data.network.AppUpdateChecker
 import com.example.data.network.MediaGroupingUtils
 import com.example.data.network.OpenDemoCatalog
 import com.example.data.network.WeatherLocationService
+import com.example.data.network.WorldSportsService
 import com.example.data.network.XtreamClient
 import com.example.data.sync.PlexoPairingBundle
 import com.example.data.sync.QrSyncManager
@@ -24,14 +26,27 @@ import com.example.model.OriginRegion
 import com.example.model.PicturePreset
 import com.example.model.PlayerEngineMode
 import com.example.model.PlexoAppTheme
+import com.example.model.PlexoProfileMode
 import com.example.model.RemoteColorAction
 import com.example.model.RemoteColorButton
 import com.example.model.RemoteColorShortcutsConfig
+import com.example.model.SportCategory
 import com.example.model.SubtitleColorOption
 import com.example.model.SubtitleStyleConfig
 import com.example.model.WeatherCondition
+import com.example.player.PlayerBackAction
 import com.example.player.PlexoPlayerFactory
 import com.example.player.QualityCap
+import com.example.player.computeSeekTargetMs
+import com.example.player.formatSeekDeltaBadge
+import com.example.player.resolvePlayerBackAction
+import com.example.player.resolveProgressiveSeekDeltaMs
+import com.example.ui.state.CatalogCursorState
+import com.example.ui.state.FavoritesCursorState
+import com.example.ui.state.HomeCursorState
+import com.example.ui.state.LiveTvCursorState
+import com.example.ui.state.SettingsCursorState
+import com.example.ui.state.SmartSearchCursorState
 import com.example.ui.theme.PlexoThemeCatalog
 import com.example.ui.theme.ThemeHomeLayout
 import com.example.ui.theme.ThemeIconStyle
@@ -466,8 +481,8 @@ class ExampleUnitTest {
     }
 
     @Test
-    fun appThemesCatalog_providesTenDistinctStreamingPalettesAndShapes() {
-        assertEquals(10, PlexoAppTheme.entries.size)
+    fun appThemesCatalog_providesTwelveDistinctStreamingPalettesAndShapes() {
+        assertEquals(12, PlexoAppTheme.entries.size)
         assertEquals(PlexoAppTheme.entries.toSet(), PlexoThemeCatalog.allThemes.map { it.id }.toSet())
         val primaries = PlexoThemeCatalog.allThemes.map { it.primary }.toSet()
         val shapesSet = PlexoThemeCatalog.allThemes.map { it.shapes.medium }.toSet()
@@ -884,5 +899,205 @@ class ExampleUnitTest {
         assertTrue(en.confirmExitPlaybackMessage.lowercase().contains("previous page"))
         assertTrue(en.confirmExitAction.lowercase().contains("previous page"))
         assertTrue(en.updateSignatureConflictGuide.lowercase().contains("signature"))
+    }
+
+    @Test
+    fun playerBackAction_hidesControlsFirstThenRequestsExitOnSecondPress() {
+        // Exit dialog has highest priority
+        assertEquals(
+            PlayerBackAction.DISMISS_EXIT_DIALOG,
+            resolvePlayerBackAction(
+                showExitConfirmDialog = true,
+                hasActiveSheet = true,
+                showControls = true,
+            ),
+        )
+        // Active sheet closes next
+        assertEquals(
+            PlayerBackAction.CLOSE_SHEET,
+            resolvePlayerBackAction(
+                showExitConfirmDialog = false,
+                hasActiveSheet = true,
+                showControls = true,
+            ),
+        )
+        // First Back when controls are shown hides controls without asking to exit
+        assertEquals(
+            PlayerBackAction.HIDE_CONTROLS,
+            resolvePlayerBackAction(
+                showExitConfirmDialog = false,
+                hasActiveSheet = false,
+                showControls = true,
+            ),
+        )
+        // Second Back when controls are hidden requests exit confirmation
+        assertEquals(
+            PlayerBackAction.REQUEST_EXIT,
+            resolvePlayerBackAction(
+                showExitConfirmDialog = false,
+                hasActiveSheet = false,
+                showControls = false,
+            ),
+        )
+    }
+
+    @Test
+    fun playerMinuteSeek_clampsBoundsAndProgressivelyStepsByMinutes() {
+        // 1-minute seek forward and backward, clamped to [0, durationMs]
+        assertEquals(180_000L, computeSeekTargetMs(currentPosMs = 120_000L, deltaMs = 60_000L, durationMs = 3_600_000L))
+        assertEquals(0L, computeSeekTargetMs(currentPosMs = 25_000L, deltaMs = -60_000L, durationMs = 3_600_000L))
+        assertEquals(3_600_000L, computeSeekTargetMs(currentPosMs = 3_450_000L, deltaMs = 300_000L, durationMs = 3_600_000L))
+
+        // Timeline cursor slider progressive stepping (1m -> 2m -> 5m -> 10m)
+        assertEquals(60_000L, resolveProgressiveSeekDeltaMs(direction = +1, repeatCount = 0, baseStepMs = 60_000L))
+        assertEquals(120_000L, resolveProgressiveSeekDeltaMs(direction = +1, repeatCount = 4, baseStepMs = 60_000L))
+        assertEquals(300_000L, resolveProgressiveSeekDeltaMs(direction = +1, repeatCount = 8, baseStepMs = 60_000L))
+        assertEquals(-600_000L, resolveProgressiveSeekDeltaMs(direction = -1, repeatCount = 15, baseStepMs = 60_000L))
+
+        // Hidden D-pad hold ramp (10s -> 30s -> 1m -> 3m)
+        assertEquals(10_000L, resolveProgressiveSeekDeltaMs(direction = +1, repeatCount = 0, baseStepMs = 10_000L))
+        assertEquals(30_000L, resolveProgressiveSeekDeltaMs(direction = +1, repeatCount = 5, baseStepMs = 10_000L))
+        assertEquals(-60_000L, resolveProgressiveSeekDeltaMs(direction = -1, repeatCount = 10, baseStepMs = 10_000L))
+        assertEquals(180_000L, resolveProgressiveSeekDeltaMs(direction = +1, repeatCount = 16, baseStepMs = 10_000L))
+
+        // Bilingual badge labels
+        assertTrue(formatSeekDeltaBadge(60_000L, isArabic = true).contains("دقيقة"))
+        assertTrue(formatSeekDeltaBadge(-300_000L, isArabic = true).contains("5 دقائق"))
+        assertEquals("⟳ +1m", formatSeekDeltaBadge(60_000L, isArabic = false))
+        assertEquals("⟲ -5m", formatSeekDeltaBadge(-300_000L, isArabic = false))
+    }
+
+    @Test
+    fun cursorStates_retainAndResetPageCursorAcrossNavigation() {
+        val searchState = SmartSearchCursorState().apply {
+            query = "Inception"
+            searchByPeople = true
+            selectedMediaTypeFilter = MediaType.MOVIE
+            lastFocusedKey = "search_res_101"
+        }
+        assertEquals("search_res_101", searchState.lastFocusedKey)
+        searchState.reset(MediaType.SERIES)
+        assertEquals("", searchState.query)
+        assertFalse(searchState.searchByPeople)
+        assertEquals(MediaType.SERIES, searchState.selectedMediaTypeFilter)
+        assertNull(searchState.lastFocusedKey)
+
+        val settingsState = SettingsCursorState().apply {
+            activeSectionName = "THEMES"
+            lastDashboardFocusedKey = "settings_group_THEMES"
+            sectionFocusedKeys["THEMES"] = "theme_option_NETFLIX_CINEMA"
+        }
+        assertEquals("theme_option_NETFLIX_CINEMA", settingsState.sectionFocusedKeys["THEMES"])
+        settingsState.reset()
+        assertNull(settingsState.activeSectionName)
+        assertTrue(settingsState.sectionFocusedKeys.isEmpty())
+
+        val catalogState = CatalogCursorState(defaultShowSideCategories = true).apply {
+            lastFocusedKey = "mov_55"
+            showSideCategories = false
+        }
+        assertEquals("mov_55", catalogState.lastFocusedKey)
+        catalogState.reset()
+        assertNull(catalogState.lastFocusedKey)
+        assertTrue(catalogState.showSideCategories)
+
+        val favState = FavoritesCursorState().apply {
+            selectedFilterName = "MOVIE"
+            lastFocusedKey = "fav_mov_12"
+        }
+        favState.reset()
+        assertEquals("ALL", favState.selectedFilterName)
+        assertNull(favState.lastFocusedKey)
+
+        val homeState = HomeCursorState().apply {
+            heroIndex = 2
+            lastFocusedKey = "hero_watch"
+        }
+        homeState.reset()
+        assertEquals(0, homeState.heroIndex)
+        assertNull(homeState.lastFocusedKey)
+
+        val liveState = LiveTvCursorState().apply {
+            hasInitializedScroll = true
+            lastFocusedKey = "live_ch_9"
+        }
+        liveState.reset()
+        assertFalse(liveState.hasInitializedScroll)
+        assertNull(liveState.lastFocusedKey)
+    }
+
+    @Test
+    fun sportsModeAndCustomMode_filterLiveMoviesAndSeriesCleanly() {
+        val catalog = listOf(
+            sampleItem("sp_live_ar", "beIN Sports Premium 1", "رياضة عربية", MediaType.LIVE, listOf("Sports")),
+            sampleItem("sp_live_en", "Sky Sports F1", "Foreign Sports", MediaType.LIVE, listOf("Motorsport")),
+            sampleItem("sp_mov", "Rush Championship", "أفلام رياضية", MediaType.MOVIE, listOf("Sport", "Drama")),
+            sampleItem("sp_ser", "The Champions Club", "Sports Documentaries", MediaType.SERIES, listOf("Football")),
+            sampleItem("kids_ch", "Spacetoon", "قنوات أطفال", MediaType.LIVE, listOf("Kids")),
+            sampleItem("kids_gen", "Naruto Shippuden", "عام", MediaType.SERIES, listOf("Anime")),
+            sampleItem("action_mov", "Desert Storm", "أكشن", MediaType.MOVIE, listOf("Action")),
+        )
+
+        val sportsOnly = CategoryOrderHelper.filterForSportsProfile(catalog, isSportsMode = true)
+        assertEquals(listOf("sp_live_ar", "sp_live_en", "sp_mov", "sp_ser"), sportsOnly.map { it.id })
+
+        val kidsExpanded = CategoryOrderHelper.filterForKidsProfile(catalog, isKidsMode = true)
+        assertEquals(listOf("kids_ch", "kids_gen"), kidsExpanded.map { it.id })
+
+        val customProfile = UserProfileEntity(
+            id = 42L,
+            serverId = 1L,
+            name = "عائلتي",
+            avatarEmoji = "🎯",
+            avatarColorHex = 0xFFA855F7L,
+            isKidsMode = false,
+            profileMode = PlexoProfileMode.CUSTOM.name,
+            customLiveCategoriesCsv = CategoryOrderHelper.encodeCustomCategoriesCsv(listOf("قنوات أطفال")),
+            customMovieCategoriesCsv = CategoryOrderHelper.encodeCustomCategoriesCsv(listOf("أكشن")),
+            customSeriesCategoriesCsv = CategoryOrderHelper.encodeCustomCategoriesCsv(listOf("Sports Documentaries")),
+        )
+        val customFiltered = CategoryOrderHelper.filterForProfile(catalog, customProfile)
+        assertEquals(listOf("sp_ser", "kids_ch", "action_mov"), customFiltered.map { it.id })
+    }
+
+    @Test
+    fun modeThemes_andWorldSportsServiceParsing_andBilingualModeStringsWork() {
+        assertEquals(PlexoThemeCatalog.kidsWonderland, PlexoThemeCatalog.resolve(PlexoAppTheme.KIDS_WONDERLAND))
+        assertEquals(PlexoThemeCatalog.sportsArena, PlexoThemeCatalog.resolve(PlexoAppTheme.SPORTS_ARENA))
+
+        val sampleEspnJson = """
+            {
+              "leagues": [{"shortName": "UEFA Champions League"}],
+              "events": [
+                {
+                  "id": "99881",
+                  "name": "Real Madrid at Barcelona",
+                  "shortName": "RMA vs BAR",
+                  "date": "2026-04-12T19:00Z",
+                  "competitions": [{
+                    "venue": {"fullName": "Santiago Bernabeu"},
+                    "status": {"type": {"state": "in", "shortDetail": "78'"}},
+                    "competitors": [
+                      {"team": {"shortDisplayName": "Real Madrid"}, "score": "2"},
+                      {"team": {"shortDisplayName": "Barcelona"}, "score": "1"}
+                    ]
+                  }]
+                }
+              ]
+            }
+        """.trimIndent()
+        val parsed = WorldSportsService.parseEspnScoreboardJson(sampleEspnJson, SportCategory.FOOTBALL, isArabic = true)
+        assertEquals(1, parsed.size)
+        assertTrue(parsed.first().isLiveNow)
+        assertEquals(SportCategory.FOOTBALL, parsed.first().category)
+        assertTrue(parsed.first().scoreSummary.contains("Real Madrid"))
+
+        val arStrings = resolveStrings(AppLanguage.ARABIC)
+        val enStrings = resolveStrings(AppLanguage.ENGLISH)
+        assertTrue(arStrings.sportsModeTitle.contains("الرياضة"))
+        assertTrue(arStrings.customModeExplainMessage.contains("باقات القنوات"))
+        assertTrue(arStrings.worldSportsHubTitle.contains("الأحداث الرياضية"))
+        assertTrue(enStrings.sportsModeTitle.contains("Sports"))
+        assertTrue(enStrings.customModeExplainMessage.contains("Live TV"))
     }
 }

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -34,6 +35,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,6 +51,10 @@ import com.example.R
 import com.example.data.local.OfflineDownloadEntity
 import com.example.localization.PlexoStrings
 import com.example.model.DownloadStatus
+import com.example.ui.components.tvFocusHighlight
+import com.example.ui.state.SimpleListCursorState
+import com.example.ui.state.rememberOneShotFocusRestorer
+import com.example.ui.state.rememberPageFocus
 import com.example.ui.theme.BorderSubtle
 import com.example.ui.theme.ElevatedSlate
 import com.example.ui.theme.ErrorRose
@@ -63,12 +69,21 @@ import com.example.ui.theme.TextSecondary
 fun DownloadsScreen(
     strings: PlexoStrings,
     downloads: List<OfflineDownloadEntity>,
+    cursorState: SimpleListCursorState = remember { SimpleListCursorState() },
     onPlayOffline: (OfflineDownloadEntity) -> Unit,
     onDeleteDownload: (OfflineDownloadEntity) -> Unit,
     onBack: (() -> Unit)? = null,
 ) {
     if (onBack != null) {
         BackHandler { onBack() }
+    }
+    val (restoreFocusKey, targetFocusRequester) = rememberOneShotFocusRestorer(
+        sessionKey = "downloads_screen",
+        savedFocusKey = cursorState.lastFocusedKey,
+        defaultFocusKey = if (downloads.isNotEmpty()) "download_card_${downloads.first().id}" else "downloads_back_button",
+    )
+    val rememberDlFocus: (String) -> Unit = { key ->
+        cursorState.lastFocusedKey = key
     }
     Column(
         modifier = Modifier
@@ -82,7 +97,14 @@ fun DownloadsScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (onBack != null) {
-                IconButton(onClick = onBack) {
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .rememberPageFocus("downloads_back_button", restoreFocusKey, targetFocusRequester, rememberDlFocus)
+                        .tvFocusHighlight(CircleShape)
+                        .testTag("downloads_back_button"),
+                ) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = TextPrimary)
                 }
                 Spacer(modifier = Modifier.width(6.dp))
@@ -121,6 +143,7 @@ fun DownloadsScreen(
             }
         } else {
             LazyColumn(
+                state = cursorState.listState,
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -128,12 +151,15 @@ fun DownloadsScreen(
                     val status = DownloadStatus.entries.firstOrNull { it.name == dl.status } ?: DownloadStatus.DOWNLOADING
                     val progress = if (dl.totalBytes > 0L) (dl.downloadedBytes.toFloat() / dl.totalBytes).coerceIn(0f, 1f) else 0f
                     val downloadedMb = String.format("%.1f MB", dl.downloadedBytes / (1024f * 1024f))
+                    val cardKey = "download_card_${dl.id}"
 
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .rememberPageFocus(cardKey, restoreFocusKey, targetFocusRequester, rememberDlFocus)
+                            .tvFocusHighlight(RoundedCornerShape(16.dp))
                             .clickable(enabled = status == DownloadStatus.COMPLETED) { onPlayOffline(dl) }
-                            .testTag("download_card_${dl.id}"),
+                            .testTag(cardKey),
                         colors = CardDefaults.cardColors(containerColor = ElevatedSlate),
                         border = BorderStroke(1.dp, BorderSubtle),
                         shape = RoundedCornerShape(16.dp),

@@ -55,6 +55,10 @@ data class UserProfileEntity(
     val picturePreset: String = "ULTRA_SHARP_LIVE",
     val defaultPlaybackSpeed: Float = 1.0f,
     val createdAt: Long = System.currentTimeMillis(),
+    val profileMode: String = "ORIGINAL",
+    val customLiveCategoriesCsv: String = "",
+    val customMovieCategoriesCsv: String = "",
+    val customSeriesCategoriesCsv: String = "",
 )
 
 @Entity(

@@ -20,6 +20,7 @@ import com.example.data.local.WatchlistItemEntity
 import com.example.data.network.AppUpdateChecker
 import com.example.data.network.MediaGroupingUtils
 import com.example.data.network.WeatherLocationService
+import com.example.data.network.WorldSportsService
 import com.example.data.sync.QrMatrixData
 import com.example.data.sync.QrSyncManager
 import com.example.data.translation.LocalMetadataTranslator
@@ -41,6 +42,7 @@ import com.example.model.PicturePreset
 import com.example.model.PlaybackConfig
 import com.example.model.PlayerEngineMode
 import com.example.model.PlexoAppTheme
+import com.example.model.PlexoProfileMode
 import com.example.model.RemoteColorAction
 import com.example.model.RemoteColorButton
 import com.example.model.RemoteColorShortcutsConfig
@@ -49,6 +51,7 @@ import com.example.model.ServerVersion
 import com.example.model.SubtitleColorOption
 import com.example.model.SubtitleStyleConfig
 import com.example.model.WeatherInfo
+import com.example.model.WorldSportsEvent
 import com.example.update.InAppUpdateManager
 import com.example.update.InAppUpdateState
 import kotlinx.coroutines.CancellationException
@@ -103,10 +106,9 @@ class PlexoViewModel @JvmOverloads constructor(
         .stateIn(viewModelScope, SharingStarted.Eagerly, AppLanguage.SYSTEM)
 
     private val _pendingAppTheme = MutableStateFlow<PlexoAppTheme?>(null)
-
-    val appTheme: StateFlow<PlexoAppTheme> = combine(repository.prefs.appTheme, _pendingAppTheme) { stored, pending ->
-        pending ?: stored
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, PlexoAppTheme.CRIMSON_CINEMA)
+    private val _manualThemeOverrideInSpecialMode = MutableStateFlow<PlexoAppTheme?>(null)
+    private val _showModeSelector = MutableStateFlow(false)
+    val showModeSelector: StateFlow<Boolean> = _showModeSelector.asStateFlow()
 
     val strings: StateFlow<PlexoStrings> = appLanguage
         .map { resolveStrings(it) }
@@ -154,6 +156,23 @@ class PlexoViewModel @JvmOverloads constructor(
         list.firstOrNull { it.id == pid } ?: list.firstOrNull()
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
+    val activeProfileMode: StateFlow<PlexoProfileMode> = activeProfile
+        .map { CategoryOrderHelper.resolveProfileMode(it) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, PlexoProfileMode.ORIGINAL)
+
+    val appTheme: StateFlow<PlexoAppTheme> = combine(
+        repository.prefs.appTheme,
+        _pendingAppTheme,
+        activeProfileMode,
+        _manualThemeOverrideInSpecialMode,
+    ) { stored, pending, mode, specialOverride ->
+        specialOverride ?: when (mode) {
+            PlexoProfileMode.KIDS -> PlexoAppTheme.KIDS_WONDERLAND
+            PlexoProfileMode.SPORTS -> PlexoAppTheme.SPORTS_ARENA
+            PlexoProfileMode.ORIGINAL, PlexoProfileMode.CUSTOM -> pending ?: stored
+        }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, PlexoAppTheme.CRIMSON_CINEMA)
+
     val catalog: StateFlow<List<MediaItem>> = activeServerId
         .flatMapLatest { sid -> if (sid == null) flowOf(emptyList()) else repository.observeCatalog(sid) }
         .conflate()
@@ -168,8 +187,8 @@ class PlexoViewModel @JvmOverloads constructor(
         categoryConfigs,
         activeProfile,
     ) { items, configs, profile ->
-        val kidsFiltered = CategoryOrderHelper.filterForKidsProfile(items, profile?.isKidsMode == true)
-        CategoryOrderHelper.applyCategoryFilterAndOrder(kidsFiltered, configs)
+        val modeFiltered = CategoryOrderHelper.filterForProfile(items, profile)
+        CategoryOrderHelper.applyCategoryFilterAndOrder(modeFiltered, configs)
     }
         .conflate()
         .flowOn(Dispatchers.Default)
@@ -393,6 +412,15 @@ class PlexoViewModel @JvmOverloads constructor(
     private val _weatherInfo = MutableStateFlow<WeatherInfo?>(null)
     val weatherInfo: StateFlow<WeatherInfo?> = _weatherInfo.asStateFlow()
 
+    private val _worldSportsEvents = MutableStateFlow<List<WorldSportsEvent>>(emptyList())
+    val worldSportsEvents: StateFlow<List<WorldSportsEvent>> = _worldSportsEvents.asStateFlow()
+
+    private val _isLoadingSportsEvents = MutableStateFlow(false)
+    val isLoadingSportsEvents: StateFlow<Boolean> = _isLoadingSportsEvents.asStateFlow()
+
+    private val _sportsEventsError = MutableStateFlow(false)
+    val sportsEventsError: StateFlow<Boolean> = _sportsEventsError.asStateFlow()
+
     private val _appUpdateInfo = MutableStateFlow<AppUpdateInfo?>(null)
     val appUpdateInfo: StateFlow<AppUpdateInfo?> = _appUpdateInfo.asStateFlow()
 
@@ -427,9 +455,19 @@ class PlexoViewModel @JvmOverloads constructor(
         viewModelScope.launch {
             activeServerId.collectLatest { sid ->
                 if (sid != null) {
+                    val srv = savedServers.value.firstOrNull { it.id == sid }
+                    repository.ensureServerPresetProfiles(sid, srv?.username.orEmpty(), strings.value.isArabic)
                     testActiveServerSpeed()
                 } else {
                     _serverSpeedReport.value = ServerSpeedReport()
+                    _showModeSelector.value = false
+                }
+            }
+        }
+        viewModelScope.launch {
+            activeProfileMode.collectLatest { mode ->
+                if (mode == PlexoProfileMode.SPORTS && _worldSportsEvents.value.isEmpty()) {
+                    refreshWorldSportsEvents()
                 }
             }
         }
@@ -535,6 +573,30 @@ class PlexoViewModel @JvmOverloads constructor(
         _authError.value = null
     }
 
+    fun refreshWorldSportsEvents() {
+        if (_isLoadingSportsEvents.value) return
+        viewModelScope.launch {
+            _isLoadingSportsEvents.value = true
+            _sportsEventsError.value = false
+            val res = WorldSportsService.fetchWorldSportsEvents(strings.value.isArabic)
+            _isLoadingSportsEvents.value = false
+            res.onSuccess { list ->
+                _worldSportsEvents.value = list
+                _sportsEventsError.value = false
+            }.onFailure {
+                _sportsEventsError.value = true
+            }
+        }
+    }
+
+    fun openModeSelector() {
+        _showModeSelector.value = true
+    }
+
+    fun dismissModeSelector() {
+        _showModeSelector.value = false
+    }
+
     fun connectServer(
         method: AuthMethod,
         serverName: String,
@@ -562,6 +624,8 @@ class PlexoViewModel @JvmOverloads constructor(
             )
             _isConnecting.value = false
             res.onSuccess {
+                _manualThemeOverrideInSpecialMode.value = null
+                _showModeSelector.value = true
                 onConnected()
             }.onFailure { err ->
                 _authError.value = err.localizedMessage ?: "Connection failed"
@@ -575,14 +639,19 @@ class PlexoViewModel @JvmOverloads constructor(
             _authError.value = null
             val res = repository.connectOpenDemo(strings.value.isArabic)
             _isConnecting.value = false
-            res.onSuccess { onConnected() }
-                .onFailure { _authError.value = it.localizedMessage }
+            res.onSuccess {
+                _manualThemeOverrideInSpecialMode.value = null
+                _showModeSelector.value = true
+                onConnected()
+            }.onFailure { _authError.value = it.localizedMessage }
         }
     }
 
     fun useSavedServer(serverId: Long, onConnected: () -> Unit) {
         viewModelScope.launch {
-            repository.activateSavedServer(serverId)
+            repository.activateSavedServer(serverId, strings.value.isArabic)
+            _manualThemeOverrideInSpecialMode.value = null
+            _showModeSelector.value = true
             onConnected()
         }
     }
@@ -612,16 +681,76 @@ class PlexoViewModel @JvmOverloads constructor(
 
     fun selectProfile(profileId: Long) {
         _unlockedCategoriesSession.value = emptySet()
+        _manualThemeOverrideInSpecialMode.value = null
         viewModelScope.launch {
             repository.selectProfile(profileId)
         }
     }
 
+    fun selectProfileAndEnter(profileId: Long) {
+        selectProfile(profileId)
+        _showModeSelector.value = false
+    }
+
     fun addProfile(name: String, emoji: String, colorHex: Long, isKids: Boolean) {
         val sid = activeServerId.value ?: return
         if (name.isBlank()) return
+        _manualThemeOverrideInSpecialMode.value = null
         viewModelScope.launch {
             repository.createProfile(sid, name, emoji, colorHex, isKids)
+        }
+    }
+
+    fun createCustomMode(
+        name: String,
+        emoji: String,
+        colorHex: Long,
+        liveCategories: Set<String>,
+        movieCategories: Set<String>,
+        seriesCategories: Set<String>,
+        enterImmediately: Boolean = true,
+    ) {
+        val sid = activeServerId.value ?: return
+        if (name.isBlank()) return
+        _manualThemeOverrideInSpecialMode.value = null
+        _unlockedCategoriesSession.value = emptySet()
+        viewModelScope.launch {
+            repository.createProfile(
+                serverId = sid,
+                name = name,
+                emoji = emoji,
+                colorHex = colorHex,
+                isKids = false,
+                mode = PlexoProfileMode.CUSTOM,
+                liveCategories = liveCategories,
+                movieCategories = movieCategories,
+                seriesCategories = seriesCategories,
+            )
+            if (enterImmediately) {
+                _showModeSelector.value = false
+            }
+        }
+    }
+
+    fun updateCustomMode(
+        profileId: Long,
+        name: String,
+        emoji: String,
+        colorHex: Long,
+        liveCategories: Set<String>,
+        movieCategories: Set<String>,
+        seriesCategories: Set<String>,
+    ) {
+        viewModelScope.launch {
+            repository.updateCustomModeProfile(
+                profileId = profileId,
+                name = name,
+                emoji = emoji,
+                colorHex = colorHex,
+                liveCategories = liveCategories,
+                movieCategories = movieCategories,
+                seriesCategories = seriesCategories,
+            )
         }
     }
 
@@ -1039,6 +1168,11 @@ class PlexoViewModel @JvmOverloads constructor(
     }
 
     fun setAppTheme(theme: PlexoAppTheme) {
+        val mode = activeProfileMode.value
+        if (mode == PlexoProfileMode.KIDS || mode == PlexoProfileMode.SPORTS) {
+            _manualThemeOverrideInSpecialMode.value = theme
+            return
+        }
         _pendingAppTheme.value = theme
         viewModelScope.launch(Dispatchers.IO) {
             repository.setAppTheme(theme)
@@ -1190,6 +1324,8 @@ class PlexoViewModel @JvmOverloads constructor(
                         val ar = strings.value.isArabic
                         _qrPairingState.value = _qrPairingState.value.copy(isBusy = true, errorMessage = null)
                         repository.importPairingBundle(incoming, ar).onSuccess {
+                            _manualThemeOverrideInSpecialMode.value = null
+                            _showModeSelector.value = true
                             _qrPairingState.value = _qrPairingState.value.copy(
                                 isBusy = false,
                                 loginCompletedNonce = System.currentTimeMillis(),
@@ -1226,6 +1362,8 @@ class PlexoViewModel @JvmOverloads constructor(
                             localM3uUri = null,
                             isArabic = ar,
                         ).onSuccess {
+                            _manualThemeOverrideInSpecialMode.value = null
+                            _showModeSelector.value = true
                             _qrPairingState.value = _qrPairingState.value.copy(
                                 isBusy = false,
                                 loginCompletedNonce = System.currentTimeMillis(),
@@ -1470,6 +1608,8 @@ class PlexoViewModel @JvmOverloads constructor(
             }
             val bundle = parsed.getOrThrow()
             repository.importPairingBundle(bundle, isAr).onSuccess {
+                _manualThemeOverrideInSpecialMode.value = null
+                _showModeSelector.value = true
                 _qrPairingState.value = _qrPairingState.value.copy(
                     isBusy = false,
                     loginCompletedNonce = System.currentTimeMillis(),

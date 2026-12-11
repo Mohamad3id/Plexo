@@ -60,6 +60,9 @@ import com.example.model.MediaItem
 import com.example.model.MediaType
 import com.example.ui.components.MediaPosterCard
 import com.example.ui.components.tvFocusHighlight
+import com.example.ui.state.FavoritesCursorState
+import com.example.ui.state.rememberOneShotFocusRestorer
+import com.example.ui.state.rememberPageFocus
 import com.example.ui.theme.BorderSubtle
 import com.example.ui.theme.ElevatedSlate
 import com.example.ui.theme.LiveEmerald
@@ -81,6 +84,7 @@ fun FavoritesScreen(
     catalog: List<MediaItem>,
     favoriteIds: Set<String>,
     watchedIds: Set<String> = emptySet(),
+    cursorState: FavoritesCursorState = remember { FavoritesCursorState() },
     onSelectMedia: (String) -> Unit,
     onPlayLiveChannel: (MediaItem) -> Unit,
     onToggleFavorite: (String) -> Unit,
@@ -88,7 +92,16 @@ fun FavoritesScreen(
     val favoriteItems = remember(catalog, favoriteIds) {
         catalog.filter { it.id in favoriteIds }
     }
-    var selectedFilter by remember { mutableStateOf(FavoriteFilter.ALL) }
+    val selectedFilter = FavoriteFilter.entries.firstOrNull { it.name == cursorState.selectedFilterName }
+        ?: FavoriteFilter.ALL
+    val (restoreFocusKey, targetFocusRequester) = rememberOneShotFocusRestorer(
+        sessionKey = "favorites_${selectedFilter.name}",
+        savedFocusKey = cursorState.lastFocusedKey,
+        defaultFocusKey = "fav_filter_${selectedFilter.name}",
+    )
+    val rememberFavFocus: (String) -> Unit = { key ->
+        cursorState.lastFocusedKey = key
+    }
 
     val liveFavs = remember(favoriteItems) { favoriteItems.filter { it.type == MediaType.LIVE } }
     val movieFavs = remember(favoriteItems) { favoriteItems.filter { it.type == MediaType.MOVIE } }
@@ -191,9 +204,10 @@ fun FavoritesScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
         ) {
             items(favFilters) { (filter, label, accent) ->
+                val chipKey = "fav_filter_${filter.name}"
                 FilterChip(
                     selected = selectedFilter == filter,
-                    onClick = { selectedFilter = filter },
+                    onClick = { cursorState.selectedFilterName = filter.name },
                     label = { Text(label) },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = accent,
@@ -202,8 +216,9 @@ fun FavoritesScreen(
                         labelColor = TextSecondary,
                     ),
                     modifier = Modifier
+                        .rememberPageFocus(chipKey, restoreFocusKey, targetFocusRequester, rememberFavFocus)
                         .tvFocusHighlight(MaterialTheme.shapes.small)
-                        .testTag("fav_filter_${filter.name}"),
+                        .testTag(chipKey),
                 )
             }
         }
@@ -232,20 +247,24 @@ fun FavoritesScreen(
             }
         } else if (selectedFilter == FavoriteFilter.LIVE) {
             LazyColumn(
+                state = cursorState.liveListState,
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.testTag("favorites_live_list"),
             ) {
                 itemsIndexed(liveFavs, key = { idx, it -> "fav_live_only_${it.id}_$idx" }) { _, ch ->
+                    val cardKey = "fav_live_only_${ch.id}"
                     FavoriteLiveRow(
                         channel = ch,
                         onPlay = { onPlayLiveChannel(ch) },
                         onToggleFavorite = { onToggleFavorite(ch.id) },
+                        cardModifier = Modifier.rememberPageFocus(cardKey, restoreFocusKey, targetFocusRequester, rememberFavFocus),
                     )
                 }
             }
         } else if (selectedFilter == FavoriteFilter.ALL && liveFavs.isNotEmpty() && (movieFavs.isNotEmpty() || seriesFavs.isNotEmpty())) {
             LazyColumn(
+                state = cursorState.allListState,
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.testTag("favorites_all_list"),
@@ -259,10 +278,12 @@ fun FavoritesScreen(
                     )
                 }
                 itemsIndexed(liveFavs, key = { idx, it -> "fav_all_live_${it.id}_$idx" }) { _, ch ->
+                    val cardKey = "fav_all_live_${ch.id}"
                     FavoriteLiveRow(
                         channel = ch,
                         onPlay = { onPlayLiveChannel(ch) },
                         onToggleFavorite = { onToggleFavorite(ch.id) },
+                        cardModifier = Modifier.rememberPageFocus(cardKey, restoreFocusKey, targetFocusRequester, rememberFavFocus),
                     )
                 }
                 if (movieFavs.isNotEmpty()) {
@@ -275,14 +296,19 @@ fun FavoritesScreen(
                         )
                     }
                     item(key = "fav_movies_row") {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        LazyRow(
+                            state = cursorState.moviesRowState,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
                             itemsIndexed(movieFavs, key = { idx, it -> "fav_mov_${it.id}_$idx" }) { _, item ->
+                                val cardKey = "fav_mov_${item.id}"
                                 MediaPosterCard(
                                     item = item,
                                     isFavorite = true,
                                     isWatched = item.id in watchedIds,
                                     onClick = { onSelectMedia(item.id) },
                                     onToggleFavorite = { onToggleFavorite(item.id) },
+                                    modifier = Modifier.rememberPageFocus(cardKey, restoreFocusKey, targetFocusRequester, rememberFavFocus),
                                 )
                             }
                         }
@@ -298,14 +324,19 @@ fun FavoritesScreen(
                         )
                     }
                     item(key = "fav_series_row") {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        LazyRow(
+                            state = cursorState.seriesRowState,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
                             itemsIndexed(seriesFavs, key = { idx, it -> "fav_ser_${it.id}_$idx" }) { _, item ->
+                                val cardKey = "fav_ser_${item.id}"
                                 MediaPosterCard(
                                     item = item,
                                     isFavorite = true,
                                     isWatched = item.id in watchedIds,
                                     onClick = { onSelectMedia(item.id) },
                                     onToggleFavorite = { onToggleFavorite(item.id) },
+                                    modifier = Modifier.rememberPageFocus(cardKey, restoreFocusKey, targetFocusRequester, rememberFavFocus),
                                 )
                             }
                         }
@@ -314,6 +345,7 @@ fun FavoritesScreen(
             }
         } else {
             LazyVerticalGrid(
+                state = cursorState.gridState,
                 columns = GridCells.Adaptive(minSize = 148.dp),
                 contentPadding = PaddingValues(16.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -323,6 +355,7 @@ fun FavoritesScreen(
                     .testTag("favorites_grid"),
             ) {
                 gridItemsIndexed(visibleItems, key = { idx, it -> "fav_grid_${it.id}_$idx" }) { _, item ->
+                    val cardKey = "fav_grid_${item.id}"
                     if (item.type == MediaType.LIVE) {
                         MediaPosterCard(
                             item = item,
@@ -331,7 +364,9 @@ fun FavoritesScreen(
                             onClick = { onPlayLiveChannel(item) },
                             onToggleFavorite = { onToggleFavorite(item.id) },
                             cardWidth = null,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .rememberPageFocus(cardKey, restoreFocusKey, targetFocusRequester, rememberFavFocus),
                         )
                     } else {
                         MediaPosterCard(
@@ -341,7 +376,9 @@ fun FavoritesScreen(
                             onClick = { onSelectMedia(item.id) },
                             onToggleFavorite = { onToggleFavorite(item.id) },
                             cardWidth = null,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .rememberPageFocus(cardKey, restoreFocusKey, targetFocusRequester, rememberFavFocus),
                         )
                     }
                 }
@@ -355,9 +392,10 @@ private fun FavoriteLiveRow(
     channel: MediaItem,
     onPlay: () -> Unit,
     onToggleFavorite: () -> Unit,
+    cardModifier: Modifier = Modifier,
 ) {
     Card(
-        modifier = Modifier
+        modifier = cardModifier
             .fillMaxWidth()
             .tvFocusHighlight(RoundedCornerShape(16.dp))
             .clickable(onClick = onPlay)
@@ -406,7 +444,9 @@ private fun FavoriteLiveRow(
             }
             IconButton(
                 onClick = onToggleFavorite,
-                modifier = Modifier.tvFocusHighlight(CircleShape),
+                modifier = Modifier
+                    .size(48.dp)
+                    .tvFocusHighlight(CircleShape),
             ) {
                 Icon(Icons.Default.Favorite, contentDescription = "Remove Favorite", tint = PlexoCrimson)
             }

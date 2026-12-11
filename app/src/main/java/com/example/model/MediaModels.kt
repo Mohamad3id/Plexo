@@ -248,6 +248,46 @@ data class RemoteColorShortcutsConfig(
     }
 }
 
+enum class PlexoProfileMode {
+    ORIGINAL,
+    KIDS,
+    SPORTS,
+    CUSTOM;
+
+    companion object {
+        fun resolve(raw: String?, isKidsFallback: Boolean): PlexoProfileMode {
+            val matched = entries.firstOrNull { it.name.equals(raw?.trim(), ignoreCase = true) }
+            return when {
+                matched != null -> matched
+                isKidsFallback -> KIDS
+                else -> ORIGINAL
+            }
+        }
+    }
+}
+
+enum class SportCategory {
+    ALL,
+    FOOTBALL,
+    BASKETBALL,
+    MOTORSPORT,
+    TENNIS,
+    COMBAT,
+}
+
+data class WorldSportsEvent(
+    val id: String,
+    val category: SportCategory,
+    val leagueName: String,
+    val title: String,
+    val subtitle: String,
+    val statusBadge: String,
+    val isLiveNow: Boolean,
+    val startTimeMs: Long,
+    val scoreSummary: String = "",
+    val venue: String = "",
+)
+
 enum class PlexoAppTheme {
     NETFLIX_CINEMA,
     PRIME_VIDEO,
@@ -259,6 +299,6 @@ enum class PlexoAppTheme {
     OCEAN_SAPPHIRE,
     AMETHYST_NEON,
     SLATE_MONO,
+    KIDS_WONDERLAND,
+    SPORTS_ARENA,
 }
-
-

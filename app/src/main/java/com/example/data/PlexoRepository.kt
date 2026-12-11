@@ -37,6 +37,7 @@ import com.example.model.OriginRegion
 import com.example.model.PersonCredits
 import com.example.model.PicturePreset
 import com.example.model.PlexoAppTheme
+import com.example.model.PlexoProfileMode
 import com.example.model.ServerVersion
 import com.example.notifications.PlexoNotificationHelper
 import kotlinx.coroutines.CompletableDeferred
@@ -174,6 +175,10 @@ class PlexoRepository(private val context: Context) {
                 favoriteMediaIds = favs,
                 watchlists = watchlists,
                 categoryConfigs = catConfigs,
+                profileMode = CategoryOrderHelper.resolveProfileMode(p).name,
+                customLiveCategoriesCsv = p.customLiveCategoriesCsv,
+                customMovieCategoriesCsv = p.customMovieCategoriesCsv,
+                customSeriesCategoriesCsv = p.customSeriesCategoriesCsv,
             )
         }
         val code = ((100_000..999_999).random()).toString()
@@ -218,18 +223,23 @@ class PlexoRepository(private val context: Context) {
                 // Import user profiles, favorites, watchlists, and category configs
                 var firstProfileId: Long? = null
                 bundle.profiles.forEach { sp ->
+                    val mode = PlexoProfileMode.resolve(sp.profileMode, sp.isKidsMode)
                     val pid = dao.insertProfile(
                         UserProfileEntity(
                             serverId = serverId,
                             name = sp.name,
                             avatarColorHex = sp.colorHex,
                             avatarEmoji = sp.emoji,
-                            isKidsMode = sp.isKidsMode,
+                            isKidsMode = mode == PlexoProfileMode.KIDS || sp.isKidsMode,
                             defaultQuality = sp.defaultQuality,
                             defaultSubtitleLang = sp.defaultSubtitleLang,
                             defaultAudioLang = sp.defaultAudioLang,
                             picturePreset = sp.picturePreset,
                             defaultPlaybackSpeed = sp.defaultPlaybackSpeed,
+                            profileMode = mode.name,
+                            customLiveCategoriesCsv = sp.customLiveCategoriesCsv,
+                            customMovieCategoriesCsv = sp.customMovieCategoriesCsv,
+                            customSeriesCategoriesCsv = sp.customSeriesCategoriesCsv,
                         )
                     )
                     if (firstProfileId == null) firstProfileId = pid
@@ -257,8 +267,8 @@ class PlexoRepository(private val context: Context) {
                     }
                 }
 
+                ensureServerPresetProfiles(serverId, bundle.username, isArabic)
                 if (firstProfileId == null) {
-                    ensureDefaultProfiles(serverId, bundle.username, isArabic)
                     firstProfileId = dao.getProfilesOnce(serverId).firstOrNull()?.id
                 }
 
@@ -351,7 +361,7 @@ class PlexoRepository(private val context: Context) {
             )
 
             val serverId = dao.insertServer(entity)
-            ensureDefaultProfiles(serverId, effectiveUsername, isArabic)
+            ensureServerPresetProfiles(serverId, effectiveUsername, isArabic)
             val savedEntity = entity.copy(id = serverId)
 
             val shouldProgressiveSync = !isDemo && method != AuthMethod.M3U_PLAYLIST
@@ -421,7 +431,9 @@ class PlexoRepository(private val context: Context) {
         )
     }
 
-    suspend fun activateSavedServer(serverId: Long) {
+    suspend fun activateSavedServer(serverId: Long, isArabic: Boolean = true) {
+        val srv = dao.getServerById(serverId)
+        ensureServerPresetProfiles(serverId, srv?.username.orEmpty(), isArabic)
         prefs.setActiveServer(serverId)
         val profiles = dao.getProfilesOnce(serverId)
         if (profiles.isNotEmpty()) {
@@ -646,11 +658,24 @@ class PlexoRepository(private val context: Context) {
         return syncServerCatalog(serverId, server, null, isArabic)
     }
 
-    private suspend fun ensureDefaultProfiles(serverId: Long, username: String, isArabic: Boolean) {
+    suspend fun ensureServerPresetProfiles(serverId: Long, username: String, isArabic: Boolean) {
         val existing = dao.getProfilesOnce(serverId)
-        if (existing.isEmpty()) {
-            val mainName = username.takeIf { it.isNotBlank() }
-                ?: if (isArabic) "المستخدم الرئيسي" else "Main Viewer"
+        val hasOriginal = existing.any {
+            CategoryOrderHelper.resolveProfileMode(it) == PlexoProfileMode.ORIGINAL
+        }
+        val hasKids = existing.any {
+            CategoryOrderHelper.resolveProfileMode(it) == PlexoProfileMode.KIDS
+        }
+        val hasSports = existing.any {
+            CategoryOrderHelper.resolveProfileMode(it) == PlexoProfileMode.SPORTS
+        }
+
+        if (!hasOriginal) {
+            val mainName = if (isArabic) {
+                if (username.isNotBlank()) "الوضع الأصلي ($username)" else "الوضع الأصلي"
+            } else {
+                if (username.isNotBlank()) "Original ($username)" else "Original Mode"
+            }
             dao.insertProfile(
                 UserProfileEntity(
                     serverId = serverId,
@@ -658,15 +683,34 @@ class PlexoRepository(private val context: Context) {
                     avatarColorHex = 0xFFE50914,
                     avatarEmoji = "🎬",
                     isKidsMode = false,
+                    profileMode = PlexoProfileMode.ORIGINAL.name,
                 )
             )
+        }
+
+        if (!hasKids) {
             dao.insertProfile(
                 UserProfileEntity(
                     serverId = serverId,
-                    name = if (isArabic) "العائلة والأطفال" else "Family & Kids",
-                    avatarColorHex = 0xFFF5B841,
-                    avatarEmoji = "🍿",
+                    name = if (isArabic) "وضع الأطفال والأنيمي" else "Kids & Anime",
+                    avatarColorHex = 0xFF00C2FF,
+                    avatarEmoji = "🧸",
                     isKidsMode = true,
+                    profileMode = PlexoProfileMode.KIDS.name,
+                )
+            )
+        }
+
+        if (!hasSports) {
+            dao.insertProfile(
+                UserProfileEntity(
+                    serverId = serverId,
+                    name = if (isArabic) "وضع الرياضة" else "Sports Arena",
+                    avatarColorHex = 0xFF00E676,
+                    avatarEmoji = "⚽",
+                    isKidsMode = false,
+                    picturePreset = PicturePreset.SPORT_MOTION.name,
+                    profileMode = PlexoProfileMode.SPORTS.name,
                 )
             )
         }
@@ -678,6 +722,10 @@ class PlexoRepository(private val context: Context) {
         emoji: String,
         colorHex: Long,
         isKids: Boolean,
+        mode: PlexoProfileMode = if (isKids) PlexoProfileMode.KIDS else PlexoProfileMode.ORIGINAL,
+        liveCategories: Set<String> = emptySet(),
+        movieCategories: Set<String> = emptySet(),
+        seriesCategories: Set<String> = emptySet(),
     ): Long {
         val id = dao.insertProfile(
             UserProfileEntity(
@@ -685,11 +733,39 @@ class PlexoRepository(private val context: Context) {
                 name = name.trim(),
                 avatarColorHex = colorHex,
                 avatarEmoji = emoji,
-                isKidsMode = isKids,
+                isKidsMode = mode == PlexoProfileMode.KIDS || isKids,
+                profileMode = mode.name,
+                customLiveCategoriesCsv = CategoryOrderHelper.encodeCustomCategoriesCsv(liveCategories),
+                customMovieCategoriesCsv = CategoryOrderHelper.encodeCustomCategoriesCsv(movieCategories),
+                customSeriesCategoriesCsv = CategoryOrderHelper.encodeCustomCategoriesCsv(seriesCategories),
             )
         )
         prefs.setActiveProfile(id)
         return id
+    }
+
+    suspend fun updateCustomModeProfile(
+        profileId: Long,
+        name: String,
+        emoji: String,
+        colorHex: Long,
+        liveCategories: Set<String>,
+        movieCategories: Set<String>,
+        seriesCategories: Set<String>,
+    ) {
+        val current = dao.getProfileById(profileId) ?: return
+        dao.updateProfile(
+            current.copy(
+                name = name.trim().ifBlank { current.name },
+                avatarEmoji = emoji.ifBlank { current.avatarEmoji },
+                avatarColorHex = colorHex,
+                isKidsMode = false,
+                profileMode = PlexoProfileMode.CUSTOM.name,
+                customLiveCategoriesCsv = CategoryOrderHelper.encodeCustomCategoriesCsv(liveCategories),
+                customMovieCategoriesCsv = CategoryOrderHelper.encodeCustomCategoriesCsv(movieCategories),
+                customSeriesCategoriesCsv = CategoryOrderHelper.encodeCustomCategoriesCsv(seriesCategories),
+            )
+        )
     }
 
     suspend fun updateProfilePreferences(

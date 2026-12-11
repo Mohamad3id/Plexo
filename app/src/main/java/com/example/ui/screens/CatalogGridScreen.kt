@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
@@ -39,6 +40,8 @@ import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SportsSoccer
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -80,10 +83,13 @@ import com.example.model.CategoryOrderHelper
 import com.example.model.MediaItem
 import com.example.model.MediaType
 import com.example.model.OriginRegion
+import com.example.model.PlexoProfileMode
 import com.example.ui.components.MediaPosterCard
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.UnifiedFilterModal
 import com.example.ui.components.tvFocusHighlight
+import com.example.ui.state.CatalogCursorState
+import com.example.ui.state.rememberOneShotFocusRestorer
 import com.example.ui.theme.BorderSubtle
 import com.example.ui.theme.ElectricSky
 import com.example.ui.theme.ElevatedSlate
@@ -108,12 +114,14 @@ fun CatalogGridScreen(
     favoriteIds: Set<String>,
     watchedIds: Set<String> = emptySet(),
     isKidsMode: Boolean = false,
+    profileMode: PlexoProfileMode = PlexoProfileMode.ORIGINAL,
     lockedCategories: Set<String> = emptySet(),
     unlockedCategories: Set<String> = emptySet(),
     initialCategory: String? = null,
-    gridState: LazyGridState = rememberLazyGridState(),
-    lastFocusedItemKey: String? = null,
-    onRememberFocusedItem: (String) -> Unit = {},
+    cursorState: CatalogCursorState? = null,
+    gridState: LazyGridState = cursorState?.gridState ?: rememberLazyGridState(),
+    lastFocusedItemKey: String? = cursorState?.lastFocusedKey,
+    onRememberFocusedItem: (String) -> Unit = { cursorState?.lastFocusedKey = it },
     onCategoryChanged: (String) -> Unit = {},
     onBack: () -> Unit = {},
     onOpenSmartSearch: (MediaType) -> Unit = {},
@@ -126,7 +134,18 @@ fun CatalogGridScreen(
 ) {
     val isMovies = mediaType == MediaType.MOVIE
     val isSeries = mediaType == MediaType.SERIES
-    var showSideCategories by remember(mediaType) { mutableStateOf(true) }
+    var localShowSideCategories by remember(mediaType) { mutableStateOf(cursorState?.showSideCategories ?: true) }
+    val showSideCategories = cursorState?.showSideCategories ?: localShowSideCategories
+    val setShowSideCategories: (Boolean) -> Unit = { next ->
+        if (cursorState != null) cursorState.showSideCategories = next else localShowSideCategories = next
+    }
+    val bouquetsListState = cursorState?.bouquetsListState ?: rememberLazyListState()
+    val favRowState = cursorState?.favRowState ?: rememberLazyListState()
+    val latestRowState = cursorState?.latestRowState ?: rememberLazyListState()
+    val rememberCatalogFocus: (String) -> Unit = { key ->
+        cursorState?.lastFocusedKey = key
+        onRememberFocusedItem(key)
+    }
 
     val preparedData by produceState(
         initialValue = Triple(
@@ -164,33 +183,47 @@ fun CatalogGridScreen(
         val validInitial = initialCategory?.takeIf { it.isNotBlank() && it in categories }
         mutableStateOf(validInitial ?: strings.allLabel)
     }
-    LaunchedEffect(categories, initialCategory) {
+    LaunchedEffect(categories, initialCategory, strings.allLabel) {
+        if (selectedCategory !in categories) {
+            hasUserPickedCategory = false
+            selectedCategory = strings.allLabel
+        }
         if (!hasUserPickedCategory && !initialCategory.isNullOrBlank() && initialCategory in categories) {
             selectedCategory = initialCategory
         }
     }
-    var sortMode by remember(mediaType) { mutableStateOf(CatalogSortMode.SERVER_ORDER) }
-    var quickFilter by remember(mediaType) { mutableStateOf(CatalogQuickFilter.ALL) }
-    var originFilter by remember(mediaType) { mutableStateOf(OriginRegion.ALL) }
-    var genreFilter by remember(mediaType) { mutableStateOf("ALL") }
-    var yearFilter by remember(mediaType) { mutableStateOf("ALL") }
-    var minRating by remember(mediaType) { mutableDoubleStateOf(0.0) }
+    var localSortMode by remember(mediaType) { mutableStateOf(cursorState?.sortMode ?: CatalogSortMode.SERVER_ORDER) }
+    var localQuickFilter by remember(mediaType) { mutableStateOf(cursorState?.quickFilter ?: CatalogQuickFilter.ALL) }
+    var localOriginFilter by remember(mediaType) { mutableStateOf(cursorState?.originFilter ?: OriginRegion.ALL) }
+    var localGenreFilter by remember(mediaType) { mutableStateOf(cursorState?.genreFilter ?: "ALL") }
+    var localYearFilter by remember(mediaType) { mutableStateOf(cursorState?.yearFilter ?: "ALL") }
+    var localMinRating by remember(mediaType) { mutableDoubleStateOf(cursorState?.minRating ?: 0.0) }
+    val sortMode = cursorState?.sortMode ?: localSortMode
+    val quickFilter = cursorState?.quickFilter ?: localQuickFilter
+    val originFilter = cursorState?.originFilter ?: localOriginFilter
+    val genreFilter = cursorState?.genreFilter ?: localGenreFilter
+    val yearFilter = cursorState?.yearFilter ?: localYearFilter
+    val minRating = cursorState?.minRating ?: localMinRating
+    val setSortMode: (CatalogSortMode) -> Unit = { if (cursorState != null) cursorState.sortMode = it else localSortMode = it }
+    val setQuickFilter: (CatalogQuickFilter) -> Unit = { if (cursorState != null) cursorState.quickFilter = it else localQuickFilter = it }
+    val setOriginFilter: (OriginRegion) -> Unit = { if (cursorState != null) cursorState.originFilter = it else localOriginFilter = it }
+    val setGenreFilter: (String) -> Unit = { if (cursorState != null) cursorState.genreFilter = it else localGenreFilter = it }
+    val setYearFilter: (String) -> Unit = { if (cursorState != null) cursorState.yearFilter = it else localYearFilter = it }
+    val setMinRating: (Double) -> Unit = { if (cursorState != null) cursorState.minRating = it else localMinRating = it }
     var showUnifiedFilterModal by remember(mediaType) { mutableStateOf(false) }
 
-    val effectiveRestoreKey = remember(mediaType, lastFocusedItemKey, strings.isArabic, selectedCategory, showSideCategories) {
-        lastFocusedItemKey ?: when {
-            strings.isArabic && showSideCategories -> "cat_${selectedCategory}"
-            strings.isArabic -> "top_back"
-            else -> null
-        }
+    val savedFocusKey = cursorState?.lastFocusedKey ?: lastFocusedItemKey
+    val defaultCatalogFocusKey = when {
+        strings.isArabic && showSideCategories -> "cat_${selectedCategory}"
+        strings.isArabic -> "top_back"
+        else -> null
     }
-    val restoreFocusRequester = remember(mediaType, effectiveRestoreKey) { FocusRequester() }
-    LaunchedEffect(mediaType, effectiveRestoreKey, orderedItems.size) {
-        if (effectiveRestoreKey != null) {
-            kotlinx.coroutines.delay(90L)
-            runCatching { restoreFocusRequester.requestFocus() }
-        }
-    }
+    val (effectiveRestoreKey, restoreFocusRequester) = rememberOneShotFocusRestorer(
+        sessionKey = mediaType,
+        savedFocusKey = savedFocusKey,
+        defaultFocusKey = defaultCatalogFocusKey,
+        isReady = orderedItems.isNotEmpty() || categories.isNotEmpty(),
+    )
 
     val sectionFavorites by produceState(
         initialValue = emptyList<MediaItem>(),
@@ -274,10 +307,28 @@ fun CatalogGridScreen(
             .fillMaxSize()
             .background(ObsidianBlack),
     ) {
-        if (isKidsMode) {
+        val showModeBanner = isKidsMode || profileMode != PlexoProfileMode.ORIGINAL
+        if (showModeBanner) {
+            val (bannerText, bannerColor, bannerIcon) = when {
+                isKidsMode || profileMode == PlexoProfileMode.KIDS -> Triple(
+                    "${strings.kidsModeBannerTitle} • ${strings.kidsModeBannerSubtitle}",
+                    LiveEmerald,
+                    Icons.Default.ChildCare,
+                )
+                profileMode == PlexoProfileMode.SPORTS -> Triple(
+                    "${strings.sportsModeBannerTitle} • ${strings.sportsModeBannerSubtitle}",
+                    ElectricSky,
+                    Icons.Default.SportsSoccer,
+                )
+                else -> Triple(
+                    "${strings.customModeBannerTitle} • ${strings.customModeBannerSubtitle}",
+                    RoyalGold,
+                    Icons.Default.Tune,
+                )
+            }
             Surface(
-                color = LiveEmerald.copy(alpha = 0.14f),
-                border = BorderStroke(1.dp, LiveEmerald.copy(alpha = 0.55f)),
+                color = bannerColor.copy(alpha = 0.14f),
+                border = BorderStroke(1.dp, bannerColor.copy(alpha = 0.55f)),
                 shape = MaterialTheme.shapes.medium,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -287,12 +338,14 @@ fun CatalogGridScreen(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(Icons.Default.ChildCare, contentDescription = null, tint = LiveEmerald)
+                    Icon(bannerIcon, contentDescription = null, tint = bannerColor)
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "${strings.kidsModeBannerTitle} • ${strings.kidsModeBannerSubtitle}",
+                        text = bannerText,
                         style = MaterialTheme.typography.labelMedium,
-                        color = LiveEmerald,
+                        color = bannerColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -318,13 +371,13 @@ fun CatalogGridScreen(
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                 IconButton(
                     onClick = {
-                        onRememberFocusedItem("top_back")
+                        rememberCatalogFocus("top_back")
                         onBack()
                     },
                     modifier = Modifier
                         .size(48.dp)
                         .let { if (effectiveRestoreKey == "top_back") it.focusRequester(restoreFocusRequester) else it }
-                        .onFocusChanged { if (it.isFocused || it.hasFocus) onRememberFocusedItem("top_back") }
+                        .onFocusChanged { if (it.isFocused || it.hasFocus) rememberCatalogFocus("top_back") }
                         .tvFocusHighlight(CircleShape, borderColor = LiveEmerald)
                         .testTag("catalog_back_button"),
                 ) {
@@ -379,8 +432,8 @@ fun CatalogGridScreen(
                 }
                 Button(
                     onClick = {
-                        onRememberFocusedItem("top_bouquets")
-                        showSideCategories = !showSideCategories
+                        rememberCatalogFocus("top_bouquets")
+                        setShowSideCategories(!showSideCategories)
                     },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (showSideCategories || selectedCategory != strings.allLabel) accentColor.copy(alpha = 0.85f) else ElevatedSlate,
@@ -392,7 +445,7 @@ fun CatalogGridScreen(
                     modifier = Modifier
                         .heightIn(min = 48.dp)
                         .let { if (effectiveRestoreKey == "top_bouquets") it.focusRequester(restoreFocusRequester) else it }
-                        .onFocusChanged { if (it.isFocused || it.hasFocus) onRememberFocusedItem("top_bouquets") }
+                        .onFocusChanged { if (it.isFocused || it.hasFocus) rememberCatalogFocus("top_bouquets") }
                         .tvFocusHighlight(MaterialTheme.shapes.medium)
                         .testTag(if (isSeries) "series_bouquets_toggle_button" else "movies_bouquets_toggle_button"),
                 ) {
@@ -411,13 +464,13 @@ fun CatalogGridScreen(
                 // Compact small circular Search icon only (reclaiming full-screen space)
                 IconButton(
                     onClick = {
-                        onRememberFocusedItem("top_search")
+                        rememberCatalogFocus("top_search")
                         onOpenSmartSearch(mediaType)
                     },
                     modifier = Modifier
                         .size(48.dp)
                         .let { if (effectiveRestoreKey == "top_search") it.focusRequester(restoreFocusRequester) else it }
-                        .onFocusChanged { if (it.isFocused || it.hasFocus) onRememberFocusedItem("top_search") }
+                        .onFocusChanged { if (it.isFocused || it.hasFocus) rememberCatalogFocus("top_search") }
                         .tvFocusHighlight(CircleShape, borderColor = LiveEmerald)
                         .testTag(if (isMovies) "movies_smart_search_button" else "series_smart_search_button"),
                 ) {
@@ -441,7 +494,7 @@ fun CatalogGridScreen(
                 // SINGLE UNIFIED FILTER & SORT BUTTON
                 Button(
                     onClick = {
-                        onRememberFocusedItem("top_filter")
+                        rememberCatalogFocus("top_filter")
                         showUnifiedFilterModal = true
                     },
                     colors = ButtonDefaults.buttonColors(
@@ -454,7 +507,7 @@ fun CatalogGridScreen(
                     modifier = Modifier
                         .heightIn(min = 48.dp)
                         .let { if (effectiveRestoreKey == "top_filter") it.focusRequester(restoreFocusRequester) else it }
-                        .onFocusChanged { if (it.isFocused || it.hasFocus) onRememberFocusedItem("top_filter") }
+                        .onFocusChanged { if (it.isFocused || it.hasFocus) rememberCatalogFocus("top_filter") }
                         .tvFocusHighlight(MaterialTheme.shapes.medium)
                         .testTag("catalog_unified_filter_button"),
                 ) {
@@ -507,9 +560,9 @@ fun CatalogGridScreen(
                             )
                         }
                         IconButton(
-                            onClick = { showSideCategories = false },
+                            onClick = { setShowSideCategories(false) },
                             modifier = Modifier
-                                .size(36.dp)
+                                .size(48.dp)
                                 .clip(CircleShape)
                                 .tvFocusHighlight(CircleShape),
                         ) {
@@ -519,6 +572,7 @@ fun CatalogGridScreen(
                     HorizontalDivider(color = BorderSubtle)
 
                     LazyColumn(
+                        state = bouquetsListState,
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier
@@ -540,7 +594,7 @@ fun CatalogGridScreen(
                             val catFocusKey = "cat_${category}"
                             Surface(
                                 onClick = {
-                                    onRememberFocusedItem(catFocusKey)
+                                    rememberCatalogFocus(catFocusKey)
                                     if (isCatLocked) {
                                         onRequestUnlockCategory(category)
                                     } else {
@@ -563,7 +617,7 @@ fun CatalogGridScreen(
                                     .fillMaxWidth()
                                     .heightIn(min = 48.dp)
                                     .let { if (effectiveRestoreKey == catFocusKey) it.focusRequester(restoreFocusRequester) else it }
-                                    .onFocusChanged { if (it.isFocused || it.hasFocus) onRememberFocusedItem(catFocusKey) }
+                                    .onFocusChanged { if (it.isFocused || it.hasFocus) rememberCatalogFocus(catFocusKey) }
                                     .tvFocusHighlight(MaterialTheme.shapes.medium),
                             ) {
                                 Column(
@@ -625,9 +679,10 @@ fun CatalogGridScreen(
                                 SectionHeader(
                                     title = "$sectionFavTitle (${sectionFavorites.size})",
                                     actionLabel = strings.allLabel,
-                                    onAction = { quickFilter = CatalogQuickFilter.FAVORITES },
+                                    onAction = { setQuickFilter(CatalogQuickFilter.FAVORITES) },
                                 )
                                 LazyRow(
+                                    state = favRowState,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
                                 ) {
@@ -639,11 +694,11 @@ fun CatalogGridScreen(
                                             isWatched = fav.id in watchedIds,
                                             focusRequester = if (effectiveRestoreKey == favKey) restoreFocusRequester else null,
                                             onClick = {
-                                                onRememberFocusedItem(favKey)
+                                                rememberCatalogFocus(favKey)
                                                 onSelectMedia(fav.id)
                                             },
                                             onToggleFavorite = { onToggleFavorite(fav.id) },
-                                            onFocused = { onRememberFocusedItem(favKey) },
+                                            onFocused = { rememberCatalogFocus(favKey) },
                                         )
                                     }
                                 }
@@ -661,9 +716,10 @@ fun CatalogGridScreen(
                                 SectionHeader(
                                     title = displayCatHeader,
                                     actionLabel = strings.sortModeLatest,
-                                    onAction = { sortMode = CatalogSortMode.LATEST_ADDED },
+                                    onAction = { setSortMode(CatalogSortMode.LATEST_ADDED) },
                                 )
                                 LazyRow(
+                                    state = latestRowState,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
                                 ) {
@@ -675,11 +731,11 @@ fun CatalogGridScreen(
                                             isWatched = latest.id in watchedIds,
                                             focusRequester = if (effectiveRestoreKey == latestKey) restoreFocusRequester else null,
                                             onClick = {
-                                                onRememberFocusedItem(latestKey)
+                                                rememberCatalogFocus(latestKey)
                                                 onSelectMedia(latest.id)
                                             },
                                             onToggleFavorite = { onToggleFavorite(latest.id) },
-                                            onFocused = { onRememberFocusedItem(latestKey) },
+                                            onFocused = { rememberCatalogFocus(latestKey) },
                                         )
                                     }
                                 }
@@ -717,11 +773,11 @@ fun CatalogGridScreen(
                                 isWatched = item.id in watchedIds,
                                 focusRequester = if (effectiveRestoreKey == gridKey) restoreFocusRequester else null,
                                 onClick = {
-                                    onRememberFocusedItem(gridKey)
+                                    rememberCatalogFocus(gridKey)
                                     onSelectMedia(item.id)
                                 },
                                 onToggleFavorite = { onToggleFavorite(item.id) },
-                                onFocused = { onRememberFocusedItem(gridKey) },
+                                onFocused = { rememberCatalogFocus(gridKey) },
                                 cardWidth = null,
                                 modifier = Modifier.fillMaxWidth(),
                             )
@@ -740,25 +796,25 @@ fun CatalogGridScreen(
             selectedMediaType = mediaType,
             onSelectMediaType = {},
             selectedOrigin = originFilter,
-            onSelectOrigin = { originFilter = it },
+            onSelectOrigin = { setOriginFilter(it) },
             selectedGenre = genreFilter,
-            onSelectGenre = { genreFilter = it },
+            onSelectGenre = { setGenreFilter(it) },
             selectedYear = yearFilter,
-            onSelectYear = { yearFilter = it },
+            onSelectYear = { setYearFilter(it) },
             minRating = minRating,
-            onSelectMinRating = { minRating = it },
+            onSelectMinRating = { setMinRating(it) },
             showSortAndQuick = true,
             quickFilter = quickFilter,
-            onSelectQuickFilter = { quickFilter = it },
+            onSelectQuickFilter = { setQuickFilter(it) },
             sortMode = sortMode,
-            onSelectSortMode = { sortMode = it },
+            onSelectSortMode = { setSortMode(it) },
             onResetAll = {
-                quickFilter = CatalogQuickFilter.ALL
-                originFilter = OriginRegion.ALL
-                genreFilter = "ALL"
-                yearFilter = "ALL"
-                minRating = 0.0
-                sortMode = CatalogSortMode.SERVER_ORDER
+                setQuickFilter(CatalogQuickFilter.ALL)
+                setOriginFilter(OriginRegion.ALL)
+                setGenreFilter("ALL")
+                setYearFilter("ALL")
+                setMinRating(0.0)
+                setSortMode(CatalogSortMode.SERVER_ORDER)
             },
             onDismiss = { showUnifiedFilterModal = false },
         )

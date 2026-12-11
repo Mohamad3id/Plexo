@@ -1,6 +1,7 @@
 package com.example.model
 
 import com.example.data.local.ProfileCategoryConfigEntity
+import com.example.data.local.UserProfileEntity
 import com.example.data.local.WatchHistoryEntity
 import java.util.Locale
 
@@ -28,12 +29,23 @@ object CategoryOrderHelper {
 
     private val kidsAnimeStrongKeywords = listOf(
         "أطفال", "اطفال", "طفل", "انيمي", "أنيمي", "انمي", "أنمي",
-        "انميشن", "أنميشن", "كارتون", "كرتون", "رسوم متحركة", "رسوم", "ديزني", "بيكسار", "سبيستون",
-        "براعم", "توم وجيري", "نيكلوديون", "ماجد", "كراميش", "طيور الجنة", "سمسم",
-        "mbc3", "mbc 3", "cn arabic", "jeem", "baraem", "nick jr", "baby tv",
-        "kids", "kid", "children", "child", "anime", "animation", "animated",
-        "cartoon", "toon", "disney", "pixar", "spacetoon", "nickelodeon",
-        "cartoon network", "junior", "baby",
+        "انميشن", "أنميشن", "كارتون", "كرتون", "رسوم متحركة", "رسوم", "ديزني", "بيكسار", "سبيستون", "سبيس تون",
+        "براعم", "توم وجيري", "نيكلوديون", "ماجد", "كراميش", "طيور الجنة", "سمسم", "جيم", "سمسم",
+        "mbc3", "mbc 3", "cn arabic", "cn arabia", "jeem", "baraem", "nick jr", "baby tv", "boomerang",
+        "kids", "kid", "children", "child", "anime", "animation", "animated", "crunchyroll", "studio ghibli",
+        "cartoon", "toon", "toons", "disney", "pixar", "spacetoon", "nickelodeon", "dreamworks", "illumination",
+        "cartoon network", "junior", "baby", "manga", "shonen", "otaku",
+    )
+
+    private val kidsAnimeStrictItemKeywords = listOf(
+        "أطفال", "اطفال", "انيمي", "أنيمي", "انمي", "أنمي", "انميشن", "أنميشن",
+        "كارتون", "كرتون", "رسوم متحركة", "ديزني", "بيكسار", "سبيستون", "سبيس تون",
+        "براعم", "طيور الجنة", "ماجد", "كراميش", "غامبول", "سبونج بوب", "ناروتو", "ون بيس",
+        "كونان", "دراغون بول", "بوكيمون", "توم وجيري",
+        "kids", "children", "anime", "animation", "animated", "cartoon", "toon",
+        "disney", "pixar", "spacetoon", "mbc3", "mbc 3", "jeem", "baraem",
+        "spongebob", "gumball", "naruto", "one piece", "dragon ball", "pokemon",
+        "detective conan", "studio ghibli", "dreamworks", "tom and jerry", "nickelodeon",
     )
 
     private val kidsBlockedKeywords = listOf(
@@ -41,6 +53,29 @@ object CategoryOrderHelper {
         "18+", "+18", "adults", "adult", "للكبار", "سياس", "أخبار", "اخبار",
         "news", "حرب", "war", "مصارع", "wwe", "ufc", "كازينو", "casino",
     )
+
+    private val kidsConflictingCategoryKeywords = listOf(
+        "أكشن", "اكشن", "action", "دراما", "drama", "عائلي", "عائلة", "family",
+        "رعب", "horror", "جريمة", "crime", "رياض", "sport", "وثائق", "doc",
+        "وثائقي", "أخبار", "news", "سياس", "كوميدي", "comedy", "رومانسي", "romance",
+    )
+
+    private val sportsStrongKeywords = listOf(
+        "رياض", "رياضة", "رياضي", "رياضية", "كورة", "كرة القدم", "كرة السلة", "تنس", "التنس",
+        "مصارعة", "ملاكمة", "سباق", "فورمولا", "بطولة", "الدوري", "كأس", "الكأس", "أولمبي", "اولمبي",
+        "بي ان", "بين سبورت", "السعودية الرياضية", "أبوظبي الرياضية", "ابوظبي الرياضية",
+        "دبي الرياضية", "الشارقة الرياضية", "الكويت الرياضية", "عمان الرياضية", "البحرين الرياضية",
+        "أون تايم", "اون تايم", "الشبابية", "النيل للرياضة", "الملاعب", "ستاد", "المباريات",
+        "sport", "sports", "bein", "ssc", "ad sports", "abu dhabi sport", "dubai sport",
+        "alkass", "al kass", "ontime", "on time", "sharjah sport", "kuwait sport", "bahrain sport",
+        "oman sport", "sky sports", "bt sport", "tnt sports", "espn", "fox sports", "dazn",
+        "eurosport", "nba", "nfl", "mlb", "nhl", "ufc", "wwe", "boxing", "wrestling",
+        "formula", "f1", "motogp", "racing", "motorsport", "fifa", "uefa", "premier league",
+        "la liga", "champions league", "serie a", "bundesliga", "football", "soccer",
+        "basketball", "tennis", "atp", "wta", "golf", "cricket", "athletics", "stadium",
+    )
+
+    private val sportsBlockedAdultKeywords = listOf("18+", "+18", "adults", "adult", "للكبار", "xxx")
 
     fun isKidsAndAnimeItem(item: MediaItem): Boolean {
         val catLower = item.categoryName.lowercase(Locale.ROOT).trim()
@@ -52,13 +87,55 @@ object CategoryOrderHelper {
             return false
         }
 
-        // Strict bouquet/category check: show ONLY bouquets & categories named for Kids / Anime / Animation / Cartoon.
-        if (catLower.isNotEmpty()) {
-            return kidsAnimeStrongKeywords.any { kw -> catLower.contains(kw) }
+        // Strict bouquet/category check: match Kids / Anime / Animation / Cartoon categories immediately.
+        if (catLower.isNotEmpty() && kidsAnimeStrongKeywords.any { kw -> catLower.contains(kw) }) {
+            return true
         }
 
-        // Only if server returned no category name at all, fall back to item genres
-        return kidsAnimeStrongKeywords.any { kw -> genresLower.contains(kw) }
+        // If category exists and is an explicit adult/other genre bucket (e.g., Family Drama, Action, Horror), keep blocked.
+        if (catLower.isNotEmpty() && kidsConflictingCategoryKeywords.any { kw -> catLower.contains(kw) }) {
+            return false
+        }
+
+        // Catch Kids & Anime channels/movies/series inside general or unnamed buckets (e.g., "VIP", "أجنبي", "").
+        val itemSignals = "$genresLower | $titleLower"
+        return kidsAnimeStrictItemKeywords.any { kw -> itemSignals.contains(kw) }
+    }
+
+    fun isSportsItem(item: MediaItem): Boolean {
+        val catLower = item.categoryName.lowercase(Locale.ROOT).trim()
+        val genresLower = item.genres.joinToString(" ").lowercase(Locale.ROOT)
+        val titleLower = "${item.title} ${item.originalTitle}".lowercase(Locale.ROOT)
+        val combined = "$catLower | $genresLower | $titleLower"
+
+        if (sportsBlockedAdultKeywords.any { combined.contains(it) }) {
+            return false
+        }
+
+        return sportsStrongKeywords.any { kw -> combined.contains(kw) }
+    }
+
+    fun parseCustomCategoriesCsv(csv: String): Set<String> {
+        if (csv.isBlank()) return emptySet()
+        return csv.split('|')
+            .asSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .toSet()
+    }
+
+    fun encodeCustomCategoriesCsv(categories: Collection<String>): String {
+        return categories
+            .asSequence()
+            .map { it.trim().replace("|", " ") }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .joinToString("|")
+    }
+
+    fun resolveProfileMode(profile: UserProfileEntity?): PlexoProfileMode {
+        if (profile == null) return PlexoProfileMode.ORIGINAL
+        return PlexoProfileMode.resolve(profile.profileMode, profile.isKidsMode)
     }
 
     fun filterForKidsProfile(
@@ -67,6 +144,43 @@ object CategoryOrderHelper {
     ): List<MediaItem> {
         if (!isKidsMode) return catalog
         return catalog.filter { isKidsAndAnimeItem(it) }
+    }
+
+    fun filterForSportsProfile(
+        catalog: List<MediaItem>,
+        isSportsMode: Boolean,
+    ): List<MediaItem> {
+        if (!isSportsMode) return catalog
+        return catalog.filter { isSportsItem(it) }
+    }
+
+    fun filterForProfile(
+        catalog: List<MediaItem>,
+        profile: UserProfileEntity?,
+    ): List<MediaItem> {
+        if (profile == null) return catalog
+        return when (resolveProfileMode(profile)) {
+            PlexoProfileMode.ORIGINAL -> catalog
+            PlexoProfileMode.KIDS -> catalog.filter { isKidsAndAnimeItem(it) }
+            PlexoProfileMode.SPORTS -> catalog.filter { isSportsItem(it) }
+            PlexoProfileMode.CUSTOM -> {
+                val liveSet = parseCustomCategoriesCsv(profile.customLiveCategoriesCsv)
+                val movieSet = parseCustomCategoriesCsv(profile.customMovieCategoriesCsv)
+                val seriesSet = parseCustomCategoriesCsv(profile.customSeriesCategoriesCsv)
+                if (liveSet.isEmpty() && movieSet.isEmpty() && seriesSet.isEmpty()) {
+                    catalog
+                } else {
+                    catalog.filter { item ->
+                        val cat = item.categoryName.trim()
+                        when (item.type) {
+                            MediaType.LIVE -> cat in liveSet
+                            MediaType.MOVIE -> cat in movieSet
+                            MediaType.SERIES -> cat in seriesSet
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private val arabicKeywords = listOf("عرب", "عربي", "مصري", "خليجي", "سوري", "لبناني", "شامي", "مغربي", "arabic", "arab", "egypt", "khaleeji", "rotana", "mbc", "shahid")

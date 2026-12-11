@@ -89,6 +89,9 @@ import com.example.ui.components.OpenVirtualKeyboardPanel
 import com.example.ui.components.TvOkTextField
 import com.example.ui.components.UnifiedFilterModal
 import com.example.ui.components.tvFocusHighlight
+import com.example.ui.state.SmartSearchCursorState
+import com.example.ui.state.rememberOneShotFocusRestorer
+import com.example.ui.state.rememberPageFocus
 import com.example.ui.theme.BorderSubtle
 import com.example.ui.theme.ElevatedSlate
 import com.example.ui.theme.ObsidianBlack
@@ -108,6 +111,9 @@ fun SmartSearchScreen(
     watchedIds: Set<String> = emptySet(),
     precomputedIndex: PreparedCatalogSearchIndex? = null,
     initialTypeFilter: MediaType? = null,
+    cursorState: SmartSearchCursorState = remember(initialTypeFilter) {
+        SmartSearchCursorState().apply { selectedMediaTypeFilter = initialTypeFilter }
+    },
     voiceSearchTriggerNonce: Int = 0,
     onWarmUpActors: () -> Unit = {},
     onBack: () -> Unit = {},
@@ -120,15 +126,24 @@ fun SmartSearchScreen(
     val context = LocalContext.current
     val searchFocusRequester = remember { FocusRequester() }
 
-    var query by remember { mutableStateOf("") }
+    val (restoreFocusKey, targetFocusRequester) = rememberOneShotFocusRestorer(
+        sessionKey = "smart_search_${cursorState.searchByPeople}",
+        savedFocusKey = cursorState.lastFocusedKey,
+        defaultFocusKey = "smart_search_input",
+    )
+    val rememberSearchFocus: (String) -> Unit = { key ->
+        cursorState.lastFocusedKey = key
+    }
+
+    val query = cursorState.query
     var voiceStatusMessage by remember { mutableStateOf<String?>(null) }
     var isListeningVoice by remember { mutableStateOf(false) }
-    var searchByPeople by remember { mutableStateOf(false) }
-    var selectedMediaTypeFilter by remember(initialTypeFilter) { mutableStateOf<MediaType?>(initialTypeFilter) }
-    var selectedOrigin by remember { mutableStateOf(OriginRegion.ALL) }
-    var selectedGenre by remember { mutableStateOf("ALL") }
-    var selectedYearFilter by remember { mutableStateOf("ALL") }
-    var minRating by remember { mutableDoubleStateOf(0.0) }
+    val searchByPeople = cursorState.searchByPeople
+    val selectedMediaTypeFilter = cursorState.selectedMediaTypeFilter
+    val selectedOrigin = cursorState.selectedOrigin
+    val selectedGenre = cursorState.selectedGenre
+    val selectedYearFilter = cursorState.selectedYearFilter
+    val minRating = cursorState.minRating
     var showUnifiedFilterModal by remember { mutableStateOf(false) }
     var showOpenKeyboard by remember { mutableStateOf(false) }
 
@@ -143,7 +158,7 @@ fun SmartSearchScreen(
                 ?.trim()
                 .orEmpty()
             if (spoken.isNotEmpty()) {
-                query = spoken
+                cursorState.query = spoken
                 voiceStatusMessage = null
             }
         }
@@ -191,7 +206,7 @@ fun SmartSearchScreen(
                     ?.trim()
                     .orEmpty()
                 if (spoken.isNotEmpty()) {
-                    query = spoken
+                    cursorState.query = spoken
                     voiceStatusMessage = null
                 }
             }
@@ -203,7 +218,7 @@ fun SmartSearchScreen(
                     ?.trim()
                     .orEmpty()
                 if (partial.isNotEmpty()) {
-                    query = partial
+                    cursorState.query = partial
                 }
             }
 
@@ -455,6 +470,7 @@ fun SmartSearchScreen(
                     .size(48.dp)
                     .clip(CircleShape)
                     .background(ElevatedSlate)
+                    .rememberPageFocus("smart_search_back", restoreFocusKey, targetFocusRequester, rememberSearchFocus)
                     .tvFocusHighlight(CircleShape)
                     .testTag("smart_search_back_button"),
             ) {
@@ -483,21 +499,23 @@ fun SmartSearchScreen(
         ) {
             TvOkTextField(
                 value = query,
-                onValueChange = { query = it },
+                onValueChange = { cursorState.query = it },
                 label = strings.smartSearchHint,
                 strings = strings,
                 leadingIcon = Icons.Default.Search,
                 isTargetActive = showOpenKeyboard,
                 useOpenVirtualKeyboard = showOpenKeyboard,
-                focusRequester = searchFocusRequester,
+                focusRequester = if (restoreFocusKey == "smart_search_input") targetFocusRequester else searchFocusRequester,
                 testTag = "smart_search_input",
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .rememberPageFocus("smart_search_input", restoreFocusKey, targetFocusRequester, rememberSearchFocus),
             )
 
             if (query.isNotEmpty()) {
                 IconButton(
                     onClick = {
-                        query = ""
+                        cursorState.query = ""
                         runCatching { searchFocusRequester.requestFocus() }
                     },
                     modifier = Modifier
@@ -593,9 +611,10 @@ fun SmartSearchScreen(
             )
             items(scopes) { (scopeType, scopeLabel) ->
                 val selected = selectedMediaTypeFilter == scopeType
+                val scopeKey = "search_type_${scopeType?.name ?: "ALL"}"
                 FilterChip(
                     selected = selected,
-                    onClick = { selectedMediaTypeFilter = scopeType },
+                    onClick = { cursorState.selectedMediaTypeFilter = scopeType },
                     label = {
                         Text(
                             text = scopeLabel,
@@ -608,7 +627,9 @@ fun SmartSearchScreen(
                         containerColor = ElevatedSlate,
                         labelColor = TextSecondary,
                     ),
-                    modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
+                    modifier = Modifier
+                        .rememberPageFocus(scopeKey, restoreFocusKey, targetFocusRequester, rememberSearchFocus)
+                        .tvFocusHighlight(RoundedCornerShape(10.dp)),
                 )
             }
         }
@@ -623,7 +644,7 @@ fun SmartSearchScreen(
         ) {
             FilterChip(
                 selected = !searchByPeople,
-                onClick = { searchByPeople = false },
+                onClick = { cursorState.searchByPeople = false },
                 label = { Text(strings.searchByTitles) },
                 colors = FilterChipDefaults.filterChipColors(
                     selectedContainerColor = PlexoCrimson,
@@ -631,12 +652,14 @@ fun SmartSearchScreen(
                     containerColor = ElevatedSlate,
                     labelColor = TextSecondary,
                 ),
-                modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
+                modifier = Modifier
+                    .rememberPageFocus("search_titles_tab", restoreFocusKey, targetFocusRequester, rememberSearchFocus)
+                    .tvFocusHighlight(RoundedCornerShape(10.dp)),
             )
 
             FilterChip(
                 selected = searchByPeople,
-                onClick = { searchByPeople = true },
+                onClick = { cursorState.searchByPeople = true },
                 label = { Text(strings.searchByPeople) },
                 leadingIcon = { Icon(Icons.Default.Person, contentDescription = null, modifier = Modifier.size(16.dp)) },
                 colors = FilterChipDefaults.filterChipColors(
@@ -646,6 +669,7 @@ fun SmartSearchScreen(
                     labelColor = TextSecondary,
                 ),
                 modifier = Modifier
+                    .rememberPageFocus("search_people_tab", restoreFocusKey, targetFocusRequester, rememberSearchFocus)
                     .tvFocusHighlight(RoundedCornerShape(10.dp))
                     .testTag("search_people_tab"),
             )
@@ -664,6 +688,7 @@ fun SmartSearchScreen(
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                     modifier = Modifier
                         .height(48.dp)
+                        .rememberPageFocus("search_filter_btn", restoreFocusKey, targetFocusRequester, rememberSearchFocus)
                         .tvFocusHighlight(RoundedCornerShape(12.dp))
                         .testTag("search_unified_filter_button"),
                 ) {
@@ -695,7 +720,7 @@ fun SmartSearchScreen(
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(quickTags) { tag ->
                         Surface(
-                            onClick = { query = tag },
+                            onClick = { cursorState.query = tag },
                             color = ElevatedSlate,
                             border = BorderStroke(1.dp, BorderSubtle),
                             shape = RoundedCornerShape(8.dp),
@@ -714,9 +739,9 @@ fun SmartSearchScreen(
                 OpenVirtualKeyboardPanel(
                     strings = strings,
                     numericOnly = false,
-                    onCharInput = { query += it },
-                    onBackspace = { if (query.isNotEmpty()) query = query.dropLast(1) },
-                    onClear = { query = "" },
+                    onCharInput = { cursorState.query += it },
+                    onBackspace = { if (cursorState.query.isNotEmpty()) cursorState.query = cursorState.query.dropLast(1) },
+                    onClear = { cursorState.query = "" },
                     onSubmitDone = { showOpenKeyboard = false },
                     onHideKeyboard = { showOpenKeyboard = false },
                 )
@@ -738,6 +763,7 @@ fun SmartSearchScreen(
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
                     )
                     LazyRow(
+                        state = cursorState.actorsRowState,
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier
@@ -746,12 +772,14 @@ fun SmartSearchScreen(
                     ) {
                         itemsIndexed(peopleList.take(16), key = { idx, p -> "actor_strip_${p.rawName}_$idx" }) { _, person ->
                             val displayName = if (strings.isArabic) person.displayNameAr else person.displayNameEn
+                            val actorKey = "search_actor_${person.rawName}"
                             Surface(
                                 onClick = { onSelectPerson(person.rawName, person.isDirector) },
                                 color = ElevatedSlate,
                                 border = BorderStroke(1.dp, if (person.isDirector) RoyalGold.copy(alpha = 0.55f) else PlexoCrimson.copy(alpha = 0.55f)),
                                 shape = MaterialTheme.shapes.medium,
                                 modifier = Modifier
+                                    .rememberPageFocus(actorKey, restoreFocusKey, targetFocusRequester, rememberSearchFocus)
                                     .tvFocusHighlight(MaterialTheme.shapes.medium)
                                     .testTag("search_actor_chip_${person.rawName}"),
                             ) {
@@ -801,6 +829,7 @@ fun SmartSearchScreen(
                 }
             }
             LazyVerticalGrid(
+                state = cursorState.resultsGridState,
                 columns = GridCells.Adaptive(minSize = 140.dp),
                 contentPadding = PaddingValues(16.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -808,6 +837,7 @@ fun SmartSearchScreen(
                 modifier = Modifier.weight(1f),
             ) {
                 gridItemsIndexed(filteredItems, key = { idx, item -> "search_res_${item.id}_$idx" }) { _, item ->
+                    val resKey = "search_res_${item.id}"
                     val credits = remember(item.id, item.cast, item.director, strings.isArabic) {
                         when {
                             item.cast.isNotEmpty() -> {
@@ -834,21 +864,26 @@ fun SmartSearchScreen(
                         },
                         onToggleFavorite = { onToggleFavorite(item.id) },
                         cardWidth = null,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .rememberPageFocus(resKey, restoreFocusKey, targetFocusRequester, rememberSearchFocus),
                     )
                 }
             }
         } else {
             LazyColumn(
+                state = cursorState.peopleListState,
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.weight(1f),
             ) {
                 itemsIndexed(peopleList, key = { idx, p -> "person_${p.rawName}_$idx" }) { _, person ->
                     val displayName = if (strings.isArabic) person.displayNameAr else person.displayNameEn
+                    val personKey = "search_person_${person.rawName}"
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .rememberPageFocus(personKey, restoreFocusKey, targetFocusRequester, rememberSearchFocus)
                             .tvFocusHighlight(MaterialTheme.shapes.medium)
                             .clickable { onSelectPerson(person.rawName, person.isDirector) }
                             .testTag("person_row_${person.rawName}"),
@@ -898,29 +933,29 @@ fun SmartSearchScreen(
             strings = strings,
             showMediaTypeFilter = true,
             selectedMediaType = selectedMediaTypeFilter,
-            onSelectMediaType = { selectedMediaTypeFilter = it },
+            onSelectMediaType = { cursorState.selectedMediaTypeFilter = it },
             selectedOrigin = selectedOrigin,
-            onSelectOrigin = { selectedOrigin = it },
+            onSelectOrigin = { cursorState.selectedOrigin = it },
             selectedGenre = selectedGenre,
             onSelectGenre = {
-                selectedGenre = it
+                cursorState.selectedGenre = it
                 if (it != "ALL") onRecordInterest(it)
             },
             selectedYear = selectedYearFilter,
-            onSelectYear = { selectedYearFilter = it },
+            onSelectYear = { cursorState.selectedYearFilter = it },
             minRating = minRating,
-            onSelectMinRating = { minRating = it },
+            onSelectMinRating = { cursorState.minRating = it },
             showSortAndQuick = false,
             quickFilter = CatalogQuickFilter.ALL,
             onSelectQuickFilter = {},
             sortMode = CatalogSortMode.SERVER_ORDER,
             onSelectSortMode = {},
             onResetAll = {
-                selectedMediaTypeFilter = null
-                selectedOrigin = OriginRegion.ALL
-                selectedGenre = "ALL"
-                selectedYearFilter = "ALL"
-                minRating = 0.0
+                cursorState.selectedMediaTypeFilter = null
+                cursorState.selectedOrigin = OriginRegion.ALL
+                cursorState.selectedGenre = "ALL"
+                cursorState.selectedYearFilter = "ALL"
+                cursorState.minRating = 0.0
             },
             onDismiss = { showUnifiedFilterModal = false },
         )
