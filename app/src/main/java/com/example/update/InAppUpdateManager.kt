@@ -1,5 +1,6 @@
 package com.example.update
 
+import android.app.Activity
 import android.app.PendingIntent
 import android.content.ContentValues
 import android.content.Context
@@ -72,11 +73,20 @@ object InAppUpdateManager {
     private val _state = MutableStateFlow<InAppUpdateState>(InAppUpdateState.Idle)
     val state: StateFlow<InAppUpdateState> = _state.asStateFlow()
 
+    private val _pendingConfirmIntent = MutableStateFlow<Intent?>(null)
+    val pendingConfirmIntent: StateFlow<Intent?> = _pendingConfirmIntent.asStateFlow()
+
     @Volatile
     private var activeIsArabic: Boolean = true
 
     @Volatile
     private var activeApkFile: File? = null
+
+    @Volatile
+    private var activeVersionName: String = ""
+
+    @Volatile
+    private var appContext: Context? = null
 
     private val downloadClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -86,7 +96,12 @@ object InAppUpdateManager {
         .build()
 
     fun reset() {
+        _pendingConfirmIntent.value = null
         _state.value = InAppUpdateState.Idle
+    }
+
+    fun consumePendingConfirmIntent() {
+        _pendingConfirmIntent.value = null
     }
 
     fun isZipMagicValid(bytes: ByteArray): Boolean {
@@ -165,7 +180,11 @@ object InAppUpdateManager {
         updateInfo: AppUpdateInfo,
         isArabic: Boolean,
     ) = withContext(Dispatchers.IO) {
+        appContext = context.applicationContext
         activeIsArabic = isArabic
+        activeVersionName = updateInfo.latestVersionName
+        _pendingConfirmIntent.value = null
+
         val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
         val targetApk = File(updatesDir, "plexo-update.apk")
         val tempApk = File(updatesDir, "plexo-update.apk.tmp")
@@ -175,71 +194,72 @@ object InAppUpdateManager {
             QrSyncManager.OFFICIAL_APP_DOWNLOAD_URL.takeIf { it != updateInfo.downloadUrl },
         ).distinct()
 
-        var downloadedFile: File? = null
+        var verifiedFile: File? = null
+        var verifiedValidation: ApkCompatibilityResult? = null
+        var conflictFile: File? = null
+        var conflictValidation: ApkCompatibilityResult? = null
         var lastError: String? = null
 
         for (url in urlsToTry) {
             _state.value = InAppUpdateState.Downloading(progress = 0f, downloadedBytes = 0L, totalBytes = 0L)
             val attempt = streamApkToFile(url, tempApk, targetApk)
             if (attempt.isSuccess) {
-                downloadedFile = attempt.getOrNull()
-                if (downloadedFile != null) {
-                    val quickAbis = extractArchiveAbis(downloadedFile)
-                    val deviceAbis = runCatching { Build.SUPPORTED_ABIS?.toList() }.getOrNull().orEmpty()
-                    if (quickAbis.isNotEmpty() && deviceAbis.isNotEmpty() && quickAbis.none { it in deviceAbis } &&
-                        url != QrSyncManager.OFFICIAL_APP_DOWNLOAD_URL
-                    ) {
-                        lastError = if (isArabic) "معمارية الملف غير متطابقة، جارٍ تجربة الملف الشامل..." else "ABI mismatch, trying universal APK..."
-                        downloadedFile = null
-                        continue
-                    }
+                val candidate = attempt.getOrNull() ?: continue
+                _state.value = InAppUpdateState.Verifying
+                val validation = verifyApkFileOnDevice(context, candidate)
+                if (validation.isValid) {
+                    verifiedFile = candidate
+                    verifiedValidation = validation
                     break
+                } else if (validation.isSignatureMismatch) {
+                    val savedConflict = File(updatesDir, "plexo-conflict.apk")
+                    runCatching { candidate.copyTo(savedConflict, overwrite = true) }
+                    conflictFile = if (savedConflict.exists()) savedConflict else candidate
+                    conflictValidation = validation
+                    lastError = if (isArabic) validation.errorReasonAr else validation.errorReasonEn
+                } else {
+                    lastError = if (isArabic) validation.errorReasonAr else validation.errorReasonEn
                 }
             } else {
                 lastError = attempt.exceptionOrNull()?.localizedMessage
             }
         }
 
-        val apkFile = downloadedFile
-        if (apkFile == null || !apkFile.exists()) {
-            _state.value = InAppUpdateState.Error(
-                message = lastError ?: if (isArabic) {
-                    "تعذر تحميل ملف التحديث من الخادم. تأكد من الاتصال بالإنترنت وحاول مجدداً."
-                } else {
-                    "Failed to download update package. Please check your connection and retry."
-                },
+        val apkFile = verifiedFile
+        val validation = verifiedValidation
+        if (apkFile != null && validation != null) {
+            val resolvedVersion = validation.archiveVersionName.ifBlank { updateInfo.latestVersionName }
+            activeVersionName = resolvedVersion
+            activeApkFile = apkFile
+            installVerifiedApk(
+                context = context,
+                apkFile = apkFile,
+                versionName = resolvedVersion,
+                versionCode = validation.archiveVersionCode,
+                isArabic = isArabic,
             )
             return@withContext
         }
 
-        _state.value = InAppUpdateState.Verifying
-        val validation = verifyApkFileOnDevice(context, apkFile)
-        if (!validation.isValid) {
-            if (validation.isSignatureMismatch) {
-                val exportedName = exportApkToDownloads(context, apkFile)
-                activeApkFile = apkFile
-                _state.value = InAppUpdateState.SignatureConflict(
-                    apkFile = apkFile,
-                    message = validation.errorReasonAr.takeIf { isArabic } ?: validation.errorReasonEn,
-                    exportedFileName = exportedName,
-                )
-            } else {
-                _state.value = InAppUpdateState.Error(
-                    message = if (isArabic) validation.errorReasonAr else validation.errorReasonEn,
-                    apkFile = apkFile,
-                    canTryFileProvider = false,
-                )
-            }
+        if (conflictFile != null && conflictValidation != null) {
+            val conflictVersion = conflictValidation.archiveVersionName.ifBlank { updateInfo.latestVersionName }
+            activeVersionName = conflictVersion
+            val exportedName = exportApkToDownloads(context, conflictFile, conflictVersion)
+            activeApkFile = conflictFile
+            _state.value = InAppUpdateState.SignatureConflict(
+                apkFile = conflictFile,
+                message = if (isArabic) conflictValidation.errorReasonAr else conflictValidation.errorReasonEn,
+                exportedFileName = exportedName,
+            )
             return@withContext
         }
 
-        activeApkFile = apkFile
-        installVerifiedApk(
-            context = context,
-            apkFile = apkFile,
-            versionName = validation.archiveVersionName.ifBlank { updateInfo.latestVersionName },
-            versionCode = validation.archiveVersionCode,
-            isArabic = isArabic,
+        _state.value = InAppUpdateState.Error(
+            message = lastError ?: if (isArabic) {
+                "تعذر تحميل ملف التحديث من الخادم. تأكد من الاتصال بالإنترنت وحاول مجدداً."
+            } else {
+                "Failed to download update package. Please check your connection and retry."
+            },
         )
     }
 
@@ -361,8 +381,11 @@ object InAppUpdateManager {
         versionCode: Long = 0L,
         isArabic: Boolean = activeIsArabic,
     ) {
+        appContext = context.applicationContext
         activeIsArabic = isArabic
         activeApkFile = apkFile
+        if (versionName.isNotBlank()) activeVersionName = versionName
+        _pendingConfirmIntent.value = null
 
         if (!apkFile.exists()) {
             _state.value = InAppUpdateState.Error(
@@ -440,6 +463,7 @@ object InAppUpdateManager {
     }
 
     fun onResumeCheckPermission(context: Context) {
+        appContext = context.applicationContext
         val current = _state.value
         if (current is InAppUpdateState.NeedsInstallPermission) {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || context.packageManager.canRequestPackageInstalls()) {
@@ -455,45 +479,62 @@ object InAppUpdateManager {
     }
 
     fun openInstallPermissionSettings(context: Context) {
+        appContext = context.applicationContext
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val intent = Intent(
                 Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                 Uri.parse("package:${context.packageName}"),
             ).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             runCatching { context.startActivity(intent) }
         }
     }
 
     fun launchFileProviderInstall(context: Context, apkFile: File? = activeApkFile): Boolean {
+        appContext = context.applicationContext
         val target = apkFile ?: return false
         if (!target.exists()) return false
         return runCatching {
             val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", target)
             val intent = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(uri, "application/vnd.android.package-archive")
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(intent)
+            _pendingConfirmIntent.value = null
             _state.value = InAppUpdateState.WaitingUserConfirmation
             true
         }.getOrDefault(false)
     }
 
     fun requestUninstallConflictingApp(context: Context) {
+        appContext = context.applicationContext
         val intent = Intent(Intent.ACTION_DELETE, Uri.parse("package:${context.packageName}")).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         runCatching { context.startActivity(intent) }
     }
 
-    fun exportApkToDownloads(context: Context, apkFile: File): String? {
+    fun exportApkToDownloads(
+        context: Context,
+        apkFile: File,
+        versionName: String = activeVersionName,
+    ): String? {
         if (!apkFile.exists()) return null
-        val fileName = "Plexo-latest-update.apk"
+        val safeVer = versionName.replace(Regex("[^a-zA-Z0-9._-]"), "").ifBlank { "latest" }
+        val fileName = "Plexo-update-v$safeVer.apk"
         return runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val resolver = context.contentResolver
+                runCatching {
+                    resolver.delete(
+                        MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                        "${MediaStore.Downloads.DISPLAY_NAME} = ?",
+                        arrayOf(fileName),
+                    )
+                }
                 val values = ContentValues().apply {
                     put(MediaStore.Downloads.DISPLAY_NAME, fileName)
                     put(MediaStore.Downloads.MIME_TYPE, "application/vnd.android.package-archive")
@@ -521,17 +562,22 @@ object InAppUpdateManager {
         }.getOrNull()
     }
 
-    internal fun notifyPendingUserAction() {
+    internal fun notifyPendingUserAction(confirmIntent: Intent? = null) {
         _state.value = InAppUpdateState.WaitingUserConfirmation
+        if (confirmIntent != null) {
+            _pendingConfirmIntent.value = confirmIntent
+        }
     }
 
     internal fun notifyInstallSuccess() {
+        _pendingConfirmIntent.value = null
         _state.value = InAppUpdateState.Success(
             message = if (activeIsArabic) "تم تثبيت التحديث بنجاح!" else "Update installed successfully!",
         )
     }
 
     internal fun notifyInstallFailure(status: Int, rawMessage: String) {
+        _pendingConfirmIntent.value = null
         val isAr = activeIsArabic
         val apk = activeApkFile
         val lowerMsg = rawMessage.lowercase()
@@ -539,17 +585,21 @@ object InAppUpdateManager {
         if (status == PackageInstaller.STATUS_FAILURE_CONFLICT ||
             lowerMsg.contains("incompatible") ||
             lowerMsg.contains("signature") ||
-            lowerMsg.contains("signatures do not match")
+            lowerMsg.contains("signatures do not match") ||
+            lowerMsg.contains("failed_update_incompatible")
         ) {
+            val exportedName = if (apk != null) {
+                appContext?.let { exportApkToDownloads(it, apk, activeVersionName) }
+            } else null
             _state.value = if (apk != null) {
                 InAppUpdateState.SignatureConflict(
                     apkFile = apk,
                     message = if (isAr) {
-                        "تعارض في توقيع الحزمة مع النسخة المثبتة حالياً. احفظ الملف في التنزيلات ثم أزل النسخة القديمة وثبّت التحديث."
+                        "تعارض في التوقيع الرقمي للحزمة مع النسخة المثبتة حالياً. احذف النسخة الحالية ثم ثبّت التحديث المحفوظ."
                     } else {
-                        "Package signature conflicts with the installed version. Uninstall the old build, then install the saved update."
+                        "Package signing key conflicts with the installed build. Uninstall the old build, then install the saved update."
                     },
-                    exportedFileName = null,
+                    exportedFileName = exportedName,
                 )
             } else {
                 InAppUpdateState.Error(
@@ -624,14 +674,16 @@ object InAppUpdateManager {
 
     @Suppress("DEPRECATION")
     private fun extractCertSha256Set(info: PackageInfo): Set<String> {
-        val sigs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            info.signingInfo?.apkContentsSigners ?: info.signatures
-        } else {
-            info.signatures
-        } ?: return emptySet()
+        val collected = linkedSetOf<android.content.pm.Signature>()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            info.signingInfo?.apkContentsSigners?.let { collected.addAll(it) }
+            info.signingInfo?.signingCertificateHistory?.let { collected.addAll(it) }
+        }
+        info.signatures?.let { collected.addAll(it) }
+        if (collected.isEmpty()) return emptySet()
 
         val md = MessageDigest.getInstance("SHA-256")
-        return sigs.map { sig ->
+        return collected.map { sig ->
             md.digest(sig.toByteArray()).joinToString("") { "%02x".format(it) }
         }.toSet()
     }

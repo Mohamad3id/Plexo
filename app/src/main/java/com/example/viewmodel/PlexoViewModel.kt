@@ -51,6 +51,7 @@ import com.example.model.SubtitleStyleConfig
 import com.example.model.WeatherInfo
 import com.example.update.InAppUpdateManager
 import com.example.update.InAppUpdateState
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -71,6 +72,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 
 data class QrPairingUiState(
@@ -100,8 +102,11 @@ class PlexoViewModel @JvmOverloads constructor(
     val appLanguage: StateFlow<AppLanguage> = repository.prefs.appLanguage
         .stateIn(viewModelScope, SharingStarted.Eagerly, AppLanguage.SYSTEM)
 
-    val appTheme: StateFlow<PlexoAppTheme> = repository.prefs.appTheme
-        .stateIn(viewModelScope, SharingStarted.Eagerly, PlexoAppTheme.CRIMSON_CINEMA)
+    private val _pendingAppTheme = MutableStateFlow<PlexoAppTheme?>(null)
+
+    val appTheme: StateFlow<PlexoAppTheme> = combine(repository.prefs.appTheme, _pendingAppTheme) { stored, pending ->
+        pending ?: stored
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, PlexoAppTheme.CRIMSON_CINEMA)
 
     val strings: StateFlow<PlexoStrings> = appLanguage
         .map { resolveStrings(it) }
@@ -401,6 +406,7 @@ class PlexoViewModel @JvmOverloads constructor(
     val appUpdateStatusMessage: StateFlow<String?> = _appUpdateStatusMessage.asStateFlow()
 
     val inAppUpdateState: StateFlow<InAppUpdateState> = InAppUpdateManager.state
+    val pendingUpdateConfirmIntent: StateFlow<Intent?> = InAppUpdateManager.pendingConfirmIntent
 
     init {
         viewModelScope.launch {
@@ -479,20 +485,24 @@ class PlexoViewModel @JvmOverloads constructor(
         }
     }
 
-    fun onResumeCheckInstallPermission() {
-        InAppUpdateManager.onResumeCheckPermission(getApplication())
+    fun consumePendingUpdateConfirmIntent() {
+        InAppUpdateManager.consumePendingConfirmIntent()
     }
 
-    fun openInstallPermissionSettings() {
-        InAppUpdateManager.openInstallPermissionSettings(getApplication())
+    fun onResumeCheckInstallPermission(context: Context = getApplication()) {
+        InAppUpdateManager.onResumeCheckPermission(context)
     }
 
-    fun launchFileProviderFallbackInstall() {
-        InAppUpdateManager.launchFileProviderInstall(getApplication())
+    fun openInstallPermissionSettings(context: Context = getApplication()) {
+        InAppUpdateManager.openInstallPermissionSettings(context)
     }
 
-    fun uninstallConflictingBuild() {
-        InAppUpdateManager.requestUninstallConflictingApp(getApplication())
+    fun launchFileProviderFallbackInstall(context: Context = getApplication()) {
+        InAppUpdateManager.launchFileProviderInstall(context)
+    }
+
+    fun uninstallConflictingBuild(context: Context = getApplication()) {
+        InAppUpdateManager.requestUninstallConflictingApp(context)
     }
 
     fun skipCurrentAppUpdate() {
@@ -627,33 +637,87 @@ class PlexoViewModel @JvmOverloads constructor(
         }
     }
 
+    private fun findMediaInMemory(mediaId: String): MediaItem? {
+        return moviesCatalog.value.firstOrNull { it.id == mediaId }
+            ?: seriesCatalog.value.firstOrNull { it.id == mediaId }
+            ?: visibleCatalog.value.firstOrNull { it.id == mediaId }
+            ?: catalog.value.firstOrNull { it.id == mediaId }
+    }
+
     fun openMediaDetail(mediaId: String) {
         detailLoadJob?.cancel()
+        val syncItem = findMediaInMemory(mediaId)
+        if (syncItem != null) {
+            _selectedDetailItem.value = syncItem
+        } else {
+            _selectedDetailItem.value = null
+        }
+        _localizedDetail.value = null
         _episodes.value = emptyList()
         _serverVersions.value = emptyList()
         _similarItems.value = emptyList()
+
         detailLoadJob = viewModelScope.launch {
-            val baseItem = catalog.value.firstOrNull { it.id == mediaId } ?: return@launch
-            baseItem.genres.firstOrNull()?.let { repository.prefs.recordSearchInterest(it) }
-            _selectedDetailItem.value = baseItem
-            _serverVersions.value = repository.getServerVersionsFor(baseItem, strings.value.isArabic)
-            _similarItems.value = repository.findSimilarItems(baseItem, visibleCatalog.value.ifEmpty { catalog.value })
-            _localizedDetail.value = repository.translator.localizeMetadata(baseItem, strings.value.isArabic)
-
-            val enriched = repository.enrichMediaDetailsIfNeeded(baseItem)
-            _selectedDetailItem.value = enriched
-            _localizedDetail.value = repository.translator.localizeMetadata(enriched, strings.value.isArabic)
-
-            if (enriched.type == MediaType.SERIES && enriched.seriesId.isNotBlank()) {
-                val targetSeriesId = enriched.seriesId
-                repository.observeEpisodes(enriched.serverId, targetSeriesId).collect { eps ->
-                    _episodes.value = eps
-                        .filter { it.seriesId == targetSeriesId }
-                        .distinctBy { it.id }
-                        .sortedWith(compareBy({ it.seasonNumber }, { it.episodeNumber }, { it.id }))
+            try {
+                val baseItem = syncItem ?: repository.getMediaById(mediaId) ?: return@launch
+                if (syncItem == null) {
+                    _selectedDetailItem.value = baseItem
                 }
-            } else {
-                _episodes.value = emptyList()
+                baseItem.genres.firstOrNull()?.let { genre ->
+                    launch(Dispatchers.IO) {
+                        runCatching { repository.prefs.recordSearchInterest(genre) }
+                    }
+                }
+
+                val isAr = strings.value.isArabic
+                val similarSource = withContext(Dispatchers.Default) {
+                    when (baseItem.type) {
+                        MediaType.MOVIE -> moviesCatalog.value
+                        MediaType.SERIES -> seriesCatalog.value
+                        MediaType.LIVE -> liveCatalog.value
+                    }.ifEmpty { visibleCatalog.value.ifEmpty { catalog.value } }
+                }
+
+                val versions = withContext(Dispatchers.IO) {
+                    runCatching { repository.getServerVersionsFor(baseItem, isAr) }.getOrDefault(emptyList())
+                }
+                _serverVersions.value = versions
+
+                val localizedBase = withContext(Dispatchers.Default) {
+                    repository.translator.localizeMetadata(baseItem, isAr)
+                }
+                _localizedDetail.value = localizedBase
+
+                val similar = withContext(Dispatchers.Default) {
+                    runCatching { repository.findSimilarItems(baseItem, similarSource) }.getOrDefault(emptyList())
+                }
+                _similarItems.value = similar
+
+                val enriched = withContext(Dispatchers.IO) {
+                    runCatching { repository.enrichMediaDetailsIfNeeded(baseItem) }.getOrDefault(baseItem)
+                }
+                _selectedDetailItem.value = enriched
+                if (enriched != baseItem) {
+                    _localizedDetail.value = withContext(Dispatchers.Default) {
+                        repository.translator.localizeMetadata(enriched, isAr)
+                    }
+                }
+
+                if (enriched.type == MediaType.SERIES && enriched.seriesId.isNotBlank()) {
+                    val targetSeriesId = enriched.seriesId
+                    repository.observeEpisodes(enriched.serverId, targetSeriesId).collect { eps ->
+                        _episodes.value = eps
+                            .filter { it.seriesId == targetSeriesId }
+                            .distinctBy { it.id }
+                            .sortedWith(compareBy({ it.seasonNumber }, { it.episodeNumber }, { it.id }))
+                    }
+                } else {
+                    _episodes.value = emptyList()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Keep currently loaded base detail item rendered even if optional enrichment fails
             }
         }
     }
@@ -975,8 +1039,10 @@ class PlexoViewModel @JvmOverloads constructor(
     }
 
     fun setAppTheme(theme: PlexoAppTheme) {
-        viewModelScope.launch {
+        _pendingAppTheme.value = theme
+        viewModelScope.launch(Dispatchers.IO) {
             repository.setAppTheme(theme)
+            _pendingAppTheme.value = null
         }
     }
 

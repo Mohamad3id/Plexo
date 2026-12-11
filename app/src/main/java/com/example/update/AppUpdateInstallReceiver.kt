@@ -21,16 +21,7 @@ class AppUpdateInstallReceiver : BroadcastReceiver() {
                     intent.getParcelableExtra(Intent.EXTRA_INTENT)
                 }
                 if (confirmIntent != null) {
-                    confirmIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    runCatching {
-                        context.startActivity(confirmIntent)
-                        InAppUpdateManager.notifyPendingUserAction()
-                    }.onFailure { err ->
-                        InAppUpdateManager.notifyInstallFailure(
-                            status = PackageInstaller.STATUS_FAILURE,
-                            rawMessage = err.localizedMessage ?: "Failed to launch installer confirmation",
-                        )
-                    }
+                    InAppUpdateManager.notifyPendingUserAction(confirmIntent)
                 } else {
                     InAppUpdateManager.notifyInstallFailure(
                         status = PackageInstaller.STATUS_FAILURE,

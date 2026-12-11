@@ -877,10 +877,12 @@ class ExampleUnitTest {
         assertTrue(ar.watchedBadgeLabel.contains("✓"))
         assertTrue(ar.confirmExitPlaybackMessage.contains("الصفحة السابقة"))
         assertTrue(ar.confirmExitAction.contains("للصفحة السابقة"))
+        assertTrue(ar.updateSignatureConflictGuide.contains("التوقيع"))
 
         assertFalse(en.isArabic)
         assertTrue(en.watchedBadgeLabel.contains("✓"))
         assertTrue(en.confirmExitPlaybackMessage.lowercase().contains("previous page"))
         assertTrue(en.confirmExitAction.lowercase().contains("previous page"))
+        assertTrue(en.updateSignatureConflictGuide.lowercase().contains("signature"))
     }
 }

@@ -142,7 +142,7 @@ fun CatalogGridScreen(
         strings.allLabel,
     ) {
         value = withContext(Dispatchers.Default) {
-            val ofType = catalog.filter { it.type == mediaType }
+            val ofType = catalog.asSequence().filter { it.type == mediaType }.distinctBy { it.id }.toList()
             val unlocked = if (lockedCategories.isEmpty()) {
                 ofType
             } else {
@@ -159,9 +159,15 @@ fun CatalogGridScreen(
     val orderedItems = preparedData.first
     val categoryCounts = preparedData.second
     val categories = preparedData.third
+    var hasUserPickedCategory by remember(mediaType) { mutableStateOf(false) }
     var selectedCategory by remember(mediaType, strings.allLabel) {
         val validInitial = initialCategory?.takeIf { it.isNotBlank() && it in categories }
         mutableStateOf(validInitial ?: strings.allLabel)
+    }
+    LaunchedEffect(categories, initialCategory) {
+        if (!hasUserPickedCategory && !initialCategory.isNullOrBlank() && initialCategory in categories) {
+            selectedCategory = initialCategory
+        }
     }
     var sortMode by remember(mediaType) { mutableStateOf(CatalogSortMode.SERVER_ORDER) }
     var quickFilter by remember(mediaType) { mutableStateOf(CatalogQuickFilter.ALL) }
@@ -170,7 +176,6 @@ fun CatalogGridScreen(
     var yearFilter by remember(mediaType) { mutableStateOf("ALL") }
     var minRating by remember(mediaType) { mutableDoubleStateOf(0.0) }
     var showUnifiedFilterModal by remember(mediaType) { mutableStateOf(false) }
-    var focusedPromoMovieId by remember(mediaType) { mutableStateOf<String?>(null) }
 
     val effectiveRestoreKey = remember(mediaType, lastFocusedItemKey, strings.isArabic, selectedCategory, showSideCategories) {
         lastFocusedItemKey ?: when {
@@ -185,17 +190,6 @@ fun CatalogGridScreen(
             kotlinx.coroutines.delay(90L)
             runCatching { restoreFocusRequester.requestFocus() }
         }
-    }
-
-    val focusedPromoMovie = remember(isMovies, catalog, focusedPromoMovieId) {
-        if (!isMovies) null
-        else focusedPromoMovieId?.let { id -> catalog.firstOrNull { it.id == id && it.type == MediaType.MOVIE } }
-    }
-
-    LaunchedEffect(focusedPromoMovie?.id) {
-        val m = focusedPromoMovie ?: return@LaunchedEffect
-        kotlinx.coroutines.delay(250L)
-        onEnrichFocusedMovie(m)
     }
 
     val sectionFavorites by produceState(
@@ -550,6 +544,7 @@ fun CatalogGridScreen(
                                     if (isCatLocked) {
                                         onRequestUnlockCategory(category)
                                     } else {
+                                        hasUserPickedCategory = true
                                         selectedCategory = category
                                         onCategoryChanged(category)
                                     }
@@ -624,21 +619,6 @@ fun CatalogGridScreen(
                         .fillMaxHeight()
                         .testTag(if (isMovies) "movies_grid" else "series_grid"),
                 ) {
-                    if (focusedPromoMovie != null) {
-                        item(span = { GridItemSpan(maxLineSpan) }, key = "catalog_movie_promo_spotlight") {
-                            MoviePromoSpotlightBanner(
-                                strings = strings,
-                                movie = focusedPromoMovie,
-                                isFavorite = focusedPromoMovie.id in favoriteIds,
-                                onWatchNow = { onPlayNow(focusedPromoMovie) },
-                                onWatchTrailer = { onWatchTrailer(focusedPromoMovie) },
-                                onMoreInfo = { onSelectMedia(focusedPromoMovie.id) },
-                                onToggleFavorite = { onToggleFavorite(focusedPromoMovie.id) },
-                                onDismiss = { focusedPromoMovieId = null },
-                            )
-                        }
-                    }
-
                     if (sectionFavorites.isNotEmpty() && activeFilterCount == 0 && selectedCategory == strings.allLabel) {
                         item(span = { GridItemSpan(maxLineSpan) }, key = "inline_section_favorites") {
                             Column {
@@ -663,10 +643,7 @@ fun CatalogGridScreen(
                                                 onSelectMedia(fav.id)
                                             },
                                             onToggleFavorite = { onToggleFavorite(fav.id) },
-                                            onFocused = {
-                                                onRememberFocusedItem(favKey)
-                                                if (isMovies) focusedPromoMovieId = fav.id
-                                            },
+                                            onFocused = { onRememberFocusedItem(favKey) },
                                         )
                                     }
                                 }
@@ -702,10 +679,7 @@ fun CatalogGridScreen(
                                                 onSelectMedia(latest.id)
                                             },
                                             onToggleFavorite = { onToggleFavorite(latest.id) },
-                                            onFocused = {
-                                                onRememberFocusedItem(latestKey)
-                                                if (isMovies) focusedPromoMovieId = latest.id
-                                            },
+                                            onFocused = { onRememberFocusedItem(latestKey) },
                                         )
                                     }
                                 }
@@ -747,10 +721,7 @@ fun CatalogGridScreen(
                                     onSelectMedia(item.id)
                                 },
                                 onToggleFavorite = { onToggleFavorite(item.id) },
-                                onFocused = {
-                                    onRememberFocusedItem(gridKey)
-                                    if (isMovies) focusedPromoMovieId = item.id
-                                },
+                                onFocused = { onRememberFocusedItem(gridKey) },
                                 cardWidth = null,
                                 modifier = Modifier.fillMaxWidth(),
                             )

@@ -9,7 +9,8 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.example.model.PlexoAppTheme
@@ -455,7 +456,7 @@ object PlexoThemeCatalog {
     }
 }
 
-val LocalPlexoPalette = staticCompositionLocalOf { PlexoThemeCatalog.crimsonCinema }
+val LocalPlexoPalette = compositionLocalOf { PlexoThemeCatalog.crimsonCinema }
 
 val PlexoShapes = PlexoThemeCatalog.crimsonCinema.shapes
 
@@ -465,9 +466,10 @@ fun PlexoTheme(
     content: @Composable () -> Unit,
 ) {
     val spec = PlexoThemeCatalog.resolve(appTheme)
+    val colorScheme = remember(spec) { spec.toColorScheme() }
     CompositionLocalProvider(LocalPlexoPalette provides spec) {
         MaterialTheme(
-            colorScheme = spec.toColorScheme(),
+            colorScheme = colorScheme,
             typography = PlexoTypography,
             shapes = spec.shapes,
             content = content,

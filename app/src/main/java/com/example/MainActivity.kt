@@ -45,6 +45,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -68,7 +69,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.OutlinedButton
@@ -253,12 +253,30 @@ fun PlexoRootApp(
     val isCheckingAppUpdate by viewModel.isCheckingAppUpdate.collectAsStateWithLifecycle()
     val appUpdateStatusMessage by viewModel.appUpdateStatusMessage.collectAsStateWithLifecycle()
     val inAppUpdateState by viewModel.inAppUpdateState.collectAsStateWithLifecycle()
+    val pendingUpdateConfirmIntent by viewModel.pendingUpdateConfirmIntent.collectAsStateWithLifecycle()
+
+    LaunchedEffect(pendingUpdateConfirmIntent) {
+        val confirmIntent = pendingUpdateConfirmIntent ?: return@LaunchedEffect
+        viewModel.consumePendingUpdateConfirmIntent()
+        val launched = runCatching {
+            val activity = context as? Activity
+            if (activity != null) {
+                activity.startActivity(confirmIntent)
+            } else {
+                confirmIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(confirmIntent)
+            }
+        }.isSuccess
+        if (!launched) {
+            viewModel.launchFileProviderFallbackInstall(context)
+        }
+    }
 
     val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
+    DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                viewModel.onResumeCheckInstallPermission()
+                viewModel.onResumeCheckInstallPermission(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -726,72 +744,82 @@ fun PlexoRootApp(
                     )
                 }
             }
-        } else if (showDetailScreen && detailItem != null) {
-            val currentItemId = detailItem!!.id
-            val savedDetailScroll = detailScrollMemory[currentItemId] ?: (0 to 0)
-            val detailListState = remember(currentItemId) {
-                LazyListState(savedDetailScroll.first, savedDetailScroll.second)
-            }
-            var detailFocusedKey by remember(currentItemId) {
-                mutableStateOf(detailFocusMemory[currentItemId])
-            }
-            DisposableEffect(currentItemId, detailListState) {
-                onDispose {
-                    detailScrollMemory[currentItemId] =
-                        detailListState.firstVisibleItemIndex to detailListState.firstVisibleItemScrollOffset
-                    detailFocusedKey?.let { detailFocusMemory[currentItemId] = it }
+        } else if (showDetailScreen) {
+            val activeDetail = detailItem
+            if (activeDetail == null) {
+                BackHandler { showDetailScreen = false }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(ObsidianBlack),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    androidx.compose.material3.CircularProgressIndicator(color = LiveEmerald)
                 }
-            }
-            Scaffold(containerColor = ObsidianBlack) { innerPadding ->
-                Box(modifier = Modifier.padding(innerPadding)) {
-                    MediaDetailScreen(
-                        strings = strings,
-                        item = detailItem!!,
-                        localized = localizedDetail,
-                        versions = serverVersions,
-                        episodes = episodes,
-                        similarItems = similarItems,
-                        watchlists = watchlists,
-                        watchHistory = watchHistory,
-                        isFavorite = detailItem!!.id in favoriteIds,
-                        favoriteIds = favoriteIds,
-                        watchedIds = watchedIds,
-                        listState = detailListState,
-                        lastFocusedKey = detailFocusedKey,
-                        onRememberFocusedKey = { key ->
-                            detailFocusedKey = key
-                            detailFocusMemory[currentItemId] = key
-                        },
-                        activePersonName = selectedPerson?.personName,
-                        onBack = { showDetailScreen = false },
-                        onPlayMedia = { media, urlOverride, sub, forceRestart ->
-                            viewModel.startPlayback(
-                                media,
-                                overrideStreamUrl = urlOverride,
-                                overrideSubtitle = sub,
-                                forceStartFromBeginning = forceRestart,
-                            )
-                        },
-                        onWatchTrailer = { media ->
-                            viewModel.watchTrailer(media, context)
-                        },
-                        onPlayEpisode = { media, ep, nextEp, forceRestart ->
-                            viewModel.startPlayback(
-                                media,
-                                episodeItem = ep,
-                                nextEpisode = nextEp,
-                                forceStartFromBeginning = forceRestart,
-                            )
-                        },
-                        onToggleFavorite = viewModel::toggleFavorite,
-                        onDownload = viewModel::startOfflineDownload,
-                        onAddToWatchlist = viewModel::addToWatchlist,
-                        onCreateWatchlistAndAdd = viewModel::createWatchlistAndAdd,
-                        onSelectPerson = viewModel::openPersonCredits,
-                        onSelectSimilar = { id ->
-                            viewModel.openMediaDetail(id)
-                        },
-                    )
+            } else {
+                val currentItemId = activeDetail.id
+                val savedDetailScroll = detailScrollMemory[currentItemId] ?: (0 to 0)
+                val detailListState = remember(currentItemId) {
+                    LazyListState(savedDetailScroll.first, savedDetailScroll.second)
+                }
+                var detailFocusedKey by remember(currentItemId) {
+                    mutableStateOf(detailFocusMemory[currentItemId])
+                }
+                DisposableEffect(currentItemId, detailListState) {
+                    onDispose {
+                        detailScrollMemory[currentItemId] =
+                            detailListState.firstVisibleItemIndex to detailListState.firstVisibleItemScrollOffset
+                        detailFocusedKey?.let { detailFocusMemory[currentItemId] = it }
+                    }
+                }
+                Scaffold(containerColor = ObsidianBlack) { innerPadding ->
+                    Box(modifier = Modifier.padding(innerPadding)) {
+                        MediaDetailScreen(
+                            strings = strings,
+                            item = activeDetail,
+                            localized = localizedDetail,
+                            versions = serverVersions,
+                            episodes = episodes,
+                            similarItems = similarItems,
+                            watchlists = watchlists,
+                            watchHistory = watchHistory,
+                            isFavorite = activeDetail.id in favoriteIds,
+                            favoriteIds = favoriteIds,
+                            watchedIds = watchedIds,
+                            listState = detailListState,
+                            lastFocusedKey = detailFocusedKey,
+                            onRememberFocusedKey = { key ->
+                                detailFocusedKey = key
+                                detailFocusMemory[currentItemId] = key
+                            },
+                            activePersonName = selectedPerson?.personName,
+                            onBack = { showDetailScreen = false },
+                            onPlayMedia = { media, urlOverride, sub, forceRestart ->
+                                viewModel.startPlayback(
+                                    media,
+                                    overrideStreamUrl = urlOverride,
+                                    overrideSubtitle = sub,
+                                    forceStartFromBeginning = forceRestart,
+                                )
+                            },
+                            onPlayEpisode = { media, ep, nextEp, forceRestart ->
+                                viewModel.startPlayback(
+                                    media,
+                                    episodeItem = ep,
+                                    nextEpisode = nextEp,
+                                    forceStartFromBeginning = forceRestart,
+                                )
+                            },
+                            onToggleFavorite = viewModel::toggleFavorite,
+                            onDownload = viewModel::startOfflineDownload,
+                            onAddToWatchlist = viewModel::addToWatchlist,
+                            onCreateWatchlistAndAdd = viewModel::createWatchlistAndAdd,
+                            onSelectPerson = viewModel::openPersonCredits,
+                            onSelectSimilar = { id ->
+                                viewModel.openMediaDetail(id)
+                            },
+                        )
+                    }
                 }
             }
         } else if (showSettingsScreen) {
@@ -1037,8 +1065,6 @@ fun PlexoRootApp(
                             showDetailScreen = true
                         },
                         onPlayNow = { media -> viewModel.startPlayback(media) },
-                        onWatchTrailer = { media -> viewModel.watchTrailer(media, context) },
-                        onEnrichFocusedMovie = { movie -> viewModel.enrichMoviePromoMetadata(movie) },
                         onToggleFavorite = viewModel::toggleFavorite,
                     )
                 }
@@ -1089,7 +1115,6 @@ fun PlexoRootApp(
                             viewModel.openMediaDetail(id)
                             showDetailScreen = true
                         },
-                        onWatchTrailer = { media -> viewModel.watchTrailer(media, context) },
                         onToggleFavorite = viewModel::toggleFavorite,
                     )
                 }
@@ -1288,14 +1313,17 @@ fun PlexoRootApp(
 
                         Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
                             if (showSideRailNav) {
-                                NavigationRail(
-                                    containerColor = MidnightSurface.copy(alpha = 0.94f),
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
                                     modifier = Modifier
                                         .fillMaxHeight()
-                                        .widthIn(max = 80.dp)
-                                        .verticalScroll(rememberScrollState()),
+                                        .width(80.dp)
+                                        .background(MidnightSurface.copy(alpha = 0.94f))
+                                        .verticalScroll(rememberScrollState())
+                                        .selectableGroup()
+                                        .padding(vertical = 8.dp),
                                 ) {
-                                    Spacer(modifier = Modifier.height(6.dp))
                                     PlexoTab.entries.forEach { tab ->
                                         NavigationRailItem(
                                             selected = !showSearchScreen && currentTab == tab,
@@ -1370,8 +1398,6 @@ fun PlexoRootApp(
                                             showDetailScreen = true
                                         },
                                         onPlayNow = { media -> viewModel.startPlayback(media) },
-                                        onWatchTrailer = { media -> viewModel.watchTrailer(media, context) },
-                                        onEnrichFocusedMovie = { movie -> viewModel.enrichMoviePromoMetadata(movie) },
                                         onResumeHistory = { entry -> viewModel.playFromHistory(entry) },
                                         onToggleFavorite = viewModel::toggleFavorite,
                                         onOpenSmartSearch = {
@@ -1690,7 +1716,7 @@ fun PlexoRootApp(
                                     color = LiveEmerald,
                                 )
                                 OutlinedButton(
-                                    onClick = viewModel::launchFileProviderFallbackInstall,
+                                    onClick = { viewModel.launchFileProviderFallbackInstall(context) },
                                     border = BorderStroke(1.dp, BorderSubtle),
                                     shape = MaterialTheme.shapes.medium,
                                     modifier = Modifier
@@ -1716,12 +1742,28 @@ fun PlexoRootApp(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = Color(0xFFFF8A8A),
                                 )
+                                Text(
+                                    text = strings.updateSignatureConflictGuide,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextSecondary,
+                                )
                                 if (!uState.exportedFileName.isNullOrBlank()) {
                                     Text(
                                         text = "${strings.updateSavedToDownloadsLabel} ${uState.exportedFileName}",
                                         style = MaterialTheme.typography.labelMedium,
                                         color = LiveEmerald,
                                     )
+                                }
+                                OutlinedButton(
+                                    onClick = { viewModel.launchFileProviderFallbackInstall(context) },
+                                    border = BorderStroke(1.dp, BorderSubtle),
+                                    shape = MaterialTheme.shapes.medium,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .tvFocusHighlight(MaterialTheme.shapes.medium)
+                                        .testTag("app_update_conflict_fallback_button"),
+                                ) {
+                                    Text(strings.updateTrySystemInstallerAction, color = RoyalGold)
                                 }
                             }
 
@@ -1742,7 +1784,7 @@ fun PlexoRootApp(
                                 )
                                 if (uState.canTryFileProvider) {
                                     OutlinedButton(
-                                        onClick = viewModel::launchFileProviderFallbackInstall,
+                                        onClick = { viewModel.launchFileProviderFallbackInstall(context) },
                                         border = BorderStroke(1.dp, BorderSubtle),
                                         shape = MaterialTheme.shapes.medium,
                                         modifier = Modifier
@@ -1776,7 +1818,7 @@ fun PlexoRootApp(
 
                         is InAppUpdateState.NeedsInstallPermission -> {
                             Button(
-                                onClick = viewModel::openInstallPermissionSettings,
+                                onClick = { viewModel.openInstallPermissionSettings(context) },
                                 colors = ButtonDefaults.buttonColors(containerColor = RoyalGold),
                                 shape = MaterialTheme.shapes.medium,
                                 modifier = Modifier
@@ -1791,7 +1833,7 @@ fun PlexoRootApp(
 
                         is InAppUpdateState.SignatureConflict -> {
                             Button(
-                                onClick = viewModel::uninstallConflictingBuild,
+                                onClick = { viewModel.uninstallConflictingBuild(context) },
                                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF6B6B)),
                                 shape = MaterialTheme.shapes.medium,
                                 modifier = Modifier

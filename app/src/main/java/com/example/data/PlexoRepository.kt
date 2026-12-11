@@ -79,6 +79,10 @@ class PlexoRepository(private val context: Context) {
             .map { list -> list.map { it.toDomain() } }
             .flowOn(Dispatchers.Default)
 
+    suspend fun getMediaById(mediaId: String): MediaItem? = withContext(Dispatchers.IO) {
+        dao.getMediaById(mediaId)?.toDomain()
+    }
+
     fun observeEpisodes(serverId: Long, seriesId: String): Flow<List<EpisodeItem>> =
         dao.observeEpisodesForSeries(serverId, seriesId)
             .conflate()
@@ -720,18 +724,22 @@ class PlexoRepository(private val context: Context) {
             val vodId = item.id.substringAfterLast('_')
             val rich = xtreamClient.fetchVodDetails(server.serverUrl, server.username, server.password, vodId)
             if (rich != null) {
+                val safeRating = rich.rating.takeIf { it.isFinite() && it > 0.0 } ?: item.rating
+                val safeDuration = rich.durationMinutes.takeIf { it > 0 } ?: item.durationMinutes
                 val updated = item.copy(
                     overview = rich.overview.ifBlank { item.overview },
                     cast = rich.cast.ifEmpty { item.cast },
                     director = rich.director.ifBlank { item.director },
                     genres = rich.genres.ifEmpty { item.genres },
                     year = if (rich.year > 1900) rich.year else item.year,
-                    rating = if (rich.rating > 0) rich.rating else item.rating,
-                    durationMinutes = rich.durationMinutes,
+                    rating = safeRating,
+                    durationMinutes = safeDuration,
                     backdropUrl = rich.backdropUrl.ifBlank { item.backdropUrl },
                     trailerUrl = rich.trailerUrl.ifBlank { item.trailerUrl },
                 )
-                dao.insertMediaItems(listOf(updated.toEntity()))
+                if (updated != item) {
+                    dao.insertMediaItems(listOf(updated.toEntity()))
+                }
                 return@withContext updated
             }
         } else if (item.type == MediaType.SERIES && item.seriesId.isNotBlank()) {
@@ -776,47 +784,70 @@ class PlexoRepository(private val context: Context) {
     }
 
     fun findSimilarItems(target: MediaItem, allItems: List<MediaItem>): List<MediaItem> {
+        if (allItems.isEmpty() || target.type == MediaType.LIVE) return emptyList()
         val targetGenres = target.genres.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
-        val targetCat = target.categoryName.trim().lowercase()
+        val targetCat = target.categoryName.trim()
         val targetOrigin = CategoryOrderHelper.detectOrigin(target)
-        return allItems
-            .asSequence()
-            .filter { it.id != target.id && it.groupKey != target.groupKey && it.type == target.type && it.type != MediaType.LIVE }
-            .map { candidate ->
-                val candOrigin = CategoryOrderHelper.detectOrigin(candidate)
-                if (targetOrigin != OriginRegion.ALL && candOrigin != OriginRegion.ALL && candOrigin != targetOrigin) {
-                    return@map candidate to -1
-                }
-                var score = 0
-                if (targetOrigin != OriginRegion.ALL && candOrigin == targetOrigin) {
-                    score += 10
-                }
-                if (targetCat.isNotBlank() && candidate.categoryName.trim().equals(targetCat, ignoreCase = true)) {
-                    score += 5
-                }
-                val genreOverlap = candidate.genres.count { g ->
-                    val gl = g.trim().lowercase()
-                    gl in targetGenres || targetGenres.any { tg -> CategoryOrderHelper.matchesGenre(candidate, tg) }
+        val scored = ArrayList<Pair<MediaItem, Int>>(64)
+        var evaluated = 0
+        val maxCandidatesToScan = 2500
+
+        for (candidate in allItems) {
+            if (candidate.id == target.id || candidate.groupKey == target.groupKey || candidate.type != target.type) {
+                continue
+            }
+            val sameCategory = targetCat.isNotBlank() && candidate.categoryName.trim().equals(targetCat, ignoreCase = true)
+            if (!sameCategory && evaluated >= maxCandidatesToScan) {
+                continue
+            }
+            evaluated++
+
+            val candOrigin = CategoryOrderHelper.detectOrigin(candidate)
+            if (targetOrigin != OriginRegion.ALL && candOrigin != OriginRegion.ALL && candOrigin != targetOrigin) {
+                continue
+            }
+
+            var score = 0
+            if (targetOrigin != OriginRegion.ALL && candOrigin == targetOrigin) {
+                score += 10
+            }
+            if (sameCategory) {
+                score += 5
+            }
+            if (targetGenres.isNotEmpty()) {
+                var genreOverlap = 0
+                for (tg in targetGenres) {
+                    if (candidate.genres.any { it.trim().equals(tg, ignoreCase = true) } ||
+                        CategoryOrderHelper.matchesGenre(candidate, tg)
+                    ) {
+                        genreOverlap++
+                    }
                 }
                 score += genreOverlap * 4
-                if (target.director.isNotBlank() && candidate.director.equals(target.director, ignoreCase = true)) {
-                    score += 3
-                }
-                val yearDiff = kotlin.math.abs(candidate.year - target.year)
-                score += when {
-                    yearDiff <= 2 -> 4
-                    yearDiff <= 5 -> 2
-                    yearDiff > 15 -> -2
-                    else -> 0
-                }
-                candidate to score
             }
-            .filter { it.second > 0 }
+            if (target.director.isNotBlank() && candidate.director.equals(target.director, ignoreCase = true)) {
+                score += 3
+            }
+            val yearDiff = kotlin.math.abs(candidate.year - target.year)
+            score += when {
+                yearDiff <= 2 -> 4
+                yearDiff <= 5 -> 2
+                yearDiff > 15 -> -2
+                else -> 0
+            }
+            if (score > 0) {
+                scored.add(candidate to score)
+                if (scored.size >= 160 && sameCategory) break
+            }
+        }
+
+        return scored
             .sortedWith(
                 compareByDescending<Pair<MediaItem, Int>> { it.second }
                     .thenBy { kotlin.math.abs(it.first.year - target.year) }
                     .thenByDescending { it.first.rating }
             )
+            .asSequence()
             .map { it.first }
             .distinctBy { it.groupKey }
             .take(12)

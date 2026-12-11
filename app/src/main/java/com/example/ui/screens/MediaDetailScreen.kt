@@ -318,7 +318,11 @@ fun MediaDetailScreen(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Default.Star, contentDescription = null, tint = RoyalGold, modifier = Modifier.size(15.dp))
                                 Spacer(modifier = Modifier.width(3.dp))
-                                Text(String.format("%.1f", item.rating), style = MaterialTheme.typography.labelMedium, color = TextPrimary)
+                                Text(
+                                    text = String.format(java.util.Locale.US, "%.1f", item.rating.takeIf { it.isFinite() } ?: 0.0),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = TextPrimary,
+                                )
                             }
                             Text("${item.year}", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
                             if (item.durationMinutes > 0) {
@@ -441,20 +445,6 @@ fun MediaDetailScreen(
                             },
                             maxLines = 1,
                         )
-                    }
-                    if (item.type != MediaType.LIVE) {
-                        OutlinedButton(
-                            onClick = { onWatchTrailer(item) },
-                            border = BorderStroke(1.2.dp, LiveEmerald.copy(alpha = 0.8f)),
-                            modifier = Modifier
-                                .height(48.dp)
-                                .tvFocusHighlight(RoundedCornerShape(12.dp), borderColor = LiveEmerald)
-                                .testTag("detail_watch_trailer_button"),
-                        ) {
-                            Icon(Icons.Default.Movie, contentDescription = strings.watchTrailerLabel, tint = LiveEmerald, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(strings.watchTrailerLabel, color = LiveEmerald, fontWeight = FontWeight.Bold, maxLines = 1)
-                        }
                     }
                     OutlinedButton(
                         onClick = { onToggleFavorite(item.id) },

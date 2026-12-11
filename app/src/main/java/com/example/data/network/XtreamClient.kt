@@ -783,7 +783,7 @@ class XtreamClient {
                 director = info.optString("director"),
                 genres = genres,
                 year = MediaGroupingUtils.extractYear(info.optString("releasedate")),
-                rating = info.optString("rating").toDoubleOrNull() ?: 7.5,
+                rating = info.optString("rating").toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 } ?: 7.5,
                 durationMinutes = if (durationSecs > 0) durationSecs / 60 else 110,
                 backdropUrl = backdrop,
                 trailerUrl = normalizedTrailer,

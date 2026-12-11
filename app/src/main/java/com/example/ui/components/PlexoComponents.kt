@@ -75,7 +75,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -85,6 +84,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -171,7 +171,10 @@ fun Modifier.tvFocusHighlight(
         label = "tv_focus_scale",
     )
     this
-        .scale(scale)
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
         .onFocusChanged { isFocused = it.isFocused || it.hasFocus }
         .then(
             if (isFocused) Modifier.border(width = 3.dp, color = resolvedBorder, shape = resolvedShape)
@@ -198,6 +201,7 @@ fun ThemeArtworkBadge(
     }
     val elevatedSlate = ElevatedSlate
     val obsidianBlack = ObsidianBlack
+    val diamondPath = remember { Path() }
 
     Box(
         modifier = modifier
@@ -249,19 +253,18 @@ fun ThemeArtworkBadge(
                             colors = listOf(tint.copy(alpha = 0.26f), secondaryTint.copy(alpha = 0.14f)),
                         ),
                     )
-                    val diamond = Path().apply {
-                        moveTo(w * 0.5f, h * 0.08f)
-                        lineTo(w * 0.92f, h * 0.5f)
-                        lineTo(w * 0.5f, h * 0.92f)
-                        lineTo(w * 0.08f, h * 0.5f)
-                        close()
-                    }
+                    diamondPath.reset()
+                    diamondPath.moveTo(w * 0.5f, h * 0.08f)
+                    diamondPath.lineTo(w * 0.92f, h * 0.5f)
+                    diamondPath.lineTo(w * 0.5f, h * 0.92f)
+                    diamondPath.lineTo(w * 0.08f, h * 0.5f)
+                    diamondPath.close()
                     drawPath(
-                        path = diamond,
+                        path = diamondPath,
                         color = tint.copy(alpha = 0.22f),
                     )
                     drawPath(
-                        path = diamond,
+                        path = diamondPath,
                         color = secondaryTint.copy(alpha = 0.45f),
                         style = Stroke(width = 1.4f),
                     )
@@ -738,7 +741,7 @@ fun MediaPosterCard(
                     )
                     Spacer(modifier = Modifier.width(3.dp))
                     Text(
-                        text = String.format("%.1f", item.rating),
+                        text = String.format(java.util.Locale.US, "%.1f", item.rating.takeIf { it.isFinite() } ?: 0.0),
                         style = MaterialTheme.typography.labelSmall,
                         color = TextPrimary,
                     )
