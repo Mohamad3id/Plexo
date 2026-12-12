@@ -65,6 +65,7 @@ data class ApkCompatibilityResult(
     val errorReasonAr: String = "",
     val errorReasonEn: String = "",
     val isSignatureMismatch: Boolean = false,
+    val isDowngrade: Boolean = false,
     val archiveVersionName: String = "",
     val archiveVersionCode: Long = 0L,
 )
@@ -112,6 +113,12 @@ object InAppUpdateManager {
             bytes[3] == 0x04.toByte()
     }
 
+    fun formatShortCertDigest(sha256Hex: String): String {
+        val clean = sha256Hex.trim().uppercase()
+        if (clean.length <= 12) return clean
+        return "${clean.take(8)}…${clean.takeLast(4)}"
+    }
+
     fun evaluateArchiveMetadata(
         expectedPackageName: String,
         archivePackageName: String?,
@@ -140,6 +147,7 @@ object InAppUpdateManager {
         if (currentVersionCode > 0 && archiveVersionCode > 0 && archiveVersionCode < currentVersionCode) {
             return ApkCompatibilityResult(
                 isValid = false,
+                isDowngrade = true,
                 errorReasonAr = "لا يمكن تثبيت إصدار أقدم (Build $archiveVersionCode) فوق الإصدار المثبت حالياً (Build $currentVersionCode).",
                 errorReasonEn = "Cannot downgrade from Build $currentVersionCode to Build $archiveVersionCode.",
                 archiveVersionName = archiveVersionName.orEmpty(),
@@ -159,11 +167,19 @@ object InAppUpdateManager {
             archiveCertDigests.isNotEmpty() &&
             installedCertDigests.none { it in archiveCertDigests }
         if (certMismatch) {
+            val installedShort = installedCertDigests.firstOrNull()?.let(::formatShortCertDigest).orEmpty()
+            val archiveShort = archiveCertDigests.firstOrNull()?.let(::formatShortCertDigest).orEmpty()
+            val keyHintAr = if (installedShort.isNotBlank() && archiveShort.isNotBlank()) {
+                "\n(مفتاح النسخة المثبتة: $installedShort ← مفتاح التحديث الرسمي: $archiveShort)"
+            } else ""
+            val keyHintEn = if (installedShort.isNotBlank() && archiveShort.isNotBlank()) {
+                "\n(Installed key: $installedShort → Official update key: $archiveShort)"
+            } else ""
             return ApkCompatibilityResult(
                 isValid = false,
                 isSignatureMismatch = true,
-                errorReasonAr = "التوقيع الرقمي للتحديث يختلف عن توقيع النسخة المثبتة حالياً، ولذلك يرفض النظام تثبيته مباشرة (لا يمكن تثبيت الحزمة).",
-                errorReasonEn = "Signing certificate differs from currently installed build (package conflict).",
+                errorReasonAr = "النسخة المثبتة حالياً على جهازك موقّعة بمفتاح قديم يختلف عن مفتاح التحديث الموحّد الجديد، لذلك يرفض نظام أندرويد التحديث المباشر فوقها.$keyHintAr",
+                errorReasonEn = "Your currently installed build uses an older signing key that differs from the unified official key, so Android blocks overwriting it directly.$keyHintEn",
                 archiveVersionName = archiveVersionName.orEmpty(),
                 archiveVersionCode = archiveVersionCode,
             )
@@ -406,6 +422,11 @@ object InAppUpdateManager {
         _state.value = InAppUpdateState.Installing
         runCatching {
             val packageInstaller = context.packageManager.packageInstaller
+            runCatching {
+                packageInstaller.mySessions.forEach { oldSession ->
+                    runCatching { packageInstaller.abandonSession(oldSession.sessionId) }
+                }
+            }
             val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
                 setAppPackageName(context.packageName)
                 setSize(apkFile.length())
@@ -582,12 +603,27 @@ object InAppUpdateManager {
         val apk = activeApkFile
         val lowerMsg = rawMessage.lowercase()
 
-        if (status == PackageInstaller.STATUS_FAILURE_CONFLICT ||
-            lowerMsg.contains("incompatible") ||
-            lowerMsg.contains("signature") ||
+        val isDowngradeError = lowerMsg.contains("downgrade") || lowerMsg.contains("version_downgrade")
+        if (isDowngradeError) {
+            _state.value = InAppUpdateState.Error(
+                message = if (isAr) {
+                    "الإصدار الذي تم تحميله أقدم من النسخة المثبتة حالياً على جهازك، ولا يسمح النظام بتثبيت إصدار أقدم."
+                } else {
+                    "Downloaded update is older than the installed version ($rawMessage)."
+                },
+                apkFile = apk,
+                canTryFileProvider = false,
+            )
+            return
+        }
+
+        val isSignatureConflict = status == PackageInstaller.STATUS_FAILURE_CONFLICT ||
+            lowerMsg.contains("update_incompatible") ||
             lowerMsg.contains("signatures do not match") ||
-            lowerMsg.contains("failed_update_incompatible")
-        ) {
+            lowerMsg.contains("signature") ||
+            lowerMsg.contains("conflict")
+
+        if (isSignatureConflict) {
             val exportedName = if (apk != null) {
                 appContext?.let { exportApkToDownloads(it, apk, activeVersionName) }
             } else null
@@ -595,9 +631,9 @@ object InAppUpdateManager {
                 InAppUpdateState.SignatureConflict(
                     apkFile = apk,
                     message = if (isAr) {
-                        "تعارض في التوقيع الرقمي للحزمة مع النسخة المثبتة حالياً. احذف النسخة الحالية ثم ثبّت التحديث المحفوظ."
+                        "تعارض في التوقيع الرقمي للحزمة مع النسخة المثبتة حالياً. احذف النسخة القديمة لمرة واحدة فقط ثم ثبّت التحديث المحفوظ."
                     } else {
-                        "Package signing key conflicts with the installed build. Uninstall the old build, then install the saved update."
+                        "Package signing key conflicts with the installed build. Uninstall the old build once, then install the saved update."
                     },
                     exportedFileName = exportedName,
                 )
@@ -621,7 +657,7 @@ object InAppUpdateManager {
                 "Insufficient storage space to install the update."
             }
             PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> if (isAr) {
-                "الحزمة غير متوافقة مع الجهاز أو الإصدار المثبت حالياً أقدم/أحدث ($rawMessage)."
+                "الحزمة غير متوافقة مع الجهاز أو الإصدار المثبت حالياً ($rawMessage)."
             } else {
                 "Package is incompatible with this device or version ($rawMessage)."
             }
@@ -646,18 +682,58 @@ object InAppUpdateManager {
 
     @Suppress("DEPRECATION")
     private fun readPackageArchiveInfo(pm: PackageManager, path: String): PackageInfo? {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            pm.getPackageArchiveInfo(path, PackageManager.GET_SIGNING_CERTIFICATES)
-                ?: pm.getPackageArchiveInfo(path, PackageManager.GET_SIGNATURES)
-        } else {
-            pm.getPackageArchiveInfo(path, PackageManager.GET_SIGNATURES)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val combined = runCatching {
+                pm.getPackageArchiveInfo(
+                    path,
+                    PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES,
+                )
+            }.getOrNull()
+            if (combined != null && extractCertSha256Set(combined).isNotEmpty()) return combined
+
+            val modernOnly = runCatching {
+                pm.getPackageArchiveInfo(path, PackageManager.GET_SIGNING_CERTIFICATES)
+            }.getOrNull()
+            if (modernOnly != null && extractCertSha256Set(modernOnly).isNotEmpty()) return modernOnly
+
+            val legacyOnly = runCatching {
+                pm.getPackageArchiveInfo(path, PackageManager.GET_SIGNATURES)
+            }.getOrNull()
+            if (legacyOnly != null && extractCertSha256Set(legacyOnly).isNotEmpty()) return legacyOnly
+
+            return combined ?: modernOnly ?: legacyOnly ?: runCatching {
+                pm.getPackageArchiveInfo(path, 0)
+            }.getOrNull()
         }
+        return runCatching {
+            pm.getPackageArchiveInfo(path, PackageManager.GET_SIGNATURES)
+        }.getOrNull() ?: runCatching {
+            pm.getPackageArchiveInfo(path, 0)
+        }.getOrNull()
     }
 
     @Suppress("DEPRECATION")
     private fun readInstalledPackageInfo(pm: PackageManager, packageName: String): PackageInfo? = runCatching {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            pm.getPackageInfo(packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+            val combined = runCatching {
+                pm.getPackageInfo(
+                    packageName,
+                    PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES,
+                )
+            }.getOrNull()
+            if (combined != null && extractCertSha256Set(combined).isNotEmpty()) return@runCatching combined
+
+            val modernOnly = runCatching {
+                pm.getPackageInfo(packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+            }.getOrNull()
+            if (modernOnly != null && extractCertSha256Set(modernOnly).isNotEmpty()) return@runCatching modernOnly
+
+            val legacyOnly = runCatching {
+                pm.getPackageInfo(packageName, PackageManager.GET_SIGNATURES)
+            }.getOrNull()
+            if (legacyOnly != null && extractCertSha256Set(legacyOnly).isNotEmpty()) return@runCatching legacyOnly
+
+            combined ?: modernOnly ?: legacyOnly
         } else {
             pm.getPackageInfo(packageName, PackageManager.GET_SIGNATURES)
         }

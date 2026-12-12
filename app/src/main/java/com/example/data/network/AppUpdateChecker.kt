@@ -47,10 +47,15 @@ object AppUpdateChecker {
 
         when {
             directCandidate != null && apiCandidate != null -> {
-                if (apiCandidate.isUpdateAvailable && !directCandidate.isUpdateAvailable) apiCandidate
-                else if (directCandidate.isUpdateAvailable && !apiCandidate.isUpdateAvailable) directCandidate
-                else if ((apiCandidate.latestVersionCode ?: 0) > (directCandidate.latestVersionCode ?: 0)) apiCandidate
-                else directCandidate
+                val directCode = directCandidate.latestVersionCode
+                val apiCode = apiCandidate.latestVersionCode
+                when {
+                    directCode != null && apiCode == null && apiCandidate.releaseTag.equals("latest", ignoreCase = true) -> directCandidate
+                    apiCandidate.isUpdateAvailable && !directCandidate.isUpdateAvailable -> apiCandidate
+                    directCandidate.isUpdateAvailable && !apiCandidate.isUpdateAvailable -> directCandidate
+                    (apiCode ?: 0) > (directCode ?: 0) -> apiCandidate
+                    else -> directCandidate
+                }
             }
             else -> directCandidate ?: apiCandidate
         }
@@ -199,7 +204,7 @@ object AppUpdateChecker {
         val cleanCurrentSemVer = extractSemVerString(currentVersionName) ?: "1.0.0"
 
         val isUpdateAvailable = when {
-            remoteVersionCode != null && currentVersionCode > 0 && remoteVersionCode != currentVersionCode -> {
+            remoteVersionCode != null && currentVersionCode > 0 -> {
                 remoteVersionCode > currentVersionCode
             }
             cleanRemoteSemVer != null -> {

@@ -440,6 +440,34 @@ class ExampleUnitTest {
         )
         assertTrue(rollingNewer.isUpdateAvailable)
 
+        // Unified build 300 (1.4.0) must NOT falsely offer downgrade to legacy CI build 105
+        val noFalseDowngrade = AppUpdateChecker.evaluateUpdate(
+            currentVersionName = "1.4.0",
+            currentVersionCode = 300,
+            localBuildEpochMs = 1_797_157_914_000L,
+            remoteVersionName = "1.2.5",
+            remoteVersionCode = 105,
+            releaseTag = "latest",
+            downloadUrl = "https://github.com/Mohamad3id/Plexo/releases/latest/download/Plexo-latest.apk",
+            releaseNotes = "",
+            assetUpdatedAtMs = 1_797_157_914_000L + 99_999_999L,
+        )
+        assertFalse(noFalseDowngrade.isUpdateAvailable)
+
+        // Unified build 300 upgrades cleanly to CI build 305 (1.4.5)
+        val unifiedUpgrade = AppUpdateChecker.evaluateUpdate(
+            currentVersionName = "1.4.0",
+            currentVersionCode = 300,
+            localBuildEpochMs = 1_797_157_914_000L,
+            remoteVersionName = "1.4.5",
+            remoteVersionCode = 305,
+            releaseTag = "latest",
+            downloadUrl = "https://github.com/Mohamad3id/Plexo/releases/latest/download/Plexo-latest.apk",
+            releaseNotes = "",
+            assetUpdatedAtMs = 1_797_157_914_000L,
+        )
+        assertTrue(unifiedUpgrade.isUpdateAvailable)
+
         // Device ABI selection picks smallest matching ABI APK and falls back to Plexo-latest.apk
         val assets = listOf(
             "Plexo-latest.apk" to "https://example.com/Plexo-latest.apk",
@@ -636,36 +664,39 @@ class ExampleUnitTest {
         val valid = InAppUpdateManager.evaluateArchiveMetadata(
             expectedPackageName = "com.aistudio.plexo.m3d9kx",
             archivePackageName = "com.aistudio.plexo.m3d9kx",
-            currentVersionCode = 3L,
-            archiveVersionCode = 108L,
-            archiveVersionName = "1.2.8",
-            installedCertDigests = setOf("abc123"),
-            archiveCertDigests = setOf("abc123"),
+            currentVersionCode = 108L,
+            archiveVersionCode = 300L,
+            archiveVersionName = "1.4.0",
+            installedCertDigests = setOf("562514ea650982993f043ba81d620e6bb9651511a59a41692f3fbf027569dc1e"),
+            archiveCertDigests = setOf("562514ea650982993f043ba81d620e6bb9651511a59a41692f3fbf027569dc1e"),
             archiveAbis = setOf("arm64-v8a"),
             deviceAbis = listOf("arm64-v8a", "armeabi-v7a"),
         )
         assertTrue(valid.isValid)
+        assertFalse(valid.isDowngrade)
 
         val mismatchSig = InAppUpdateManager.evaluateArchiveMetadata(
             expectedPackageName = "com.aistudio.plexo.m3d9kx",
             archivePackageName = "com.aistudio.plexo.m3d9kx",
-            currentVersionCode = 3L,
-            archiveVersionCode = 108L,
-            archiveVersionName = "1.2.8",
-            installedCertDigests = setOf("abc123"),
-            archiveCertDigests = setOf("def999"),
+            currentVersionCode = 108L,
+            archiveVersionCode = 300L,
+            archiveVersionName = "1.4.0",
+            installedCertDigests = setOf("abc1230000111122223333444455556666"),
+            archiveCertDigests = setOf("562514ea650982993f043ba81d620e6bb9651511a59a41692f3fbf027569dc1e"),
             archiveAbis = setOf("arm64-v8a"),
             deviceAbis = listOf("arm64-v8a"),
         )
         assertFalse(mismatchSig.isValid)
         assertTrue(mismatchSig.isSignatureMismatch)
+        assertFalse(mismatchSig.isDowngrade)
+        assertTrue(mismatchSig.errorReasonEn.contains("562514EA"))
 
         val downgrade = InAppUpdateManager.evaluateArchiveMetadata(
             expectedPackageName = "com.aistudio.plexo.m3d9kx",
             archivePackageName = "com.aistudio.plexo.m3d9kx",
-            currentVersionCode = 108L,
-            archiveVersionCode = 3L,
-            archiveVersionName = "1.2.0",
+            currentVersionCode = 300L,
+            archiveVersionCode = 108L,
+            archiveVersionName = "1.2.8",
             installedCertDigests = setOf("abc123"),
             archiveCertDigests = setOf("abc123"),
             archiveAbis = setOf("arm64-v8a"),
@@ -673,13 +704,14 @@ class ExampleUnitTest {
         )
         assertFalse(downgrade.isValid)
         assertFalse(downgrade.isSignatureMismatch)
+        assertTrue(downgrade.isDowngrade)
 
         val wrongAbi = InAppUpdateManager.evaluateArchiveMetadata(
             expectedPackageName = "com.aistudio.plexo.m3d9kx",
             archivePackageName = "com.aistudio.plexo.m3d9kx",
-            currentVersionCode = 3L,
-            archiveVersionCode = 108L,
-            archiveVersionName = "1.2.8",
+            currentVersionCode = 300L,
+            archiveVersionCode = 305L,
+            archiveVersionName = "1.4.5",
             installedCertDigests = setOf("abc123"),
             archiveCertDigests = setOf("abc123"),
             archiveAbis = setOf("arm64-v8a"),

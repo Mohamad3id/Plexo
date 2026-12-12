@@ -248,9 +248,9 @@ class PlexoStrings(
     val updateTrySystemInstallerAction: String = if (isArabic) "التثبيت عبر مثبت الحزم البديل" else "Open Alternative Installer"
     val updateSavedToDownloadsLabel: String = if (isArabic) "تم حفظ نسخة التحديث في مجلد التنزيلات:" else "Update APK saved to:"
     val updateSignatureConflictGuide: String = if (isArabic) {
-        "يحدث تعارض التوقيع عندما تكون النسخة المثبتة موقّعة بمفتاح بناء مختلف عن التحديث الرسمي. بعد إزالة النسخة القديمة، افتح الملف المحفوظ في التنزيلات لإتمام التثبيت."
+        "جميع الإصدارات الجديدة من v1.4.0 وما بعده أصبحت موحدة التوقيع والترقيم (300+). بعد إزالة النسخة القديمة لمرة واحدة فقط وتثبيت الملف المحفوظ في التنزيلات، ستثبّت جميع التحديثات القادمة تلقائياً فوق النسخة الحالية دون الحاجة للحذف مجدداً."
     } else {
-        "A signature conflict occurs when the installed build uses a different signing key from the official release. Uninstall the old build first, then install the saved APK from Downloads."
+        "All builds from v1.4.0+ (Build 300+) share a unified signing signature and version sequence. Uninstall the old build once and install the saved APK from Downloads; every future update will install directly in-place without uninstalling."
     }
     val resumeOrRestartTitle: String = if (isArabic) "⏯️ استئناف المشاهدة" else "⏯️ Resume Playback"
     val resumeOrRestartMessage: String = if (isArabic) "وصلت سابقاً إلى {0} في \"{1}\". هل تريد متابعة المشاهدة أم البدء من جديد؟" else "You previously reached {0} in \"{1}\". Continue watching or start from beginning?"
