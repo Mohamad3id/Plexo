@@ -56,6 +56,71 @@ class XtreamClient {
         private const val IPTV_USER_AGENT = "IPTVSmartersPlayer"
         const val ACTIVATION_CODE_SERVER = "http://amlive.cc:80"
 
+        private val M3U_USER_AGENTS = listOf(
+            "IPTVSmartersPlayer",
+            "VLC/3.0.20 LibVLC/3.0.20",
+            "TiviMate/4.7.0",
+            "Dalvik/2.1.0 (Linux; U; Android 14)",
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        )
+
+        fun normalizeM3uUrl(rawUrl: String): String {
+            val cleaned = rawUrl
+                .replace("\uFEFF", "")
+                .replace("\u200E", "")
+                .replace("\u200F", "")
+                .replace("\u00A0", "")
+                .replace("\r", "")
+                .replace("\n", "")
+                .trim()
+                .trim('"', '\'', ' ')
+            if (cleaned.isEmpty()) return ""
+            return when {
+                cleaned.startsWith("http://", ignoreCase = true) -> "http://" + cleaned.substring(7)
+                cleaned.startsWith("https://", ignoreCase = true) -> "https://" + cleaned.substring(8)
+                else -> "http://$cleaned"
+            }
+        }
+
+        /**
+         * Detects Xtream-style M3U links such as:
+         * http://host:port/get.php?username=USER&password=PASS&type=m3u_plus&output=ts
+         * and returns Triple(baseUrl, username, password).
+         */
+        fun parseXtreamFromM3uUrl(rawUrl: String): Triple<String, String, String>? {
+            val normalized = normalizeM3uUrl(rawUrl)
+            if (normalized.isEmpty()) return null
+            val uri = try {
+                java.net.URI(normalized)
+            } catch (_: Exception) {
+                return null
+            }
+            val host = uri.host ?: return null
+            val scheme = (uri.scheme ?: "http").lowercase(Locale.ROOT)
+            val portPart = if (uri.port > 0) ":${uri.port}" else ""
+            val query = uri.rawQuery ?: return null
+            val params = HashMap<String, String>()
+            for (pair in query.split('&')) {
+                val eqIdx = pair.indexOf('=')
+                if (eqIdx <= 0) continue
+                val key = try {
+                    java.net.URLDecoder.decode(pair.substring(0, eqIdx), "UTF-8").lowercase(Locale.ROOT)
+                } catch (_: Exception) {
+                    pair.substring(0, eqIdx).lowercase(Locale.ROOT)
+                }
+                val value = try {
+                    java.net.URLDecoder.decode(pair.substring(eqIdx + 1), "UTF-8")
+                } catch (_: Exception) {
+                    pair.substring(eqIdx + 1)
+                }
+                params[key] = value.trim()
+            }
+            val user = params["username"].orEmpty().ifBlank { params["user"].orEmpty() }
+            val pass = params["password"].orEmpty().ifBlank { params["pass"].orEmpty() }
+            if (user.isBlank() || pass.isBlank()) return null
+            return Triple("$scheme://$host$portPart", user, pass)
+        }
+
         private val HIDDEN_SERVERS = listOf(
             "http://amlive.cc:80",
             "http://tprohd.com:8080",
@@ -76,6 +141,23 @@ class XtreamClient {
         maxRequestsPerHost = 16
     }
 
+    private val inMemoryCookieJar = object : okhttp3.CookieJar {
+        private val store = ConcurrentHashMap<String, List<okhttp3.Cookie>>()
+
+        override fun saveFromResponse(url: okhttp3.HttpUrl, cookies: List<okhttp3.Cookie>) {
+            if (cookies.isEmpty()) return
+            val existing = store[url.host].orEmpty().filter { old -> cookies.none { it.name == old.name } }
+            store[url.host] = existing + cookies
+        }
+
+        override fun loadForRequest(url: okhttp3.HttpUrl): List<okhttp3.Cookie> {
+            val now = System.currentTimeMillis()
+            val valid = store[url.host].orEmpty().filter { it.expiresAt >= now }
+            store[url.host] = valid
+            return valid
+        }
+    }
+
     val httpClient: OkHttpClient = OkHttpClient.Builder()
         .dispatcher(sharedDispatcher)
         .connectionPool(okhttp3.ConnectionPool(12, 60, TimeUnit.SECONDS))
@@ -83,6 +165,18 @@ class XtreamClient {
         .readTimeout(25, TimeUnit.SECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
+        .build()
+
+    private val m3uHttpClient: OkHttpClient = OkHttpClient.Builder()
+        .cookieJar(inMemoryCookieJar)
+        .dispatcher(sharedDispatcher)
+        .connectionPool(okhttp3.ConnectionPool(6, 60, TimeUnit.SECONDS))
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(90, TimeUnit.SECONDS)
+        .callTimeout(180, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .followSslRedirects(true)
+        .retryOnConnectionFailure(true)
         .build()
 
     private val probeClient: OkHttpClient = OkHttpClient.Builder()
@@ -103,12 +197,8 @@ class XtreamClient {
         "${normalizeBaseUrl(baseUrl)}|${username.trim()}|${password.trim()}"
 
     private fun normalizeBaseUrl(rawUrl: String): String {
-        val trimmed = rawUrl.trim().trimEnd('/')
-        return if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
-            trimmed
-        } else {
-            "http://$trimmed"
-        }
+        val trimmed = normalizeM3uUrl(rawUrl).trimEnd('/')
+        return trimmed
     }
 
     private fun encodeParam(value: String): String = URLEncoder.encode(value.trim(), "UTF-8")
@@ -345,26 +435,133 @@ class XtreamClient {
         }
     }
 
-    suspend fun fetchM3uText(url: String): Result<String> = withContext(Dispatchers.IO) {
-        try {
-            val normalized = normalizeBaseUrl(url)
-            val req = Request.Builder()
-                .url(normalized)
-                .header("User-Agent", IPTV_USER_AGENT)
-                .build()
-            httpClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) {
-                    return@withContext Result.failure(IllegalStateException("HTTP ${resp.code}: ${resp.message}"))
-                }
-                val body = resp.body?.string().orEmpty()
-                if (body.isBlank()) {
-                    return@withContext Result.failure(IllegalStateException("Empty M3U response"))
-                }
-                Result.success(body)
-            }
-        } catch (e: Exception) {
-            Result.failure(e)
+    suspend fun streamM3uPlaylist(
+        url: String,
+        isArabic: Boolean = false,
+        onStreamReady: suspend (BufferedReader) -> Unit,
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        val normalized = normalizeM3uUrl(url)
+        if (normalized.isEmpty()) {
+            return@withContext Result.failure(
+                IllegalArgumentException(if (isArabic) "يرجى إدخال رابط M3U صالح" else "Please enter a valid M3U URL")
+            )
         }
+
+        val urlCandidates = buildList {
+            add(normalized)
+            if (normalized.startsWith("http://") && !normalized.contains(":80/")) {
+                add("https://" + normalized.removePrefix("http://"))
+            }
+        }
+
+        var lastHttpCode: Int? = null
+        var sawCloudflareOrHtml = false
+        var lastError: Exception? = null
+
+        for (candidateUrl in urlCandidates) {
+            for (ua in M3U_USER_AGENTS) {
+                try {
+                    val req = Request.Builder()
+                        .url(candidateUrl)
+                        .header("User-Agent", ua)
+                        .header("Accept", "*/*")
+                        .header("Connection", "keep-alive")
+                        .build()
+
+                    m3uHttpClient.newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) {
+                            lastHttpCode = resp.code
+                            if (resp.code == 403 || resp.code == 520 || resp.code == 521 || resp.code == 522) {
+                                val errSnippet = runCatching { resp.body?.string()?.take(512).orEmpty() }.getOrDefault("")
+                                if (errSnippet.contains("cloudflare", ignoreCase = true) ||
+                                    errSnippet.contains("<html", ignoreCase = true)
+                                ) {
+                                    sawCloudflareOrHtml = true
+                                }
+                            }
+                            return@use
+                        }
+
+                        val contentType = resp.header("Content-Type").orEmpty().lowercase(Locale.ROOT)
+                        val body = resp.body ?: run {
+                            lastError = IllegalStateException("Empty M3U response")
+                            return@use
+                        }
+
+                        val buffered = BufferedReader(body.charStream(), 64 * 1024)
+                        buffered.mark(8192)
+                        val previewBuf = CharArray(2048)
+                        val readCount = buffered.read(previewBuf)
+                        if (readCount <= 0) {
+                            lastError = IllegalStateException("Empty M3U response")
+                            return@use
+                        }
+                        val preview = String(previewBuf, 0, readCount).trimStart('\uFEFF', ' ', '\t', '\r', '\n')
+                        val looksLikeHtml = contentType.contains("text/html") ||
+                            preview.startsWith("<!doctype", ignoreCase = true) ||
+                            preview.startsWith("<html", ignoreCase = true) ||
+                            preview.contains("Attention Required!", ignoreCase = true)
+                        if (looksLikeHtml) {
+                            sawCloudflareOrHtml = true
+                            lastHttpCode = 403
+                            return@use
+                        }
+                        buffered.reset()
+
+                        onStreamReady(buffered)
+                        return@withContext Result.success(Unit)
+                    }
+                } catch (e: Exception) {
+                    lastError = e
+                    // Abort fallback loop immediately if playlist callback threw a local parsing/validation error
+                    if (e is IllegalArgumentException || e.message?.contains("No streams found") == true) {
+                        return@withContext Result.failure(e)
+                    }
+                }
+            }
+        }
+
+        val friendlyMsg = when {
+            lastHttpCode == 401 -> if (isArabic) {
+                "رفض السيرفر رابط M3U (HTTP 401): تحقق من صحة اسم المستخدم أو كلمة المرور أو انتهاء الاشتراك."
+            } else {
+                "M3U URL rejected (HTTP 401): check credentials or subscription status."
+            }
+            lastHttpCode == 403 || sawCloudflareOrHtml -> if (isArabic) {
+                "قام السيرفر أو حماية Cloudflare بحظر جلب رابط M3U (HTTP 403). تأكد من صلاحية الرابط أو استخدم تسجيل الدخول باسم المستخدم/الكود أو ملف M3U محلي."
+            } else {
+                "Server or Cloudflare blocked this M3U URL (HTTP 403). Verify the link or use account credentials / local M3U file."
+            }
+            lastHttpCode == 404 -> if (isArabic) {
+                "لم يتم العثور على ملف القائمة على السيرفر (HTTP 404). تحقق من الرابط."
+            } else {
+                "M3U playlist not found on server (HTTP 404). Please verify the URL."
+            }
+            lastHttpCode != null -> if (isArabic) {
+                "تعذر تحميل قائمة M3U (رمز السيرفر HTTP $lastHttpCode)."
+            } else {
+                "Failed to load M3U playlist (HTTP $lastHttpCode)."
+            }
+            lastError is java.net.SocketTimeoutException -> if (isArabic) {
+                "انتهت مهلة الاتصال بسيرفر M3U لكبر الملف أو بطء الشبكة. حاول مجدداً."
+            } else {
+                "Connection timed out while downloading M3U playlist. Please retry."
+            }
+            else -> if (isArabic) {
+                "تعذر الاتصال برابط M3U: ${lastError?.localizedMessage ?: "تحقق من الرابط واتصال الإنترنت"}"
+            } else {
+                lastError?.localizedMessage ?: "Failed to load M3U URL"
+            }
+        }
+        Result.failure(IllegalStateException(friendlyMsg, lastError))
+    }
+
+    suspend fun fetchM3uText(url: String, isArabic: Boolean = false): Result<String> {
+        var resultText = ""
+        val res = streamM3uPlaylist(url, isArabic) { reader ->
+            resultText = reader.readText()
+        }
+        return res.map { resultText }
     }
 
     suspend fun fetchXtreamCatalog(

@@ -5,6 +5,7 @@ import com.example.data.local.ServerExpiryState
 import com.example.data.local.UserProfileEntity
 import com.example.data.local.WatchHistoryEntity
 import com.example.data.network.AppUpdateChecker
+import com.example.data.network.M3uParser
 import com.example.data.network.MediaGroupingUtils
 import com.example.data.network.OpenDemoCatalog
 import com.example.data.network.WeatherLocationService
@@ -1099,5 +1100,65 @@ class ExampleUnitTest {
         assertTrue(arStrings.worldSportsHubTitle.contains("الأحداث الرياضية"))
         assertTrue(enStrings.sportsModeTitle.contains("Sports"))
         assertTrue(enStrings.customModeExplainMessage.contains("Live TV"))
+    }
+
+    @Test
+    fun m3uUrlNormalization_xtreamExtraction_streamingParsing_andBareTsPlayback() {
+        val rawPasted = "\uFEFF \u200F HTTP://panel.example.invalid/get.php?username=demo_user&password=demo_pass&type=m3u_plus&output=ts \n "
+        val normalized = XtreamClient.normalizeM3uUrl(rawPasted)
+        assertEquals(
+            "http://panel.example.invalid/get.php?username=demo_user&password=demo_pass&type=m3u_plus&output=ts",
+            normalized,
+        )
+
+        val extracted = XtreamClient.parseXtreamFromM3uUrl(normalized)
+        assertEquals(Triple("http://panel.example.invalid", "demo_user", "demo_pass"), extracted)
+        assertNull(XtreamClient.parseXtreamFromM3uUrl("https://cdn.example.invalid/playlist.m3u8"))
+
+        val m3uBody = buildString {
+            append("\uFEFF#EXTM3U\r\n")
+            append("#EXTINF:-1 tvg-name=\"Sport, Live HD\" group-title='Sports, 4K' tvg-logo=\"http://img.example.invalid/sp.png\",Sport, Live HD\r\n")
+            append("http://panel.example.invalid/demo_user/demo_pass/4501\r\n")
+            append("#EXTINF:-1 tvg-logo=\"http://img.example.invalid/mov.jpg\"\r\n")
+            append("#EXTGRP:Movies 4K\r\n")
+            append("http://panel.example.invalid/movie/demo_user/demo_pass/8812.mp4\r\n")
+            append("#EXTINF:-1 group-title=\"Arabic Series\",Desert Falcon S01E02\r\n")
+            append("http://panel.example.invalid/series/demo_user/demo_pass/9102.mkv\r\n")
+            append("#EXTINF:-1 group-title=\"Arabic Series\",Desert Falcon S01E01\r\n")
+            append("http://panel.example.invalid/series/demo_user/demo_pass/9101.mkv\r\n")
+            append("<!DOCTYPE html><html><body>Blocked</body></html>\r\n")
+        }
+
+        val chunkedBatches = mutableListOf<List<com.example.data.local.MediaItemEntity>>()
+        val parsed = M3uParser.parseStream(m3uBody.reader().buffered(), serverId = 9L) { batch ->
+            chunkedBatches.add(batch)
+        }
+        val allItems = chunkedBatches.flatten()
+        assertEquals(3, parsed.totalCount)
+        assertEquals(3, allItems.size)
+        assertFalse(allItems.any { it.streamUrl.contains("<html") })
+
+        val live = allItems.first { it.type == MediaType.LIVE.name }
+        assertEquals("Sport, Live HD", live.title)
+        assertEquals("Sports, 4K", live.categoryName)
+        assertEquals("ts", live.containerExtension)
+
+        val movie = allItems.first { it.type == MediaType.MOVIE.name }
+        assertEquals("Movies 4K", movie.categoryName)
+        assertEquals("mp4", movie.containerExtension)
+
+        val series = allItems.first { it.type == MediaType.SERIES.name }
+        assertEquals("Desert Falcon", series.title)
+        assertEquals(2, parsed.episodes.size)
+        assertEquals(1, parsed.episodes[0].episodeNumber)
+        assertEquals(2, parsed.episodes[1].episodeNumber)
+
+        val bareAttempts = PlexoPlayerFactory.buildPlaybackAttempts(
+            streamUrl = "http://panel.example.invalid/demo_user/demo_pass/4501",
+            isLive = true,
+            isOffline = false,
+        )
+        assertTrue(bareAttempts.any { it.streamUrl == "http://panel.example.invalid/live/demo_user/demo_pass/4501.m3u8" })
+        assertTrue(bareAttempts.any { it.streamUrl == "http://panel.example.invalid/live/demo_user/demo_pass/4501.ts" })
     }
 }

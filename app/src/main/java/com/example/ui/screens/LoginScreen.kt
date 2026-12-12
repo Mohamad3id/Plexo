@@ -172,6 +172,7 @@ fun LoginScreen(
     ) { uri ->
         if (uri != null) {
             pickedM3uUri = uri
+            m3uUrl = ""
             onClearError()
         }
     }
@@ -527,21 +528,28 @@ fun LoginScreen(
                                         )
                                         TvOkTextField(
                                             value = m3uUrl,
-                                            onValueChange = {
-                                                m3uUrl = it
+                                            onValueChange = { typed ->
+                                                val sanitized = typed.replace("\r", "").replace("\n", "")
+                                                m3uUrl = sanitized
+                                                if (sanitized.isNotBlank()) {
+                                                    pickedM3uUri = null
+                                                }
                                                 onClearError()
                                             },
                                             label = strings.m3uUrlHint,
                                             strings = strings,
                                             leadingIcon = Icons.Default.PlaylistPlay,
+                                            keyboardType = KeyboardType.Uri,
                                             useOpenVirtualKeyboard = false,
+                                            testTag = "m3u_url_input",
                                         )
                                         OutlinedButton(
                                             onClick = { m3uPicker.launch(arrayOf("*/*")) },
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .height(48.dp)
-                                                .tvFocusHighlight(MaterialTheme.shapes.medium),
+                                                .tvFocusHighlight(MaterialTheme.shapes.medium)
+                                                .testTag("m3u_file_picker_button"),
                                         ) {
                                             Icon(Icons.Default.FolderOpen, contentDescription = null)
                                             Spacer(modifier = Modifier.width(8.dp))
@@ -598,11 +606,19 @@ fun LoginScreen(
                                 }
 
                                 if (!authError.isNullOrBlank()) {
-                                    Text(
-                                        text = authError,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = ErrorRose,
-                                    )
+                                    Surface(
+                                        color = ErrorRose.copy(alpha = 0.14f),
+                                        border = BorderStroke(1.dp, ErrorRose.copy(alpha = 0.5f)),
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.fillMaxWidth().testTag("auth_error_banner"),
+                                    ) {
+                                        Text(
+                                            text = authError,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = ErrorRose,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                        )
+                                    }
                                 }
 
                                 Button(

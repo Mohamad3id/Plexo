@@ -46,6 +46,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -55,6 +56,8 @@ import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -316,8 +319,26 @@ class PlexoRepository(private val context: Context) {
                 }
             }
 
-            var effectiveUsername = username.trim()
-            var effectivePassword = password.trim()
+            val normalizedM3uUrl = XtreamClient.normalizeM3uUrl(m3uUrl)
+            if (method == AuthMethod.M3U_PLAYLIST && localM3uUri == null && normalizedM3uUrl.isBlank()) {
+                return@withContext Result.failure(
+                    IllegalArgumentException(
+                        if (isArabic) "يرجى إدخال رابط M3U أو اختيار ملف M3U من جهازك"
+                        else "Please enter an M3U URL or choose a local M3U file"
+                    )
+                )
+            }
+
+            val xtreamFromUrl = when {
+                method == AuthMethod.M3U_PLAYLIST && normalizedM3uUrl.isNotBlank() ->
+                    XtreamClient.parseXtreamFromM3uUrl(normalizedM3uUrl)
+                method == AuthMethod.XTREAM_SERVER && (username.isBlank() || password.isBlank()) ->
+                    XtreamClient.parseXtreamFromM3uUrl(serverUrl)
+                else -> null
+            }
+
+            var effectiveUsername = username.trim().ifBlank { xtreamFromUrl?.second.orEmpty() }
+            var effectivePassword = password.trim().ifBlank { xtreamFromUrl?.third.orEmpty() }
             val resolvedHiddenUrl = when {
                 isDemo -> ""
                 method == AuthMethod.USERNAME_PASSWORD -> {
@@ -334,13 +355,22 @@ class PlexoRepository(private val context: Context) {
                     effectivePassword = pair.second
                     XtreamClient.ACTIVATION_CODE_SERVER
                 }
-                else -> serverUrl.trim()
+                method == AuthMethod.M3U_PLAYLIST -> xtreamFromUrl?.first.orEmpty()
+                else -> (xtreamFromUrl?.first ?: serverUrl.trim())
             }
 
             val resolvedName = serverName.trim().ifBlank {
                 when (method) {
                     AuthMethod.ACTIVATION_CODE_12 -> "Plexo Code #${activationCode.filter { it.isDigit() }.takeLast(4)}"
-                    AuthMethod.M3U_PLAYLIST -> "M3U Playlist"
+                    AuthMethod.M3U_PLAYLIST -> {
+                        val hostLabel = normalizedM3uUrl
+                            .removePrefix("http://")
+                            .removePrefix("https://")
+                            .substringBefore("/")
+                            .substringBefore(":")
+                            .trim()
+                        if (hostLabel.isNotBlank()) "M3U • $hostLabel" else "M3U Playlist"
+                    }
                     AuthMethod.USERNAME_PASSWORD -> {
                         if (isArabic) "حساب $effectiveUsername" else "Account ($effectiveUsername)"
                     }
@@ -355,7 +385,7 @@ class PlexoRepository(private val context: Context) {
                 username = effectiveUsername,
                 password = effectivePassword,
                 activationCode = activationCode.filter { it.isDigit() },
-                m3uUrl = m3uUrl.trim(),
+                m3uUrl = normalizedM3uUrl,
                 isDemo = isDemo,
                 lastSyncedAt = System.currentTimeMillis(),
             )
@@ -364,7 +394,7 @@ class PlexoRepository(private val context: Context) {
             ensureServerPresetProfiles(serverId, effectiveUsername, isArabic)
             val savedEntity = entity.copy(id = serverId)
 
-            val shouldProgressiveSync = !isDemo && method != AuthMethod.M3U_PLAYLIST
+            val shouldProgressiveSync = !isDemo && (method != AuthMethod.M3U_PLAYLIST || localM3uUri == null)
             if (shouldProgressiveSync) {
                 val firstBatchDeferred = CompletableDeferred<Unit>()
                 val gotAnyBatch = AtomicBoolean(false)
@@ -476,22 +506,6 @@ class PlexoRepository(private val context: Context) {
                 return@withContext Result.success(items.size)
             }
 
-            val method = AuthMethod.entries.firstOrNull { it.name == server.authMethod } ?: AuthMethod.XTREAM_SERVER
-            if (method == AuthMethod.M3U_PLAYLIST) {
-                val rawText = if (localM3uUri != null) {
-                    context.contentResolver.openInputStream(localM3uUri)?.bufferedReader()?.use { it.readText() }
-                        ?: throw IllegalStateException("Cannot read selected M3U file")
-                } else {
-                    if (server.m3uUrl.isBlank()) throw IllegalArgumentException("M3U URL is required")
-                    xtreamClient.fetchM3uText(server.m3uUrl).getOrThrow()
-                }
-                val parsed = M3uParser.parse(rawText, serverId)
-                if (parsed.isEmpty()) throw IllegalStateException("No streams found in M3U playlist")
-                dao.replaceServerMedia(serverId, parsed)
-                onFastBatchReady?.invoke()
-                return@withContext Result.success(parsed.size)
-            }
-
             val previousIds = if (isFreshConnection) emptySet() else dao.getMediaIdsForServer(serverId).toHashSet()
             val clearedForStream = AtomicBoolean(isFreshConnection)
             val signaledFast = AtomicBoolean(false)
@@ -505,6 +519,113 @@ class PlexoRepository(private val context: Context) {
                         onFastBatchReady?.invoke()
                     }
                 }
+            }
+
+            val method = AuthMethod.entries.firstOrNull { it.name == server.authMethod } ?: AuthMethod.XTREAM_SERVER
+            if (method == AuthMethod.M3U_PLAYLIST) {
+                var parsedTotal = 0
+                var parsedEpisodes: List<com.example.data.local.EpisodeEntity> = emptyList()
+
+                if (localM3uUri != null) {
+                    val input = context.contentResolver.openInputStream(localM3uUri)
+                        ?: throw IllegalStateException(
+                            if (isArabic) "تعذر قراءة ملف M3U المحدد" else "Cannot read selected M3U file"
+                        )
+                    val channel = Channel<List<MediaItemEntity>>(capacity = 16)
+                    val res = coroutineScope {
+                        val collector = launch(Dispatchers.IO) {
+                            for (batch in channel) {
+                                progressiveBatchHandler(MediaType.LIVE, batch)
+                            }
+                        }
+                        val parseOut = input.bufferedReader().use { reader ->
+                            M3uParser.parseStream(reader, serverId) { batch ->
+                                if (!channel.trySend(batch).isSuccess) {
+                                    runBlocking { channel.send(batch) }
+                                }
+                            }
+                        }
+                        channel.close()
+                        collector.join()
+                        parseOut
+                    }
+                    parsedTotal = res.totalCount
+                    parsedEpisodes = res.episodes
+                } else {
+                    val normalizedM3u = XtreamClient.normalizeM3uUrl(server.m3uUrl)
+                    if (normalizedM3u.isBlank()) {
+                        throw IllegalArgumentException(
+                            if (isArabic) "يرجى إدخال رابط M3U صالح" else "M3U URL is required"
+                        )
+                    }
+                    val streamResult = xtreamClient.streamM3uPlaylist(normalizedM3u, isArabic) { reader ->
+                        val channel = Channel<List<MediaItemEntity>>(capacity = 16)
+                        val res = coroutineScope {
+                            val collector = launch(Dispatchers.IO) {
+                                for (batch in channel) {
+                                    progressiveBatchHandler(MediaType.LIVE, batch)
+                                }
+                            }
+                            val parseOut = M3uParser.parseStream(reader, serverId) { batch ->
+                                if (!channel.trySend(batch).isSuccess) {
+                                    runBlocking { channel.send(batch) }
+                                }
+                            }
+                            channel.close()
+                            collector.join()
+                            parseOut
+                        }
+                        parsedTotal = res.totalCount
+                        parsedEpisodes = res.episodes
+                    }
+
+                    if (streamResult.isFailure || parsedTotal == 0) {
+                        val xtreamPair = XtreamClient.parseXtreamFromM3uUrl(normalizedM3u)
+                        if (xtreamPair != null) {
+                            val fallbackCatalog = xtreamClient.fetchXtreamCatalog(
+                                serverId = serverId,
+                                rawServerUrl = xtreamPair.first,
+                                username = xtreamPair.second,
+                                password = xtreamPair.third,
+                                onBatchReady = progressiveBatchHandler,
+                            )
+                            if (fallbackCatalog.isSuccess && fallbackCatalog.getOrThrow().totalSyncedCount > 0) {
+                                val cat = fallbackCatalog.getOrThrow()
+                                dao.updateServer(
+                                    server.copy(
+                                        id = serverId,
+                                        serverUrl = xtreamPair.first,
+                                        username = xtreamPair.second,
+                                        password = xtreamPair.third,
+                                        expDateMs = cat.expDateMs,
+                                        accountStatus = cat.accountStatus,
+                                        lastSyncedAt = System.currentTimeMillis(),
+                                    )
+                                )
+                                onFastBatchReady?.invoke()
+                                return@withContext Result.success(cat.totalSyncedCount)
+                            }
+                        }
+                        streamResult.exceptionOrNull()?.let { throw it }
+                    }
+                }
+
+                if (parsedTotal == 0) {
+                    throw IllegalStateException(
+                        if (isArabic) "لم يتم العثور على قنوات أو أفلام صالحة في قائمة M3U."
+                        else "No valid streams found in M3U playlist."
+                    )
+                }
+
+                dao.clearEpisodesForServer(serverId)
+                if (parsedEpisodes.isNotEmpty()) {
+                    parsedEpisodes.chunked(500).forEach { epChunk ->
+                        dao.insertEpisodes(epChunk)
+                    }
+                }
+                dao.updateServer(server.copy(id = serverId, lastSyncedAt = System.currentTimeMillis()))
+                onFastBatchReady?.invoke()
+                return@withContext Result.success(parsedTotal)
             }
 
             if (method == AuthMethod.USERNAME_PASSWORD) {
@@ -818,7 +939,11 @@ class PlexoRepository(private val context: Context) {
                 }
                 return@withContext updated
             }
-        } else if (item.type == MediaType.SERIES && item.seriesId.isNotBlank()) {
+        } else if (item.type == MediaType.SERIES &&
+            item.seriesId.isNotBlank() &&
+            !item.seriesId.startsWith("m3u_series_") &&
+            server.serverUrl.isNotBlank()
+        ) {
             val eps = xtreamClient.fetchSeriesEpisodes(
                 serverId = item.serverId,
                 rawServerUrl = server.serverUrl,

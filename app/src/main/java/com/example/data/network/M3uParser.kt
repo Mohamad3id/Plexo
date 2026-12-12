@@ -1,5 +1,6 @@
 package com.example.data.network
 
+import com.example.data.local.EpisodeEntity
 import com.example.data.local.MediaItemEntity
 import com.example.model.MediaType
 import java.util.Locale
@@ -80,87 +81,280 @@ object MediaGroupingUtils {
     }
 }
 
+data class M3uParseResult(
+    val mediaItems: List<MediaItemEntity>,
+    val episodes: List<EpisodeEntity>,
+    val totalCount: Int,
+)
+
 object M3uParser {
-    private val attrRegex = Regex("""([a-zA-Z0-9_-]+)="([^"]*)"""")
+    private val attrRegex = Regex("""([a-zA-Z0-9_-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')""")
+    private val seasonEpisodeRegex = Regex(
+        """(?i)(?:^|[\s._\-\[(])s(?:eason)?\s*0?(\d{1,2})\s*[\s._\-]*e(?:p(?:isode)?)?\s*0?(\d{1,3})\b"""
+    )
+    private val episodeOnlyRegex = Regex(
+        """(?i)(?:^|[\s._\-\[(])(?:ep(?:isode)?|ح|حلقة|الحلقة)\s*0?(\d{1,3})\b"""
+    )
+    private val allowedSchemes = listOf(
+        "http://", "https://", "rtmp://", "rtmps://", "rtsp://",
+        "udp://", "rtp://", "mms://", "mmsh://", "file://", "content://"
+    )
+
+    fun isValidStreamUrl(rawUrl: String): Boolean {
+        val clean = sanitizeLine(rawUrl)
+        if (clean.isEmpty() || clean.startsWith("<") || clean.startsWith("{") || clean.startsWith("[")) {
+            return false
+        }
+        val lower = clean.lowercase(Locale.ROOT)
+        return allowedSchemes.any { lower.startsWith(it) } && !lower.contains(" ")
+    }
+
+    private fun sanitizeLine(raw: String): String =
+        raw.replace("\uFEFF", "")
+            .replace("\u200E", "")
+            .replace("\u200F", "")
+            .trim()
+
+    private fun extractCommaTitle(metaLine: String): String {
+        var inDouble = false
+        var inSingle = false
+        for (i in metaLine.indices) {
+            val ch = metaLine[i]
+            when {
+                ch == '"' && !inSingle -> inDouble = !inDouble
+                ch == '\'' && !inDouble -> inSingle = !inSingle
+                ch == ',' && !inDouble && !inSingle -> {
+                    return if (i + 1 < metaLine.length) metaLine.substring(i + 1).trim() else ""
+                }
+            }
+        }
+        return ""
+    }
+
+    private fun extractStreamExtension(url: String, type: MediaType): String {
+        val withoutQuery = url.substringBefore('?').substringBefore('#')
+        val lastSegment = withoutQuery.substringAfterLast('/', "")
+        val dotExt = if ('.' in lastSegment) {
+            lastSegment.substringAfterLast('.').trim().lowercase(Locale.ROOT)
+        } else ""
+        return when {
+            dotExt.length in 2..6 && dotExt.all { it.isLetterOrDigit() } -> dotExt
+            type == MediaType.LIVE -> "ts"
+            else -> "mp4"
+        }
+    }
 
     fun parse(
         content: String,
         serverId: Long,
     ): List<MediaItemEntity> {
-        val lines = content.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
-        val results = mutableListOf<MediaItemEntity>()
+        val res = parseStream(content.reader().buffered(), serverId)
+        return res.mediaItems
+    }
+
+    fun parseWithEpisodes(
+        content: String,
+        serverId: Long,
+    ): M3uParseResult = parseStream(content.reader().buffered(), serverId)
+
+    fun parseStream(
+        reader: java.io.BufferedReader,
+        serverId: Long,
+        onBatchReady: ((List<MediaItemEntity>) -> Unit)? = null,
+    ): M3uParseResult {
+        val allResults = if (onBatchReady == null) mutableListOf<MediaItemEntity>() else null
+        val chunk = if (onBatchReady != null) ArrayList<MediaItemEntity>(300) else null
+        val emittedInitial = booleanArrayOf(false)
+
+        val seriesParents = LinkedHashMap<String, MediaItemEntity>()
+        val seriesEpisodes = ArrayList<EpisodeEntity>()
+        val seenEpisodeIds = HashSet<String>()
+
         var currentMeta: String? = null
+        var currentExtGrp: String? = null
         var index = 0
+        var totalEntries = 0
+        val baseNow = System.currentTimeMillis()
 
-        for (line in lines) {
-            if (line.startsWith("#EXTINF:", ignoreCase = true)) {
-                currentMeta = line
-            } else if (!line.startsWith("#")) {
-                val url = line
-                val meta = currentMeta
-                currentMeta = null
-
-                val attrs = mutableMapOf<String, String>()
-                if (meta != null) {
-                    attrRegex.findAll(meta).forEach { match ->
-                        attrs[match.groupValues[1].lowercase(Locale.ROOT)] = match.groupValues[2]
-                    }
+        fun emitItem(item: MediaItemEntity) {
+            totalEntries++
+            if (allResults != null) {
+                allResults.add(item)
+            } else if (chunk != null && onBatchReady != null) {
+                chunk.add(item)
+                val threshold = if (!emittedInitial[0]) 250 else 2500
+                if (chunk.size >= threshold) {
+                    emittedInitial[0] = true
+                    onBatchReady(chunk.toList())
+                    chunk.clear()
                 }
-                val commaName = meta?.substringAfterLast(',', "")?.trim().orEmpty()
-                val rawTitle = attrs["tvg-name"]?.takeIf { it.isNotBlank() }
-                    ?: commaName.takeIf { it.isNotBlank() }
-                    ?: "Stream #${index + 1}"
-                val category = attrs["group-title"]?.takeIf { it.isNotBlank() } ?: "General"
-                val logo = attrs["tvg-logo"].orEmpty()
-                val type = inferType(url, category, rawTitle)
-                val quality = MediaGroupingUtils.extractQuality(rawTitle, category)
-                val year = MediaGroupingUtils.extractYear(rawTitle)
-                val groupKey = MediaGroupingUtils.normalizeGroupKey(rawTitle)
-                val ext = url.substringAfterLast('.', "m3u8").substringBefore('?').take(6)
-
-                results.add(
-                    MediaItemEntity(
-                        id = "m3u_${serverId}_${index}_${rawTitle.hashCode()}",
-                        serverId = serverId,
-                        title = rawTitle,
-                        originalTitle = rawTitle,
-                        groupKey = groupKey,
-                        categoryName = category,
-                        type = type.name,
-                        streamUrl = url,
-                        posterUrl = logo,
-                        backdropUrl = logo,
-                        overview = "Imported from M3U playlist ($category) • $quality",
-                        overviewAr = "تم الاستيراد من قائمة M3U ($category) • الجودة: $quality",
-                        genresCsv = inferGenresFromCategory(category).joinToString(","),
-                        year = year,
-                        rating = 7.5,
-                        durationMinutes = if (type == MediaType.LIVE) 0 else 115,
-                        qualityLabel = quality,
-                        audioLanguagesCsv = if (category.contains("multi", true) || category.contains("متعددة")) "ar,en" else "en",
-                        subtitleLanguagesCsv = "ar,en",
-                        castCsv = "",
-                        director = "",
-                        addedTimestamp = System.currentTimeMillis() - (index * 1000L),
-                        seriesId = if (type == MediaType.SERIES) "m3u_series_${groupKey.hashCode()}" else "",
-                        containerExtension = ext,
-                        serverOrder = index,
-                    )
-                )
-                index++
             }
         }
-        return results
+
+        reader.useLines { seq ->
+            for (rawLine in seq) {
+                val line = sanitizeLine(rawLine)
+                if (line.isEmpty()) continue
+
+                if (line.startsWith("#EXTINF:", ignoreCase = true)) {
+                    currentMeta = line
+                    currentExtGrp = null
+                } else if (line.startsWith("#EXTGRP:", ignoreCase = true)) {
+                    val grp = line.substringAfter(':', "").trim()
+                    if (grp.isNotEmpty()) currentExtGrp = grp
+                } else if (!line.startsWith("#")) {
+                    val meta = currentMeta
+                    val extGrp = currentExtGrp
+                    currentMeta = null
+                    currentExtGrp = null
+
+                    if (!isValidStreamUrl(line)) continue
+
+                    val attrs = mutableMapOf<String, String>()
+                    if (meta != null) {
+                        attrRegex.findAll(meta).forEach { match ->
+                            val key = match.groupValues[1].lowercase(Locale.ROOT)
+                            val value = match.groupValues[2].ifEmpty { match.groupValues[3] }
+                            attrs[key] = value
+                        }
+                    }
+                    val commaName = meta?.let { extractCommaTitle(it) }.orEmpty()
+                    val rawTitle = commaName.takeIf { it.isNotBlank() }
+                        ?: attrs["tvg-name"]?.takeIf { it.isNotBlank() }
+                        ?: "Stream #${index + 1}"
+                    val category = attrs["group-title"]?.takeIf { it.isNotBlank() }
+                        ?: extGrp?.takeIf { it.isNotBlank() }
+                        ?: "General"
+                    val logo = attrs["tvg-logo"].orEmpty().trim()
+                    val type = inferType(line, category, rawTitle)
+                    val quality = MediaGroupingUtils.extractQuality(rawTitle, category)
+                    val year = MediaGroupingUtils.extractYear(rawTitle)
+                    val ext = extractStreamExtension(line, type)
+                    val addedTs = baseNow - (index * 1000L)
+
+                    if (type == MediaType.SERIES) {
+                        val seMatch = seasonEpisodeRegex.find(rawTitle)
+                        val epOnlyMatch = if (seMatch == null) episodeOnlyRegex.find(rawTitle) else null
+                        val seasonNum = seMatch?.groupValues?.get(1)?.toIntOrNull()?.coerceAtLeast(1) ?: 1
+                        val epNum = seMatch?.groupValues?.get(2)?.toIntOrNull()?.coerceAtLeast(1)
+                            ?: epOnlyMatch?.groupValues?.get(1)?.toIntOrNull()?.coerceAtLeast(1)
+                            ?: 1
+                        val cleanedSeriesTitle = when {
+                            seMatch != null -> rawTitle.removeRange(seMatch.range).trim(' ', '-', '_', '|', ':')
+                            epOnlyMatch != null -> rawTitle.removeRange(epOnlyMatch.range).trim(' ', '-', '_', '|', ':')
+                            else -> rawTitle
+                        }.ifBlank { rawTitle }
+                        val seriesGroupKey = MediaGroupingUtils.normalizeGroupKey(cleanedSeriesTitle)
+                        val seriesId = "m3u_series_${serverId}_${seriesGroupKey.hashCode()}"
+
+                        if (!seriesParents.containsKey(seriesId)) {
+                            seriesParents[seriesId] = MediaItemEntity(
+                                id = seriesId,
+                                serverId = serverId,
+                                title = cleanedSeriesTitle,
+                                originalTitle = cleanedSeriesTitle,
+                                groupKey = seriesGroupKey,
+                                categoryName = category,
+                                type = MediaType.SERIES.name,
+                                streamUrl = "",
+                                posterUrl = logo,
+                                backdropUrl = logo,
+                                overview = "Imported from M3U playlist ($category) • $quality",
+                                overviewAr = "تم الاستيراد من قائمة M3U ($category) • الجودة: $quality",
+                                genresCsv = inferGenresFromCategory(category).joinToString(","),
+                                year = year,
+                                rating = 7.8,
+                                durationMinutes = 45,
+                                qualityLabel = quality,
+                                audioLanguagesCsv = if (category.contains("multi", true) || category.contains("متعددة")) "ar,en" else "en",
+                                subtitleLanguagesCsv = "ar,en",
+                                castCsv = "",
+                                director = "",
+                                addedTimestamp = addedTs,
+                                seriesId = seriesId,
+                                containerExtension = ext,
+                                serverOrder = index,
+                            )
+                        }
+                        val epId = "m3u_ep_${serverId}_${seriesId.hashCode()}_s${seasonNum}_e${epNum}_$index"
+                        if (seenEpisodeIds.add(epId)) {
+                            seriesEpisodes.add(
+                                EpisodeEntity(
+                                    id = epId,
+                                    serverId = serverId,
+                                    seriesId = seriesId,
+                                    seasonNumber = seasonNum,
+                                    episodeNumber = epNum,
+                                    title = rawTitle,
+                                    overview = category,
+                                    durationMinutes = 45,
+                                    streamUrl = line,
+                                    stillUrl = logo,
+                                    qualityLabel = quality,
+                                )
+                            )
+                        }
+                    } else {
+                        val groupKey = MediaGroupingUtils.normalizeGroupKey(rawTitle)
+                        val entity = MediaItemEntity(
+                            id = "m3u_${serverId}_${index}_${rawTitle.hashCode()}",
+                            serverId = serverId,
+                            title = rawTitle,
+                            originalTitle = rawTitle,
+                            groupKey = groupKey,
+                            categoryName = category,
+                            type = type.name,
+                            streamUrl = line,
+                            posterUrl = logo,
+                            backdropUrl = logo,
+                            overview = "Imported from M3U playlist ($category) • $quality",
+                            overviewAr = "تم الاستيراد من قائمة M3U ($category) • الجودة: $quality",
+                            genresCsv = inferGenresFromCategory(category).joinToString(","),
+                            year = year,
+                            rating = 7.5,
+                            durationMinutes = if (type == MediaType.LIVE) 0 else 115,
+                            qualityLabel = quality,
+                            audioLanguagesCsv = if (category.contains("multi", true) || category.contains("متعددة")) "ar,en" else "en",
+                            subtitleLanguagesCsv = "ar,en",
+                            castCsv = "",
+                            director = "",
+                            addedTimestamp = addedTs,
+                            seriesId = "",
+                            containerExtension = ext,
+                            serverOrder = index,
+                        )
+                        emitItem(entity)
+                    }
+                    index++
+                }
+            }
+        }
+
+        // Flush grouped series parents as well
+        for (seriesItem in seriesParents.values) {
+            emitItem(seriesItem)
+        }
+        if (chunk != null && onBatchReady != null && chunk.isNotEmpty()) {
+            onBatchReady(chunk.toList())
+            chunk.clear()
+        }
+
+        return M3uParseResult(
+            mediaItems = allResults.orEmpty(),
+            episodes = seriesEpisodes.sortedWith(compareBy({ it.seriesId }, { it.seasonNumber }, { it.episodeNumber }, { it.id })),
+            totalCount = totalEntries,
+        )
     }
 
     private fun inferType(url: String, category: String, title: String): MediaType {
         val c = "$category $title".lowercase(Locale.ROOT)
-        val u = url.lowercase(Locale.ROOT)
+        val u = url.lowercase(Locale.ROOT).substringBefore('?').substringBefore('#')
         return when {
             u.contains("/series/") || c.contains("series") || c.contains("مسلسل") ||
-                Regex("\\bS\\d{1,2}E\\d{1,2}\\b", RegexOption.IGNORE_CASE).containsMatchIn(title) -> MediaType.SERIES
+                seasonEpisodeRegex.containsMatchIn(title) -> MediaType.SERIES
             u.contains("/movie/") || c.contains("movie") || c.contains("vod") ||
-                c.contains("أفلام") || c.contains("افلام") || u.endsWith(".mp4") || u.endsWith(".mkv") -> MediaType.MOVIE
+                c.contains("أفلام") || c.contains("افلام") ||
+                u.endsWith(".mp4") || u.endsWith(".mkv") || u.endsWith(".avi") || u.endsWith(".m4v") -> MediaType.MOVIE
             else -> MediaType.LIVE
         }
     }
@@ -175,7 +369,7 @@ object M3uParser {
         if (c.contains("sci") || c.contains("خيال")) genres.add("Sci-Fi")
         if (c.contains("sport") || c.contains("رياض")) genres.add("Sports")
         if (c.contains("news") || c.contains("أخبار") || c.contains("اخبار")) genres.add("News")
-        if (c.contains("kids") || c.contains("أطفال") || c.contains("اطفال")) genres.add("Family")
+        if (c.contains("kids") || c.contains("أطفال") || c.contains("اطفال") || c.contains("anime") || c.contains("أنيمي") || c.contains("انمي")) genres.add("Family")
         if (c.contains("doc") || c.contains("وثائق")) genres.add("Documentary")
         if (genres.isEmpty()) genres.add(category.take(24))
         return genres

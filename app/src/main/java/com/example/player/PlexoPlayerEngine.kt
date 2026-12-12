@@ -352,6 +352,23 @@ object PlexoPlayerFactory {
                     candidates.add(StreamPlaybackAttempt("$base/$kind/$user/$pass/$vodId.mkv$query", UA_VLC))
                 }
             } else {
+                val bareXtreamRegex = Regex("""^(https?://[^/]+)/([^/]+)/([^/]+)/(\d+)(\.(m3u8|ts))?(\?.*)?$""", RegexOption.IGNORE_CASE)
+                val bareMatch = bareXtreamRegex.matchEntire(cleanUrl)
+                if (bareMatch != null && isLive) {
+                    val base = bareMatch.groupValues[1]
+                    val user = bareMatch.groupValues[2]
+                    val pass = bareMatch.groupValues[3]
+                    val streamId = bareMatch.groupValues[4]
+                    val ext = bareMatch.groupValues[6].lowercase()
+                    val query = bareMatch.groupValues[7]
+                    if (ext != "m3u8") {
+                        candidates.add(StreamPlaybackAttempt("$base/live/$user/$pass/$streamId.m3u8$query", UA_IPTV_SMARTERS))
+                        candidates.add(StreamPlaybackAttempt("$base/live/$user/$pass/$streamId.ts$query", UA_VLC))
+                    } else {
+                        candidates.add(StreamPlaybackAttempt("$base/live/$user/$pass/$streamId.ts$query", UA_IPTV_SMARTERS))
+                        candidates.add(StreamPlaybackAttempt("$base/$user/$pass/$streamId$query", UA_VLC))
+                    }
+                }
                 candidates.add(StreamPlaybackAttempt(cleanUrl, UA_LAVF))
                 candidates.add(StreamPlaybackAttempt(cleanUrl, UA_ANDROID_DALVIK))
                 if (isLive && cleanUrl.endsWith(".m3u8", ignoreCase = true)) {
