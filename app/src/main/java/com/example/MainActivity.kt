@@ -350,7 +350,16 @@ fun PlexoRootApp(
     val serverSpeedReport by viewModel.serverSpeedReport.collectAsStateWithLifecycle()
 
     val activePlayback by viewModel.activePlayback.collectAsStateWithLifecycle()
+    val playbackStatusMessage by viewModel.playbackStatusMessage.collectAsStateWithLifecycle()
     val detailItem by viewModel.selectedDetailItem.collectAsStateWithLifecycle()
+
+    LaunchedEffect(playbackStatusMessage) {
+        val msg = playbackStatusMessage
+        if (!msg.isNullOrBlank()) {
+            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+            viewModel.clearPlaybackStatusMessage()
+        }
+    }
     val localizedDetail by viewModel.localizedDetail.collectAsStateWithLifecycle()
     val serverVersions by viewModel.serverVersions.collectAsStateWithLifecycle()
     val episodes by viewModel.episodes.collectAsStateWithLifecycle()

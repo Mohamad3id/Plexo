@@ -66,9 +66,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -89,6 +91,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.example.data.local.ProfileCategoryConfigEntity
 import com.example.data.translation.LocalMetadataTranslator
 import com.example.localization.PlexoStrings
@@ -282,17 +285,37 @@ fun LiveTvScreen(
     var isPreviewMuted by remember { mutableStateOf(false) }
 
     val isUltra4k = playerEngine == PlayerEngineMode.ULTRA_4K
-    // Dedicated Fullscreen Background Live Preview Player (released immediately on exit or fullscreen)
+    var isTransitioningToFullscreen by remember { mutableStateOf(false) }
+    // Lightweight dedicated Live Preview Player (released immediately before fullscreen or on dispose)
     val previewController = remember(context, isUltra4k) {
-        runCatching { PlexoPlayerFactory.createController(context, ultra4kMode = isUltra4k) }.getOrNull()
+        runCatching {
+            PlexoPlayerFactory.createController(
+                context = context,
+                ultra4kMode = isUltra4k,
+                isPreview = true,
+            )
+        }.getOrNull()
     }
     var previewError by remember { mutableStateOf(false) }
+    val previewAttempts = remember(currentChannel?.id, currentChannel?.streamUrl) {
+        val url = currentChannel?.streamUrl.orEmpty()
+        if (url.isBlank()) emptyList()
+        else PlexoPlayerFactory.buildPlaybackAttempts(streamUrl = url, isLive = true, isOffline = false)
+    }
+    var previewAttemptIndex by remember(currentChannel?.id, currentChannel?.streamUrl) { mutableIntStateOf(0) }
+    val latestPreviewAttempts by rememberUpdatedState(previewAttempts)
+    val latestPreviewAttemptIndex by rememberUpdatedState(previewAttemptIndex)
 
     DisposableEffect(previewController) {
         val player = previewController?.player
         val listener = object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
-                previewError = true
+                if (latestPreviewAttemptIndex + 1 < latestPreviewAttempts.size) {
+                    previewError = false
+                    previewAttemptIndex = latestPreviewAttemptIndex + 1
+                } else {
+                    previewError = true
+                }
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -310,26 +333,41 @@ fun LiveTvScreen(
         }
     }
 
-    LaunchedEffect(currentChannel?.id, currentChannel?.streamUrl, isPreviewMuted) {
+    LaunchedEffect(
+        currentChannel?.id,
+        currentChannel?.streamUrl,
+        previewAttemptIndex,
+        isPreviewMuted,
+        isTransitioningToFullscreen,
+    ) {
         val player = previewController?.player ?: return@LaunchedEffect
+        if (isTransitioningToFullscreen) return@LaunchedEffect
         val ch = currentChannel
         previewError = false
-        player.volume = if (isPreviewMuted) 0f else 1f
+        runCatching { player.volume = if (isPreviewMuted) 0f else 1f }
         if (ch == null || ch.streamUrl.isBlank()) {
-            player.stop()
+            runCatching { player.stop() }
         } else {
+            val attempt = previewAttempts.getOrNull(previewAttemptIndex)
+                ?: return@LaunchedEffect
             runCatching {
-                previewController.setUserAgent(PlexoPlayerFactory.UA_IPTV_SMARTERS)
+                previewController.setUserAgent(attempt.userAgent)
                 player.setMediaItem(
                     PlexoPlayerFactory.buildMediaItem(
-                        streamUrl = ch.streamUrl,
+                        streamUrl = attempt.streamUrl,
                         isOffline = false,
                         isLive = true,
-                        ultra4kMode = isUltra4k,
+                        ultra4kMode = false,
                     )
                 )
                 player.prepare()
                 player.playWhenReady = true
+            }.onFailure {
+                if (previewAttemptIndex + 1 < previewAttempts.size) {
+                    previewAttemptIndex++
+                } else {
+                    previewError = true
+                }
             }
         }
     }
@@ -345,9 +383,9 @@ fun LiveTvScreen(
     }
 
     val openFullscreenChannel: (MediaItem) -> Unit = { ch ->
+        isTransitioningToFullscreen = true
         runCatching {
-            previewController?.player?.playWhenReady = false
-            previewController?.player?.stop()
+            previewController?.release()
         }
         onPlayChannel(ch)
     }
@@ -359,7 +397,12 @@ fun LiveTvScreen(
     ) {
         // Layer 1: Fullscreen Live Video Background across entire screen behind transparent lists
         val player = previewController?.player
-        if (player != null && currentChannel != null && currentChannel.streamUrl.isNotBlank() && !previewError) {
+        if (!isTransitioningToFullscreen &&
+            player != null &&
+            currentChannel != null &&
+            currentChannel.streamUrl.isNotBlank() &&
+            !previewError
+        ) {
             AndroidView(
                 factory = { ctx ->
                     PlayerView(ctx).apply {
@@ -379,19 +422,29 @@ fun LiveTvScreen(
                 update = { pv ->
                     if (pv.player !== player) pv.player = player
                 },
+                onRelease = { pv ->
+                    pv.player = null
+                },
                 modifier = Modifier
                     .fillMaxSize()
                     .testTag("live_inline_preview_box"),
             )
         } else if (currentChannel != null) {
-            AsyncImage(
-                model = currentChannel.posterUrl.ifBlank { currentChannel.backdropUrl },
-                contentDescription = currentChannel.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .testTag("live_inline_preview_box"),
-            )
+            val previewBackdrop = currentChannel.posterUrl.ifBlank { currentChannel.backdropUrl }
+            if (previewBackdrop.isNotBlank()) {
+                AsyncImage(
+                    model = ImageRequest.Builder(context)
+                        .data(previewBackdrop)
+                        .size(640, 360)
+                        .crossfade(false)
+                        .build(),
+                    contentDescription = currentChannel.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag("live_inline_preview_box"),
+                )
+            }
         }
 
         // Subtle dark readability vignette so transparent lists never wash out
@@ -1246,8 +1299,16 @@ fun ChannelThumbnailBox(
         )
         val thumb = channel.posterUrl.ifBlank { channel.backdropUrl }
         if (thumb.isNotBlank()) {
+            val context = LocalContext.current
+            val req = remember(thumb) {
+                ImageRequest.Builder(context)
+                    .data(thumb)
+                    .size(192, 120)
+                    .crossfade(false)
+                    .build()
+            }
             AsyncImage(
-                model = thumb,
+                model = req,
                 contentDescription = channel.title,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),

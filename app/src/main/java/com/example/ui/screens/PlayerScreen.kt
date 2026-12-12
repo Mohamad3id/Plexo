@@ -2,9 +2,6 @@ package com.example.ui.screens
 
 import android.app.Activity
 import android.content.pm.ActivityInfo
-import android.graphics.ColorMatrix
-import android.graphics.ColorMatrixColorFilter
-import android.graphics.RenderEffect
 import android.graphics.Typeface
 import android.os.Build
 import android.util.TypedValue
@@ -265,6 +262,7 @@ fun PlayerScreen(
     var retryNonce by remember(config.streamUrl, playerEngine) { mutableIntStateOf(0) }
     var liveReconnectCount by remember(config.streamUrl, playerEngine) { mutableIntStateOf(0) }
     var lastHttpCode by remember(config.streamUrl, playerEngine) { mutableStateOf<Int?>(null) }
+    var autoSwitchedToVlc by remember(config.mediaId, config.streamUrl) { mutableStateOf(false) }
 
     var audioTracks by remember { mutableStateOf<List<TrackOption>>(emptyList()) }
     var subtitleTracks by remember { mutableStateOf<List<TrackOption>>(emptyList()) }
@@ -478,21 +476,30 @@ fun PlayerScreen(
                 systemHandle.pause()
                 playerError = null
                 isBuffering = true
-                playerController.setUserAgent(attempt.userAgent)
-                val mediaItem = PlexoPlayerFactory.buildMediaItem(
-                    streamUrl = attempt.streamUrl,
-                    isOffline = config.isOffline,
-                    isLive = config.isLive,
-                    ultra4kMode = isUltra4kEngine,
-                )
-                player.setMediaItem(mediaItem)
-                if (resumeMs > 0L) {
-                    player.seekTo(resumeMs)
+                runCatching {
+                    playerController.setUserAgent(attempt.userAgent)
+                    val mediaItem = PlexoPlayerFactory.buildMediaItem(
+                        streamUrl = attempt.streamUrl,
+                        isOffline = config.isOffline,
+                        isLive = config.isLive,
+                        ultra4kMode = isUltra4kEngine,
+                    )
+                    player.setMediaItem(mediaItem)
+                    if (resumeMs > 0L) {
+                        player.seekTo(resumeMs)
+                    }
+                    PlexoPlayerFactory.applyPlaybackSpeed(player, playbackSpeed)
+                    player.volume = audioVolume
+                    player.prepare()
+                    player.playWhenReady = true
+                }.onFailure { err ->
+                    if (attemptIndex + 1 < playbackAttempts.size) {
+                        attemptIndex++
+                    } else {
+                        playerError = err.localizedMessage ?: "Playback initialization failed"
+                        isBuffering = false
+                    }
                 }
-                PlexoPlayerFactory.applyPlaybackSpeed(player, playbackSpeed)
-                player.volume = audioVolume
-                player.prepare()
-                player.playWhenReady = true
             }
             PlayerEngineMode.SYSTEM -> {
                 player.pause()
@@ -653,26 +660,49 @@ fun PlayerScreen(
 
             override fun onPlayerError(error: PlaybackException) {
                 if (!latestEngine.usesMedia3()) return
+                if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
+                    isBuffering = true
+                    playerError = null
+                    runCatching {
+                        player.seekToDefaultPosition()
+                        player.prepare()
+                        player.playWhenReady = true
+                    }
+                    return
+                }
                 val httpCode = PlexoPlayerFactory.extractHttpResponseCode(error)
                 lastHttpCode = httpCode
-                val shouldFallback = (
+                val isCodecOrParseFailure =
+                    error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED ||
+                        error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED ||
+                        error.errorCode == PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED ||
+                        error.errorCode == PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED ||
+                        error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
+                        error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED ||
+                        error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED ||
+                        error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED
+                val isNetworkOrHttpFailure =
                     httpCode in listOf(401, 403, 404, 406, 408, 410, 415, 429, 500, 502, 503, 504) ||
                         error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ||
                         error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
                         error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ||
+                        error.errorCode == PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE ||
                         error.errorCode == PlaybackException.ERROR_CODE_IO_UNSPECIFIED ||
-                        error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED
-                    ) && (latestAttemptIndex + 1 < latestAttempts.size)
+                        error.errorCode == PlaybackException.ERROR_CODE_TIMEOUT ||
+                        error.errorCode == PlaybackException.ERROR_CODE_UNSPECIFIED
+                val shouldFallback = (isCodecOrParseFailure || isNetworkOrHttpFailure) &&
+                    (latestAttemptIndex + 1 < latestAttempts.size)
 
                 if (shouldFallback) {
                     isBuffering = true
                     playerError = null
                     attemptIndex = latestAttemptIndex + 1
-                } else if (latestConfig.isLive && liveReconnectCount < 3 &&
-                    (error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
-                        error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ||
-                        error.errorCode == PlaybackException.ERROR_CODE_IO_UNSPECIFIED)
-                ) {
+                } else if (isCodecOrParseFailure && !autoSwitchedToVlc && latestEngine.usesMedia3()) {
+                    autoSwitchedToVlc = true
+                    isBuffering = true
+                    playerError = null
+                    onSwitchPlayerEngine(PlayerEngineMode.VLC)
+                } else if (latestConfig.isLive && liveReconnectCount < 3 && isNetworkOrHttpFailure) {
                     liveReconnectCount++
                     isBuffering = true
                     playerError = null
@@ -967,31 +997,6 @@ fun PlayerScreen(
             (brightnessBoost + 0.04f).coerceIn(-0.4f, 0.35f)
         } else brightnessBoost
 
-        val hdrColorMatrix = remember(effectiveBrightness, effectiveContrast, effectiveSaturation) {
-            val satMatrix = ColorMatrix().apply { setSaturation(effectiveSaturation) }
-            val translate = ((-0.5f * effectiveContrast + 0.5f) * 255f) + (effectiveBrightness * 255f)
-            val toneMatrix = ColorMatrix(
-                floatArrayOf(
-                    effectiveContrast, 0f, 0f, 0f, translate,
-                    0f, effectiveContrast, 0f, 0f, translate,
-                    0f, 0f, effectiveContrast, 0f, translate,
-                    0f, 0f, 0f, 1f, 0f,
-                )
-            )
-            satMatrix.postConcat(toneMatrix)
-            satMatrix
-        }
-
-        val isHdrNeutral = effectiveBrightness == 0f &&
-            kotlin.math.abs(effectiveContrast - 1f) < 0.01f &&
-            kotlin.math.abs(effectiveSaturation - 1f) < 0.01f
-        val cachedRenderEffect = remember(isHdrNeutral, hdrColorMatrix) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !isHdrNeutral) {
-                RenderEffect.createColorFilterEffect(ColorMatrixColorFilter(hdrColorMatrix))
-            } else {
-                null
-            }
-        }
         val cachedCaptionStyle = remember(subtitleStyle) {
             CaptionStyleCompat(
                 subtitleStyle.colorOption.argb,
@@ -1005,7 +1010,7 @@ fun PlayerScreen(
         val subtitleStyleKey = remember(subtitleStyle, subtitleBottomFraction) {
             subtitleStyle to subtitleBottomFraction
         }
-        val pvAppliedCache = remember { arrayOfNulls<Any>(2) }
+        val pvAppliedCache = remember { arrayOfNulls<Any>(1) }
 
         if (playerEngine.usesMedia3()) {
             AndroidView(
@@ -1019,7 +1024,6 @@ fun PlayerScreen(
                         this.player = player
                         this.resizeMode = resizeMode
                         pvAppliedCache[0] = null
-                        pvAppliedCache[1] = null
                         playerViewRef = this
                     }
                 },
@@ -1029,13 +1033,8 @@ fun PlayerScreen(
                     pv.isFocusable = false
                     pv.isFocusableInTouchMode = false
                     if (pv.resizeMode != resizeMode) pv.resizeMode = resizeMode
-                    val desiredEffectToken: Any = if (isHdrNeutral) "NEUTRAL" else hdrColorMatrix
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && pvAppliedCache[0] !== desiredEffectToken) {
-                        pvAppliedCache[0] = desiredEffectToken
-                        pv.setRenderEffect(cachedRenderEffect)
-                    }
-                    if (pvAppliedCache[1] != subtitleStyleKey) {
-                        pvAppliedCache[1] = subtitleStyleKey
+                    if (pvAppliedCache[0] != subtitleStyleKey) {
+                        pvAppliedCache[0] = subtitleStyleKey
                         pv.subtitleView?.apply {
                             setApplyEmbeddedStyles(false)
                             setApplyEmbeddedFontSizes(false)

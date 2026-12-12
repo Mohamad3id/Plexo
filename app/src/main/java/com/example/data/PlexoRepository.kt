@@ -40,6 +40,7 @@ import com.example.model.PlexoAppTheme
 import com.example.model.PlexoProfileMode
 import com.example.model.ServerVersion
 import com.example.notifications.PlexoNotificationHelper
+import com.example.player.PlexoPlayerFactory
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -1303,7 +1304,7 @@ private fun MediaItemEntity.toDomain(): MediaItem = MediaItem(
     groupKey = groupKey,
     categoryName = categoryName,
     type = MediaType.entries.firstOrNull { it.name == type } ?: MediaType.MOVIE,
-    streamUrl = streamUrl,
+    streamUrl = PlexoPlayerFactory.sanitizePlayableUrl(streamUrl, isLive = type == MediaType.LIVE.name),
     posterUrl = posterUrl,
     backdropUrl = backdropUrl,
     overview = overview,
@@ -1361,7 +1362,7 @@ private fun EpisodeEntity.toDomain(): EpisodeItem = EpisodeItem(
     title = title,
     overview = overview,
     durationMinutes = durationMinutes,
-    streamUrl = streamUrl,
+    streamUrl = PlexoPlayerFactory.sanitizePlayableUrl(streamUrl, isLive = false),
     stillUrl = stillUrl,
     qualityLabel = qualityLabel,
 )

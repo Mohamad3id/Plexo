@@ -52,6 +52,7 @@ import com.example.model.SubtitleColorOption
 import com.example.model.SubtitleStyleConfig
 import com.example.model.WeatherInfo
 import com.example.model.WorldSportsEvent
+import com.example.player.PlexoPlayerFactory
 import com.example.update.InAppUpdateManager
 import com.example.update.InAppUpdateState
 import kotlinx.coroutines.CancellationException
@@ -446,6 +447,13 @@ class PlexoViewModel @JvmOverloads constructor(
 
     private val _appUpdateStatusMessage = MutableStateFlow<String?>(null)
     val appUpdateStatusMessage: StateFlow<String?> = _appUpdateStatusMessage.asStateFlow()
+
+    private val _playbackStatusMessage = MutableStateFlow<String?>(null)
+    val playbackStatusMessage: StateFlow<String?> = _playbackStatusMessage.asStateFlow()
+
+    fun clearPlaybackStatusMessage() {
+        _playbackStatusMessage.value = null
+    }
 
     val inAppUpdateState: StateFlow<InAppUpdateState> = InAppUpdateManager.state
     val pendingUpdateConfirmIntent: StateFlow<Intent?> = InAppUpdateManager.pendingConfirmIntent
@@ -916,9 +924,75 @@ class PlexoViewModel @JvmOverloads constructor(
         nextEpisode: EpisodeItem? = null,
         forceStartFromBeginning: Boolean = false,
     ) {
-        val url = episodeItem?.streamUrl ?: overrideStreamUrl ?: mediaItem.streamUrl
-        if (url.isBlank()) return
+        val isLive = mediaItem.type == MediaType.LIVE
+        val rawUrl = episodeItem?.streamUrl ?: overrideStreamUrl ?: mediaItem.streamUrl
+        val url = PlexoPlayerFactory.sanitizePlayableUrl(rawUrl, isLive = isLive)
 
+        if (url.isBlank()) {
+            if (mediaItem.type == MediaType.SERIES && mediaItem.seriesId.isNotBlank() && episodeItem == null) {
+                viewModelScope.launch {
+                    var episodesList = repository.getEpisodesOnce(mediaItem.serverId, mediaItem.seriesId)
+                    if (episodesList.isEmpty()) {
+                        runCatching { repository.enrichMediaDetailsIfNeeded(mediaItem) }
+                        episodesList = repository.getEpisodesOnce(mediaItem.serverId, mediaItem.seriesId)
+                    }
+                    val playableList = episodesList
+                        .map { ep -> ep.copy(streamUrl = PlexoPlayerFactory.sanitizePlayableUrl(ep.streamUrl, isLive = false)) }
+                        .filter { it.streamUrl.isNotBlank() }
+
+                    val historyIds = watchHistory.value
+                        .filter { historyEntry -> playableList.any { ep -> ep.id == historyEntry.mediaId } }
+                        .map { it.mediaId }
+                    val targetEp = historyIds.firstNotNullOfOrNull { hid -> playableList.firstOrNull { it.id == hid } }
+                        ?: playableList.firstOrNull()
+
+                    if (targetEp != null) {
+                        val idx = playableList.indexOfFirst { it.id == targetEp.id }
+                        val followingEp = if (idx >= 0) playableList.getOrNull(idx + 1) else null
+                        launchPlaybackInternal(
+                            mediaItem = mediaItem,
+                            url = targetEp.streamUrl,
+                            overrideSubtitle = overrideSubtitle,
+                            episodeItem = targetEp,
+                            nextEpisode = followingEp,
+                            forceStartFromBeginning = forceStartFromBeginning,
+                        )
+                    } else {
+                        _playbackStatusMessage.value = if (strings.value.isArabic) {
+                            "تعذر العثور على حلقات أو روابط صالحة لهذا المسلسل"
+                        } else {
+                            "No playable episodes or stream URLs found for this series."
+                        }
+                    }
+                }
+            } else {
+                _playbackStatusMessage.value = if (strings.value.isArabic) {
+                    "رابط التشغيل غير متوفر أو غير صالح من السيرفر"
+                } else {
+                    "Stream URL is missing or invalid from the server."
+                }
+            }
+            return
+        }
+
+        launchPlaybackInternal(
+            mediaItem = mediaItem,
+            url = url,
+            overrideSubtitle = overrideSubtitle,
+            episodeItem = episodeItem,
+            nextEpisode = nextEpisode,
+            forceStartFromBeginning = forceStartFromBeginning,
+        )
+    }
+
+    private fun launchPlaybackInternal(
+        mediaItem: MediaItem,
+        url: String,
+        overrideSubtitle: String,
+        episodeItem: EpisodeItem?,
+        nextEpisode: EpisodeItem?,
+        forceStartFromBeginning: Boolean,
+    ) {
         mediaItem.genres.firstOrNull()?.let { recordUserInterest(it) }
 
         val targetMediaId = episodeItem?.id ?: mediaItem.id
@@ -940,6 +1014,10 @@ class PlexoViewModel @JvmOverloads constructor(
             }
         }
 
+        val sanitizedNextUrl = nextEpisode?.streamUrl?.let {
+            PlexoPlayerFactory.sanitizePlayableUrl(it, isLive = false)
+        }?.takeIf { it.isNotBlank() }
+
         _activePlayback.value = PlaybackConfig(
             mediaId = targetMediaId,
             title = episodeItem?.let { "${mediaItem.title} • ${it.title}" } ?: mediaItem.title,
@@ -952,7 +1030,7 @@ class PlexoViewModel @JvmOverloads constructor(
             isOffline = false,
             seriesId = episodeItem?.seriesId?.ifBlank { mediaItem.seriesId } ?: mediaItem.seriesId,
             nextEpisodeTitle = nextEpisode?.title,
-            nextEpisodeUrl = nextEpisode?.streamUrl,
+            nextEpisodeUrl = sanitizedNextUrl,
             nextEpisodeId = nextEpisode?.id,
         )
     }
@@ -1005,12 +1083,22 @@ class PlexoViewModel @JvmOverloads constructor(
     }
 
     fun playFromHistory(entry: WatchHistoryEntity) {
+        val isLive = entry.mediaType == MediaType.LIVE.name
+        val cleanUrl = PlexoPlayerFactory.sanitizePlayableUrl(entry.streamUrl, isLive = isLive)
+        if (cleanUrl.isBlank()) {
+            _playbackStatusMessage.value = if (strings.value.isArabic) {
+                "رابط التشغيل غير متوفر أو غير صالح من السيرفر"
+            } else {
+                "Stream URL is missing or invalid from the server."
+            }
+            return
+        }
         _activePlayback.value = PlaybackConfig(
             mediaId = entry.mediaId,
             title = entry.title,
             subtitle = entry.subtitle,
-            streamUrl = entry.streamUrl,
-            isLive = entry.mediaType == MediaType.LIVE.name,
+            streamUrl = cleanUrl,
+            isLive = isLive,
             posterUrl = entry.posterUrl,
             resumePositionMs = entry.positionMs,
             mediaType = MediaType.entries.firstOrNull { it.name == entry.mediaType } ?: MediaType.MOVIE,

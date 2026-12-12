@@ -1227,4 +1227,109 @@ class ExampleUnitTest {
         assertEquals(10, recFromSeeds.size)
         assertTrue(recFromSeeds.none { it.id == "p_1" })
     }
+
+    @Test
+    fun streamUrlSanitizer_repairsTrailingNullExtensionsAndSpaces() {
+        val vodFixed = PlexoPlayerFactory.sanitizePlayableUrl(
+            "http://panel.example.invalid/movie/demo/pass/1234.null?token=abc",
+            isLive = false,
+        )
+        assertEquals("http://panel.example.invalid/movie/demo/pass/1234.mp4?token=abc", vodFixed)
+
+        val liveFixed = PlexoPlayerFactory.sanitizePlayableUrl(
+            "http://panel.example.invalid/live/demo/pass/5678.null",
+            isLive = true,
+        )
+        assertEquals("http://panel.example.invalid/live/demo/pass/5678.m3u8", liveFixed)
+
+        val spacedFixed = PlexoPlayerFactory.sanitizePlayableUrl(
+            "http://cdn.example.invalid/vod/Action Film 4K.mkv",
+            isLive = false,
+        )
+        assertEquals("http://cdn.example.invalid/vod/Action%20Film%204K.mkv", spacedFixed)
+
+        val vodAttempts = PlexoPlayerFactory.buildPlaybackAttempts(
+            streamUrl = "http://panel.example.invalid/movie/demo/pass/1234.null",
+            isLive = false,
+            isOffline = false,
+        )
+        assertTrue(vodAttempts.none { it.streamUrl.contains(".null") })
+        assertTrue(vodAttempts.any { it.streamUrl.endsWith("/1234.mp4") })
+        assertTrue(vodAttempts.any { it.streamUrl.endsWith("/1234.mkv") })
+
+        val liveAttempts = PlexoPlayerFactory.buildPlaybackAttempts(
+            streamUrl = "http://panel.example.invalid/live/demo/pass/5678.null",
+            isLive = true,
+            isOffline = false,
+        )
+        assertTrue(liveAttempts.none { it.streamUrl.contains(".null") })
+        assertTrue(liveAttempts.any { it.streamUrl.endsWith("/5678.m3u8") })
+        assertTrue(liveAttempts.any { it.streamUrl.endsWith("/5678.ts") })
+    }
+
+    @Test
+    fun xtreamSeriesParser_handlesAllEpisodeJsonShapesAndNullFields() {
+        val objectMapJson = """
+            {
+              "episodes": {
+                "1": [
+                  {
+                    "id": "9001",
+                    "episode_num": 1,
+                    "title": "Pilot",
+                    "container_extension": null,
+                    "direct_source": null,
+                    "info": {"plot": null, "movie_image": null, "duration_secs": 2400}
+                  }
+                ],
+                "2": {
+                  "10": {
+                    "id": "9002",
+                    "episode_num": 1,
+                    "season": 2,
+                    "title": "Season Two Premiere",
+                    "container_extension": "mkv"
+                  }
+                }
+              }
+            }
+            """.trimIndent()
+        val xtream = XtreamClient()
+        val parsedObj = xtream.parseSeriesEpisodesRaw(
+            rawJson = objectMapJson,
+            serverId = 7L,
+            baseUrl = "http://panel.example.invalid",
+            pathUser = "u",
+            pathPass = "p",
+            seriesId = "500",
+        )
+        assertEquals(2, parsedObj.size)
+        assertEquals("http://panel.example.invalid/series/u/p/9001.mp4", parsedObj[0].streamUrl)
+        assertEquals("", parsedObj[0].overview)
+        assertEquals("", parsedObj[0].stillUrl)
+        assertEquals(2, parsedObj[1].seasonNumber)
+        assertEquals("http://panel.example.invalid/series/u/p/9002.mkv", parsedObj[1].streamUrl)
+
+        val nestedArrayJson = """
+            {
+              "episodes": [
+                [
+                  {"id": "9101", "episode_num": 1, "season": 1, "title": "Ep 1", "container_extension": null}
+                ],
+                {"id": "9102", "episode_num": 2, "season": 1, "title": "Ep 2", "container_extension": "mp4"}
+              ]
+            }
+            """.trimIndent()
+        val parsedArr = xtream.parseSeriesEpisodesRaw(
+            rawJson = nestedArrayJson,
+            serverId = 7L,
+            baseUrl = "http://panel.example.invalid",
+            pathUser = "u",
+            pathPass = "p",
+            seriesId = "501",
+        )
+        assertEquals(2, parsedArr.size)
+        assertEquals("http://panel.example.invalid/series/u/p/9101.mp4", parsedArr[0].streamUrl)
+        assertEquals("http://panel.example.invalid/series/u/p/9102.mp4", parsedArr[1].streamUrl)
+    }
 }

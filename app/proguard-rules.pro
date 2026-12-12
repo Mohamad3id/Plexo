@@ -33,3 +33,10 @@
 -keep class com.google.zxing.** { *; }
 -keep class com.example.update.** { *; }
 -keep class com.example.notifications.** { *; }
+-keep class okhttp3.** { *; }
+-keep class okio.** { *; }
+-keep class org.json.** { *; }
+-keep class com.example.model.** { *; }
+-keep class com.example.player.** { *; }
+-keep class com.example.data.network.** { *; }
+
