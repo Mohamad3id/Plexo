@@ -305,8 +305,7 @@ fun LiveTvScreen(
         onDispose {
             runCatching {
                 player?.removeListener(listener)
-                player?.stop()
-                player?.release()
+                previewController?.release()
             }
         }
     }

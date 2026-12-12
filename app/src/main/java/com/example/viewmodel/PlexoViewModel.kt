@@ -66,6 +66,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -233,7 +234,7 @@ class PlexoViewModel @JvmOverloads constructor(
         .map { items -> LocalMetadataTranslator.prepareCatalogSearchIndex(items) }
         .conflate()
         .flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), PreparedCatalogSearchIndex())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(1500), PreparedCatalogSearchIndex())
 
     val searchInterests: StateFlow<List<String>> = repository.prefs.searchInterests
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -269,20 +270,33 @@ class PlexoViewModel @JvmOverloads constructor(
         .flatMapLatest { pid -> if (pid == null) flowOf(emptyList()) else repository.observeWatchHistory(pid) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    private val historyRecommendationSeeds = watchHistory
+        .map { list ->
+            list.map { CategoryOrderHelper.HistoryWatchSeed(it.mediaId, it.title) }
+        }
+        .distinctUntilChanged()
+
+    private val watchedHistorySeeds = watchHistory
+        .map { list ->
+            list.asSequence()
+                .filter { CategoryOrderHelper.isHistoryEntryWatched(it) }
+                .map { CategoryOrderHelper.HistoryWatchSeed(it.mediaId, it.title) }
+                .toList()
+        }
+        .distinctUntilChanged()
+
     val watchedMediaIds: StateFlow<Set<String>> = combine(
-        watchHistory,
+        watchedHistorySeeds,
         catalog,
-    ) { history, items ->
-        if (history.isEmpty()) {
+    ) { watchedSeeds, items ->
+        if (watchedSeeds.isEmpty()) {
             emptySet()
         } else {
-            val watchedEpisodeIds = history
-                .filter { CategoryOrderHelper.isHistoryEntryWatched(it) }
-                .map { it.mediaId }
+            val watchedEpisodeIds = watchedSeeds.map { it.mediaId }
             val dbSeriesIds = repository.getWatchedSeriesIds(watchedEpisodeIds)
-            CategoryOrderHelper.resolveWatchedMediaIds(
+            CategoryOrderHelper.resolveWatchedMediaIdsFromSeeds(
                 catalog = items,
-                watchHistory = history,
+                watchedSeeds = watchedSeeds,
                 dbWatchedSeriesIds = dbSeriesIds,
             )
         }
@@ -301,13 +315,13 @@ class PlexoViewModel @JvmOverloads constructor(
 
     val pickedForYou: StateFlow<List<MediaItem>> = combine(
         visibleCatalog,
-        watchHistory,
+        historyRecommendationSeeds,
         favoriteIds,
         searchInterests,
-    ) { visible, history, favs, searches ->
-        CategoryOrderHelper.buildPersonalizedRecommendations(
+    ) { visible, historySeeds, favs, searches ->
+        CategoryOrderHelper.buildPersonalizedRecommendationsFromSeeds(
             visibleCatalog = visible,
-            watchHistory = history,
+            historySeeds = historySeeds,
             favoriteIds = favs,
             searchInterests = searches,
         )
@@ -318,13 +332,13 @@ class PlexoViewModel @JvmOverloads constructor(
 
     val pickedMovies: StateFlow<List<MediaItem>> = combine(
         moviesCatalog,
-        watchHistory,
+        historyRecommendationSeeds,
         favoriteIds,
         searchInterests,
-    ) { movies, history, favs, searches ->
-        CategoryOrderHelper.buildPersonalizedRecommendations(
+    ) { movies, historySeeds, favs, searches ->
+        CategoryOrderHelper.buildPersonalizedRecommendationsFromSeeds(
             visibleCatalog = movies,
-            watchHistory = history,
+            historySeeds = historySeeds,
             favoriteIds = favs,
             searchInterests = searches,
         )
@@ -335,13 +349,13 @@ class PlexoViewModel @JvmOverloads constructor(
 
     val pickedSeries: StateFlow<List<MediaItem>> = combine(
         seriesCatalog,
-        watchHistory,
+        historyRecommendationSeeds,
         favoriteIds,
         searchInterests,
-    ) { series, history, favs, searches ->
-        CategoryOrderHelper.buildPersonalizedRecommendations(
+    ) { series, historySeeds, favs, searches ->
+        CategoryOrderHelper.buildPersonalizedRecommendationsFromSeeds(
             visibleCatalog = series,
-            watchHistory = history,
+            historySeeds = historySeeds,
             favoriteIds = favs,
             searchInterests = searches,
         )

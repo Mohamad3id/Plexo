@@ -574,7 +574,7 @@ fun PlayerScreen(
                 }
                 systemHandle.setSpeed(playbackSpeed)
                 systemHandle.setMuted(audioVolume <= 0.01f)
-                systemHandle.play(attempt.streamUrl, resumeMs)
+                systemHandle.play(attempt.streamUrl, resumeMs, attempt.userAgent)
             }
             PlayerEngineMode.VLC -> {
                 player.pause()
@@ -656,7 +656,7 @@ fun PlayerScreen(
                 val httpCode = PlexoPlayerFactory.extractHttpResponseCode(error)
                 lastHttpCode = httpCode
                 val shouldFallback = (
-                    httpCode in listOf(401, 403, 404, 406, 410, 415) ||
+                    httpCode in listOf(401, 403, 404, 406, 408, 410, 415, 429, 500, 502, 503, 504) ||
                         error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ||
                         error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
                         error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ||
@@ -692,11 +692,11 @@ fun PlayerScreen(
         onDispose {
             latestOnSaveProgress(latestConfig, currentPosMs, durationMs)
             player.removeListener(listener)
-            player.release()
+            playerController.release()
         }
     }
 
-    // Periodic progress, telemetry & anti-stutter watchdog for Media3 (Ultra 4K / ExoPlayer)
+    // Periodic progress, telemetry & anti-stutter watchdog across all playback engines
     LaunchedEffect(player, config, playerEngine) {
         var tick = 0
         var stalledBufferingTicks = 0
@@ -706,7 +706,7 @@ fun PlayerScreen(
                 currentPosMs = player.currentPosition.coerceAtLeast(0L)
                 durationMs = player.duration.coerceAtLeast(0L)
                 telemetry = PlexoPlayerFactory.readTelemetry(player)
-                if (isBuffering && playerError == null && !config.isOffline && currentPosMs == lastObservedPosMs) {
+                if (player.playWhenReady && isBuffering && playerError == null && !config.isOffline && currentPosMs == lastObservedPosMs) {
                     stalledBufferingTicks++
                     if (stalledBufferingTicks >= 9) {
                         stalledBufferingTicks = 0
@@ -718,6 +718,21 @@ fun PlayerScreen(
                             player.seekTo(currentPosMs)
                             player.prepare()
                             player.playWhenReady = true
+                        }
+                    }
+                } else {
+                    stalledBufferingTicks = 0
+                }
+                lastObservedPosMs = currentPosMs
+            } else {
+                if (isBuffering && playerError == null && !config.isOffline && currentPosMs == lastObservedPosMs) {
+                    stalledBufferingTicks++
+                    if (stalledBufferingTicks >= 11) {
+                        stalledBufferingTicks = 0
+                        if (attemptIndex + 1 < playbackAttempts.size) {
+                            attemptIndex++
+                        } else if (config.isLive) {
+                            retryNonce++
                         }
                     }
                 } else {
@@ -967,6 +982,31 @@ fun PlayerScreen(
             satMatrix
         }
 
+        val isHdrNeutral = effectiveBrightness == 0f &&
+            kotlin.math.abs(effectiveContrast - 1f) < 0.01f &&
+            kotlin.math.abs(effectiveSaturation - 1f) < 0.01f
+        val cachedRenderEffect = remember(isHdrNeutral, hdrColorMatrix) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !isHdrNeutral) {
+                RenderEffect.createColorFilterEffect(ColorMatrixColorFilter(hdrColorMatrix))
+            } else {
+                null
+            }
+        }
+        val cachedCaptionStyle = remember(subtitleStyle) {
+            CaptionStyleCompat(
+                subtitleStyle.colorOption.argb,
+                0x99000000.toInt(),
+                android.graphics.Color.TRANSPARENT,
+                CaptionStyleCompat.EDGE_TYPE_OUTLINE,
+                android.graphics.Color.BLACK,
+                Typeface.DEFAULT_BOLD,
+            )
+        }
+        val subtitleStyleKey = remember(subtitleStyle, subtitleBottomFraction) {
+            subtitleStyle to subtitleBottomFraction
+        }
+        val pvAppliedCache = remember { arrayOfNulls<Any>(2) }
+
         if (playerEngine.usesMedia3()) {
             AndroidView(
                 factory = { ctx ->
@@ -978,29 +1018,8 @@ fun PlayerScreen(
                         descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
                         this.player = player
                         this.resizeMode = resizeMode
-                        subtitleView?.apply {
-                            setApplyEmbeddedStyles(false)
-                            setApplyEmbeddedFontSizes(false)
-                            setFixedTextSize(TypedValue.COMPLEX_UNIT_SP, subtitleStyle.fontSizeSp)
-                            setBottomPaddingFraction(subtitleBottomFraction)
-                            setStyle(
-                                CaptionStyleCompat(
-                                    subtitleStyle.colorOption.argb,
-                                    0x99000000.toInt(),
-                                    android.graphics.Color.TRANSPARENT,
-                                    CaptionStyleCompat.EDGE_TYPE_OUTLINE,
-                                    android.graphics.Color.BLACK,
-                                    Typeface.DEFAULT_BOLD,
-                                )
-                            )
-                        }
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                            setRenderEffect(
-                                RenderEffect.createColorFilterEffect(
-                                    ColorMatrixColorFilter(hdrColorMatrix)
-                                )
-                            )
-                        }
+                        pvAppliedCache[0] = null
+                        pvAppliedCache[1] = null
                         playerViewRef = this
                     }
                 },
@@ -1009,31 +1028,21 @@ fun PlayerScreen(
                     pv.keepScreenOn = true
                     pv.isFocusable = false
                     pv.isFocusableInTouchMode = false
-                    pv.resizeMode = resizeMode
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        val isNeutral = effectiveBrightness == 0f &&
-                            kotlin.math.abs(effectiveContrast - 1f) < 0.01f &&
-                            kotlin.math.abs(effectiveSaturation - 1f) < 0.01f
-                        pv.setRenderEffect(
-                            if (isNeutral) null
-                            else RenderEffect.createColorFilterEffect(ColorMatrixColorFilter(hdrColorMatrix))
-                        )
+                    if (pv.resizeMode != resizeMode) pv.resizeMode = resizeMode
+                    val desiredEffectToken: Any = if (isHdrNeutral) "NEUTRAL" else hdrColorMatrix
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && pvAppliedCache[0] !== desiredEffectToken) {
+                        pvAppliedCache[0] = desiredEffectToken
+                        pv.setRenderEffect(cachedRenderEffect)
                     }
-                    pv.subtitleView?.apply {
-                        setApplyEmbeddedStyles(false)
-                        setApplyEmbeddedFontSizes(false)
-                        setFixedTextSize(TypedValue.COMPLEX_UNIT_SP, subtitleStyle.fontSizeSp)
-                        setBottomPaddingFraction(subtitleBottomFraction)
-                        setStyle(
-                            CaptionStyleCompat(
-                                subtitleStyle.colorOption.argb,
-                                0x99000000.toInt(),
-                                android.graphics.Color.TRANSPARENT,
-                                CaptionStyleCompat.EDGE_TYPE_OUTLINE,
-                                android.graphics.Color.BLACK,
-                                Typeface.DEFAULT_BOLD,
-                            )
-                        )
+                    if (pvAppliedCache[1] != subtitleStyleKey) {
+                        pvAppliedCache[1] = subtitleStyleKey
+                        pv.subtitleView?.apply {
+                            setApplyEmbeddedStyles(false)
+                            setApplyEmbeddedFontSizes(false)
+                            setFixedTextSize(TypedValue.COMPLEX_UNIT_SP, subtitleStyle.fontSizeSp)
+                            setBottomPaddingFraction(subtitleBottomFraction)
+                            setStyle(cachedCaptionStyle)
+                        }
                     }
                     playerViewRef = pv
                 },
@@ -1046,7 +1055,9 @@ fun PlayerScreen(
                 modifier = Modifier.fillMaxSize(),
             )
         } else {
-            val activeUrl = playbackAttempts.getOrNull(attemptIndex)?.streamUrl ?: config.streamUrl
+            val activeAttempt = playbackAttempts.getOrNull(attemptIndex)
+            val activeUrl = activeAttempt?.streamUrl ?: config.streamUrl
+            val activeUa = activeAttempt?.userAgent ?: PlexoPlayerFactory.UA_IPTV_SMARTERS
             VlcVideoSurface(
                 streamUrl = activeUrl,
                 isOffline = config.isOffline,
@@ -1056,6 +1067,7 @@ fun PlayerScreen(
                 playbackSpeed = playbackSpeed,
                 audioVolume = audioVolume,
                 retryNonce = retryNonce,
+                userAgent = activeUa,
                 onHandleReady = { vlcHandle = it },
                 onPositionUpdate = { pos, dur ->
                     currentPosMs = pos
@@ -1091,7 +1103,11 @@ fun PlayerScreen(
                     }
                 },
                 onError = { msg ->
-                    if (latestConfig.isLive && liveReconnectCount < 3) {
+                    if (latestAttemptIndex + 1 < latestAttempts.size) {
+                        isBuffering = true
+                        playerError = null
+                        attemptIndex = latestAttemptIndex + 1
+                    } else if (latestConfig.isLive && liveReconnectCount < 3) {
                         liveReconnectCount++
                         retryNonce++
                     } else {

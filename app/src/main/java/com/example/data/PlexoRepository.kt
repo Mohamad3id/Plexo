@@ -48,17 +48,22 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import java.util.concurrent.atomic.AtomicBoolean
 
 class PlexoRepository(private val context: Context) {
@@ -77,11 +82,30 @@ class PlexoRepository(private val context: Context) {
 
     fun observeProfiles(serverId: Long): Flow<List<UserProfileEntity>> = dao.observeProfiles(serverId)
 
-    fun observeCatalog(serverId: Long): Flow<List<MediaItem>> =
-        dao.observeMediaForServer(serverId)
-            .conflate()
-            .map { list -> list.map { it.toDomain() } }
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun observeCatalog(serverId: Long): Flow<List<MediaItem>> = flow {
+        var lastSyncEmitMs = 0L
+        var lastMappedEntities: List<MediaItemEntity>? = null
+        combine(
+            dao.observeMediaForServer(serverId).conflate(),
+            _isBackgroundSyncing,
+        ) { list, syncing -> list to syncing }
+            .transformLatest { (list, syncing) ->
+                if (list === lastMappedEntities) return@transformLatest
+                if (syncing && list.isNotEmpty() && lastMappedEntities != null) {
+                    val elapsed = System.currentTimeMillis() - lastSyncEmitMs
+                    if (elapsed < 2_200L) {
+                        delay(2_200L - elapsed)
+                    }
+                }
+                val mapped = list.map { it.toDomain() }
+                lastMappedEntities = list
+                lastSyncEmitMs = System.currentTimeMillis()
+                emit(mapped)
+            }
             .flowOn(Dispatchers.Default)
+            .collect { emit(it) }
+    }
 
     suspend fun getMediaById(mediaId: String): MediaItem? = withContext(Dispatchers.IO) {
         dao.getMediaById(mediaId)?.toDomain()
@@ -1244,8 +1268,15 @@ class PlexoRepository(private val context: Context) {
     }
 }
 
+private val COMMON_LANG_AR_EN = listOf("ar", "en")
+private val COMMON_LANG_EN = listOf("en")
+private val COMMON_LANG_AR = listOf("ar")
+
 private fun fastSplitCsv(csv: String): List<String> {
     if (csv.isEmpty()) return emptyList()
+    if (csv == "ar,en") return COMMON_LANG_AR_EN
+    if (csv == "en") return COMMON_LANG_EN
+    if (csv == "ar") return COMMON_LANG_AR
     if (!csv.contains(',')) {
         val t = csv.trim()
         return if (t.isEmpty()) emptyList() else listOf(t)

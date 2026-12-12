@@ -227,16 +227,16 @@ fun MediaDetailScreen(
 
     val launchMovieWithPromptCheck: (MediaItem, String?, String, String) -> Unit = { media, urlOverride, sub, historyKey ->
         val hist = watchHistoryMap[historyKey] ?: watchHistoryMap[media.id]
-        if (hasResumableProgress(hist)) {
-            pendingResumePrompt = PendingPlayPrompt.Movie(media, urlOverride, sub, hist!!)
+        if (hist != null && hasResumableProgress(hist)) {
+            pendingResumePrompt = PendingPlayPrompt.Movie(media, urlOverride, sub, hist)
         } else {
             onPlayMedia(media, urlOverride, sub, false)
         }
     }
     val launchEpisodeWithPromptCheck: (MediaItem, EpisodeItem, EpisodeItem?) -> Unit = { media, ep, nextEp ->
         val hist = watchHistoryMap[ep.id]
-        if (hasResumableProgress(hist)) {
-            pendingResumePrompt = PendingPlayPrompt.Episode(media, ep, nextEp, hist!!)
+        if (hist != null && hasResumableProgress(hist)) {
+            pendingResumePrompt = PendingPlayPrompt.Episode(media, ep, nextEp, hist)
         } else {
             onPlayEpisode(media, ep, nextEp, false)
         }

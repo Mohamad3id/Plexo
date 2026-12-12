@@ -234,32 +234,34 @@ fun InternetSpeedScreen(
                                     .height(8.dp)
                                     .clip(RoundedCornerShape(4.dp)),
                             )
-                        } else if (report != null) {
-                            Surface(
-                                color = if (report!!.supports4kUhd) LiveEmerald.copy(alpha = 0.16f) else RoyalGold.copy(alpha = 0.16f),
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (report!!.supports4kUhd) LiveEmerald else RoyalGold,
-                                ),
-                                shape = RoundedCornerShape(12.dp),
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        } else {
+                            report?.let { currentReport ->
+                                Surface(
+                                    color = if (currentReport.supports4kUhd) LiveEmerald.copy(alpha = 0.16f) else RoyalGold.copy(alpha = 0.16f),
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (currentReport.supports4kUhd) LiveEmerald else RoyalGold,
+                                    ),
+                                    shape = RoundedCornerShape(12.dp),
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Verified,
-                                        contentDescription = null,
-                                        tint = if (report!!.supports4kUhd) LiveEmerald else RoyalGold,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                    Text(
-                                        text = if (strings.isArabic) report!!.readinessLabelAr else report!!.readinessLabelEn,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = TextPrimary,
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Verified,
+                                            contentDescription = null,
+                                            tint = if (currentReport.supports4kUhd) LiveEmerald else RoyalGold,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                        Text(
+                                            text = if (strings.isArabic) currentReport.readinessLabelAr else currentReport.readinessLabelEn,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = TextPrimary,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                    }
                                 }
                             }
                         }

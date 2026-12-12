@@ -70,6 +70,7 @@ abstract class PlexoDatabase : RoomDatabase() {
                     PlexoDatabase::class.java,
                     "plexo_database.db"
                 )
+                    .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
                     .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()

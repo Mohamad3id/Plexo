@@ -328,18 +328,41 @@ fun SmartSearchScreen(
 
     var fallbackIndex by remember { mutableStateOf<PreparedCatalogSearchIndex?>(null) }
     val activeSearchIndex = remember(precomputedIndex, fallbackIndex, catalog) {
+        val currentFallback = fallbackIndex
         when {
             precomputedIndex != null && precomputedIndex.sourceCount == catalog.size -> precomputedIndex
-            fallbackIndex != null && fallbackIndex!!.sourceCount == catalog.size -> fallbackIndex!!
+            currentFallback != null && currentFallback.sourceCount == catalog.size -> currentFallback
             else -> null
         }
     }
 
     LaunchedEffect(catalog, precomputedIndex) {
-        if (precomputedIndex == null || precomputedIndex.sourceCount != catalog.size) {
+        if (catalog.isEmpty()) {
+            fallbackIndex = null
+            return@LaunchedEffect
+        }
+        val pre = precomputedIndex
+        if (pre != null && pre.sourceCount == catalog.size) {
+            fallbackIndex = null
+            return@LaunchedEffect
+        }
+        if (pre != null && pre.sourceCount > catalog.size) {
             fallbackIndex = withContext(Dispatchers.Default) {
-                LocalMetadataTranslator.prepareCatalogSearchIndex(catalog)
+                val allowedIds = HashSet<String>(catalog.size * 2)
+                catalog.forEach { allowedIds.add(it.id) }
+                PreparedCatalogSearchIndex(
+                    sourceCount = catalog.size,
+                    docs = pre.docs.filter { it.item.id in allowedIds },
+                    people = pre.people,
+                )
             }
+            return@LaunchedEffect
+        }
+        if (pre != null) {
+            delay(1_500L)
+        }
+        fallbackIndex = withContext(Dispatchers.Default) {
+            LocalMetadataTranslator.prepareCatalogSearchIndex(catalog)
         }
     }
 
@@ -771,7 +794,7 @@ fun SmartSearchScreen(
                             .testTag("smart_search_actors_strip"),
                     ) {
                         itemsIndexed(peopleList.take(16), key = { idx, p -> "actor_strip_${p.rawName}_$idx" }) { _, person ->
-                            val displayName = if (strings.isArabic) person.displayNameAr else person.displayNameEn
+                            val displayName = person.displayName(strings.isArabic)
                             val actorKey = "search_actor_${person.rawName}"
                             Surface(
                                 onClick = { onSelectPerson(person.rawName, person.isDirector) },
@@ -878,7 +901,7 @@ fun SmartSearchScreen(
                 modifier = Modifier.weight(1f),
             ) {
                 itemsIndexed(peopleList, key = { idx, p -> "person_${p.rawName}_$idx" }) { _, person ->
-                    val displayName = if (strings.isArabic) person.displayNameAr else person.displayNameEn
+                    val displayName = person.displayName(strings.isArabic)
                     val personKey = "search_person_${person.rawName}"
                     Card(
                         modifier = Modifier

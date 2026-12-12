@@ -633,9 +633,9 @@ class XtreamClient {
                     ) { fields ->
                         val streamId = fields["stream_id"].orEmpty()
                         if (streamId.isBlank()) return@streamJsonArrayObjects
-                        val name = fields["name"].orEmpty().ifBlank { "Channel $streamId" }
+                        val name = fields["name"].orEmpty().take(220).ifBlank { "Channel $streamId" }
                         val catId = fields["category_id"].orEmpty()
-                        val catName = cats[catId] ?: "Live TV"
+                        val catName = (cats[catId] ?: "Live TV").take(120)
                         val icon = fields["stream_icon"].orEmpty()
                         val directSource = fields["direct_source"].orEmpty().trim()
                         val resolvedLiveUrl = if (directSource.startsWith("http://") || directSource.startsWith("https://")) {
@@ -706,20 +706,14 @@ class XtreamClient {
                     ) { fields ->
                         val streamId = fields["stream_id"].orEmpty()
                         if (streamId.isBlank()) return@streamJsonArrayObjects
-                        val name = fields["name"].orEmpty().ifBlank { "Movie $streamId" }
+                        val name = fields["name"].orEmpty().ifBlank { "Movie $streamId" }.take(220)
                         val catId = fields["category_id"].orEmpty()
-                        val catName = cats[catId] ?: "Movies"
+                        val catName = (cats[catId] ?: "Movies").take(120)
                         val rawGenre = fields["genre"].orEmpty().trim()
                         val genresCsv = if (rawGenre.isBlank()) {
                             catName
                         } else {
-                            listOf(rawGenre, catName)
-                                .flatMap { it.split(",", "/") }
-                                .map { it.trim() }
-                                .filter { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
-                                .distinct()
-                                .joinToString(",")
-                                .ifBlank { catName }
+                            fastNormalizeTokensCsv(rawGenre, catName, maxTokens = 8, maxChars = 160).ifBlank { catName }
                         }
                         val poster = fields["stream_icon"].orEmpty()
                         val ext = fields["container_extension"].orEmpty().ifBlank { "mp4" }
@@ -733,16 +727,12 @@ class XtreamClient {
                         } else {
                             "$baseUrl/movie/$pathUser/$pathPass/$streamId.$ext"
                         }
-                        val vodPlot = fields["plot"].orEmpty().ifBlank { fields["description"].orEmpty() }.trim()
-                        val vodCast = fields["cast"].orEmpty()
+                        val vodPlot = fields["plot"].orEmpty().ifBlank { fields["description"].orEmpty() }.trim().take(500)
+                        val rawVodCast = fields["cast"].orEmpty()
                             .ifBlank { fields["actors"].orEmpty() }
                             .ifBlank { fields["stars"].orEmpty() }
-                            .split(Regex("[,،|/]"))
-                            .map { it.trim() }
-                            .filter { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
-                            .distinct()
-                            .joinToString(",")
-                        val vodDirector = fields["director"].orEmpty().trim()
+                        val vodCast = fastNormalizeTokensCsv(rawVodCast, maxTokens = 10, maxChars = 280)
+                        val vodDirector = fields["director"].orEmpty().trim().take(140)
                         val catRank = catRankMap[catId] ?: (cats.size + 1)
                         val orderKey = (catRank.toLong() * 100_000L + rawIndex.toLong()).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
                         rawIndex++
@@ -805,24 +795,18 @@ class XtreamClient {
                     ) { fields ->
                         val seriesId = fields["series_id"].orEmpty()
                         if (seriesId.isBlank()) return@streamJsonArrayObjects
-                        val name = fields["name"].orEmpty().ifBlank { "Series $seriesId" }
+                        val name = fields["name"].orEmpty().ifBlank { "Series $seriesId" }.take(220)
                         val catId = fields["category_id"].orEmpty()
-                        val catName = cats[catId] ?: "Series"
+                        val catName = (cats[catId] ?: "Series").take(120)
                         val cover = fields["cover"].orEmpty()
-                        val plot = fields["plot"].orEmpty()
-                        val cast = fields["cast"].orEmpty()
-                        val director = fields["director"].orEmpty()
+                        val plot = fields["plot"].orEmpty().trim().take(500)
+                        val cast = fastNormalizeTokensCsv(fields["cast"].orEmpty(), maxTokens = 10, maxChars = 280)
+                        val director = fields["director"].orEmpty().trim().take(140)
                         val rawGenre = fields["genre"].orEmpty().trim()
                         val genre = if (rawGenre.isBlank()) {
                             catName
                         } else {
-                            listOf(rawGenre, catName)
-                                .flatMap { it.split(",", "/") }
-                                .map { it.trim() }
-                                .filter { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
-                                .distinct()
-                                .joinToString(",")
-                                .ifBlank { catName }
+                            fastNormalizeTokensCsv(rawGenre, catName, maxTokens = 8, maxChars = 160).ifBlank { catName }
                         }
                         val releaseDate = fields["releaseDate"].orEmpty()
                         val year = MediaGroupingUtils.extractYear("$name $releaseDate")
@@ -941,6 +925,47 @@ class XtreamClient {
                     reader.endArray()
                 }
             } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun fastNormalizeTokensCsv(
+        raw: String,
+        extra: String = "",
+        maxTokens: Int = 10,
+        maxChars: Int = 280,
+    ): String {
+        if (raw.isBlank() && extra.isBlank()) return ""
+        val seen = LinkedHashSet<String>(minOf(maxTokens, 8))
+        fun collectFrom(source: String) {
+            if (source.isBlank() || seen.size >= maxTokens) return
+            var start = 0
+            val len = source.length
+            while (start <= len && seen.size < maxTokens) {
+                var end = start
+                while (end < len) {
+                    val c = source[end]
+                    if (c == ',' || c == '،' || c == '|' || c == '/') break
+                    end++
+                }
+                val token = source.substring(start, end).trim()
+                if (token.isNotEmpty() && !token.equals("null", ignoreCase = true)) {
+                    seen.add(token)
+                }
+                start = end + 1
+            }
+        }
+        collectFrom(raw)
+        collectFrom(extra)
+        if (seen.isEmpty()) return ""
+        return buildString(minOf(maxChars, 96)) {
+            var first = true
+            for (tok in seen) {
+                val addLen = tok.length + if (first) 0 else 1
+                if (length + addLen > maxChars && !first) break
+                if (!first) append(',')
+                append(if (tok.length > maxChars) tok.take(maxChars) else tok)
+                first = false
             }
         }
     }

@@ -926,16 +926,16 @@ fun QrPairingSheet(
                                             color = ErrorRose,
                                         )
                                     }
-                                    if (!cameraHardwareError.isNullOrBlank()) {
+                                    cameraHardwareError?.takeIf { it.isNotBlank() }?.let { errText ->
                                         Text(
-                                            text = cameraHardwareError!!,
+                                            text = errText,
                                             style = MaterialTheme.typography.bodySmall,
                                             color = ErrorRose,
                                         )
                                     }
-                                    if (!imageScanError.isNullOrBlank()) {
+                                    imageScanError?.takeIf { it.isNotBlank() }?.let { errText ->
                                         Text(
-                                            text = imageScanError!!,
+                                            text = errText,
                                             style = MaterialTheme.typography.bodySmall,
                                             color = ErrorRose,
                                         )

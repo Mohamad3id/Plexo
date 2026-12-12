@@ -5,6 +5,8 @@ import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.widget.FrameLayout
@@ -16,6 +18,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
 import kotlinx.coroutines.delay
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Built-in Android System Player backend powered by [android.media.MediaPlayer] + [SurfaceView].
@@ -24,9 +27,12 @@ import kotlinx.coroutines.delay
 class SystemPlaybackHandle(
     private val context: Context,
 ) {
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val activeGeneration = AtomicLong(0L)
     private var mediaPlayer: MediaPlayer? = null
     private var surfaceHolder: SurfaceHolder? = null
     private var currentUrl: String = ""
+    private var currentUserAgent: String = PlexoPlayerFactory.UA_IPTV_SMARTERS
     private var isPrepared: Boolean = false
     private var requestedSpeed: Float = 1.0f
     private var requestedMuted: Boolean = false
@@ -44,6 +50,7 @@ class SystemPlaybackHandle(
     private fun createAndPrepare(url: String, holder: SurfaceHolder) {
         releasePlayerOnly()
         if (url.isBlank()) return
+        val gen = activeGeneration.incrementAndGet()
         onBufferingChanged?.invoke(true)
         isPrepared = false
         try {
@@ -62,13 +69,17 @@ class SystemPlaybackHandle(
                     setDataSource(
                         context,
                         uri,
-                        mapOf("User-Agent" to "IPTVSmartersPlayer")
+                        mapOf(
+                            "User-Agent" to currentUserAgent,
+                            "Connection" to "keep-alive",
+                        )
                     )
                 } else {
                     setDataSource(context, uri)
                 }
 
                 setOnPreparedListener { readyMp ->
+                    if (activeGeneration.get() != gen) return@setOnPreparedListener
                     isPrepared = true
                     onBufferingChanged?.invoke(false)
                     streamVideoWidth = readyMp.videoWidth.coerceAtLeast(1)
@@ -85,6 +96,7 @@ class SystemPlaybackHandle(
                 }
 
                 setOnVideoSizeChangedListener { _, w, h ->
+                    if (activeGeneration.get() != gen) return@setOnVideoSizeChangedListener
                     if (w > 0 && h > 0) {
                         streamVideoWidth = w
                         streamVideoHeight = h
@@ -93,6 +105,7 @@ class SystemPlaybackHandle(
                 }
 
                 setOnInfoListener { _, what, _ ->
+                    if (activeGeneration.get() != gen) return@setOnInfoListener false
                     when (what) {
                         MediaPlayer.MEDIA_INFO_BUFFERING_START -> onBufferingChanged?.invoke(true)
                         MediaPlayer.MEDIA_INFO_BUFFERING_END,
@@ -102,11 +115,13 @@ class SystemPlaybackHandle(
                 }
 
                 setOnCompletionListener {
+                    if (activeGeneration.get() != gen) return@setOnCompletionListener
                     onPlayingChanged?.invoke(false)
                     onEnded?.invoke()
                 }
 
                 setOnErrorListener { _, what, extra ->
+                    if (activeGeneration.get() != gen) return@setOnErrorListener true
                     isPrepared = false
                     onBufferingChanged?.invoke(false)
                     onPlayingChanged?.invoke(false)
@@ -140,8 +155,13 @@ class SystemPlaybackHandle(
         runCatching { mediaPlayer?.setDisplay(null) }
     }
 
-    fun play(url: String, seekMs: Long = 0L) {
+    fun play(
+        url: String,
+        seekMs: Long = 0L,
+        userAgent: String = PlexoPlayerFactory.UA_IPTV_SMARTERS,
+    ) {
         currentUrl = url
+        currentUserAgent = userAgent.ifBlank { PlexoPlayerFactory.UA_IPTV_SMARTERS }
         resumeSeekMs = seekMs.coerceAtLeast(0L)
         val holder = surfaceHolder
         if (holder != null && url.isNotBlank()) {
@@ -303,17 +323,29 @@ class SystemPlaybackHandle(
     }
 
     private fun releasePlayerOnly() {
-        runCatching {
-            mediaPlayer?.setDisplay(null)
-            mediaPlayer?.stop()
-        }
-        runCatching { mediaPlayer?.release() }
+        activeGeneration.incrementAndGet()
+        val oldMp = mediaPlayer
         mediaPlayer = null
         isPrepared = false
+        if (oldMp != null) {
+            runCatching {
+                oldMp.setOnPreparedListener(null)
+                oldMp.setOnVideoSizeChangedListener(null)
+                oldMp.setOnInfoListener(null)
+                oldMp.setOnCompletionListener(null)
+                oldMp.setOnErrorListener(null)
+                oldMp.setDisplay(null)
+            }
+            Thread({
+                runCatching { oldMp.stop() }
+                runCatching { oldMp.release() }
+            }, "PlexoSysPlayerRelease").start()
+        }
     }
 
     fun release() {
         surfaceHolder = null
+        mainHandler.removeCallbacksAndMessages(null)
         releasePlayerOnly()
     }
 }
@@ -361,7 +393,7 @@ fun SystemVideoSurface(
             val sv = container.getChildAt(0) as? SurfaceView ?: return@AndroidView
             val scale = when (resizeMode) {
                 AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> 1.24f
-                AspectRatioFrameLayout.RESIZE_MODE_FIT -> 0.96f
+                AspectRatioFrameLayout.RESIZE_MODE_FILL -> 1.0f
                 else -> 1.0f
             }
             sv.scaleX = scale

@@ -47,11 +47,13 @@ object WeatherLocationService {
                     runCatching { lm?.getLastKnownLocation(p) }.getOrNull()
                 }.maxByOrNull { it.time }
                 if (bestLoc != null) {
-                    lat = bestLoc.latitude
-                    lon = bestLoc.longitude
+                    val locLat = bestLoc.latitude
+                    val locLon = bestLoc.longitude
+                    lat = locLat
+                    lon = locLon
                     @Suppress("DEPRECATION")
                     val addr = runCatching {
-                        Geocoder(context, Locale.getDefault()).getFromLocation(lat!!, lon!!, 1)?.firstOrNull()
+                        Geocoder(context, Locale.getDefault()).getFromLocation(locLat, locLon, 1)?.firstOrNull()
                     }.getOrNull()
                     if (addr != null) {
                         city = addr.locality ?: addr.subAdminArea ?: addr.adminArea ?: ""

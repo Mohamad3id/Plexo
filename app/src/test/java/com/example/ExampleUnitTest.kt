@@ -1161,4 +1161,38 @@ class ExampleUnitTest {
         assertTrue(bareAttempts.any { it.streamUrl == "http://panel.example.invalid/live/demo_user/demo_pass/4501.m3u8" })
         assertTrue(bareAttempts.any { it.streamUrl == "http://panel.example.invalid/live/demo_user/demo_pass/4501.ts" })
     }
+
+    @Test
+    fun largeCatalogOptimization_andRamAwarePlayerTuning_behaveAccurately() {
+        val highRamUltra = PlexoPlayerFactory.buildTuningSpecForRamTier(ultra4kMode = true, isLowRam = false, memoryClassMb = 512)
+        val lowRamUltra = PlexoPlayerFactory.buildTuningSpecForRamTier(ultra4kMode = true, isLowRam = true, memoryClassMb = 128)
+        assertTrue(highRamUltra.targetBufferBytes > lowRamUltra.targetBufferBytes)
+        assertTrue(highRamUltra.maxBufferMs > lowRamUltra.maxBufferMs)
+        assertTrue(lowRamUltra.targetBufferBytes <= 16 * 1024 * 1024)
+
+        val largeWithActors = (1..3_500).map { idx ->
+            sampleItem("p_$idx", "Film $idx", if (idx % 2 == 0) "Action" else "Kids", MediaType.MOVIE, listOf("Action"), rating = 7.5 + (idx % 10) * 0.1, serverOrder = idx)
+                .copy(cast = listOf("Actor $idx", "Star $idx"))
+        }
+        val searchIndex = LocalMetadataTranslator.prepareCatalogSearchIndex(largeWithActors)
+        assertTrue(searchIndex.people.size >= 3_500)
+        val tailPerson = searchIndex.people.last()
+        assertTrue(tailPerson.displayName(isArabic = true).isNotBlank())
+        assertTrue(tailPerson.displayName(isArabic = false).isNotBlank())
+
+        val mergedCats = CategoryOrderHelper.mergeCategoryConfigs(largeWithActors, emptyList(), MediaType.MOVIE)
+        assertEquals(listOf("Kids", "Action"), mergedCats.map { it.categoryName })
+        assertEquals(3500, mergedCats.sumOf { it.itemCount })
+
+        val seeds = listOf(CategoryOrderHelper.HistoryWatchSeed("p_1", "Film 1"))
+        val recFromSeeds = CategoryOrderHelper.buildPersonalizedRecommendationsFromSeeds(
+            visibleCatalog = largeWithActors,
+            historySeeds = seeds,
+            favoriteIds = setOf("p_2"),
+            searchInterests = listOf("Film 5"),
+            limit = 10,
+        )
+        assertEquals(10, recFromSeeds.size)
+        assertTrue(recFromSeeds.none { it.id == "p_1" })
+    }
 }

@@ -77,42 +77,58 @@ object CategoryOrderHelper {
 
     private val sportsBlockedAdultKeywords = listOf("18+", "+18", "adults", "adult", "للكبار", "xxx")
 
-    fun isKidsAndAnimeItem(item: MediaItem): Boolean {
-        val catLower = item.categoryName.lowercase(Locale.ROOT).trim()
-        val genresLower = item.genres.joinToString(" ").lowercase(Locale.ROOT)
-        val titleLower = "${item.title} ${item.originalTitle}".lowercase(Locale.ROOT)
-        val combinedStrict = "$catLower | $genresLower | $titleLower"
+    private fun containsAnyKeyword(text: String, keywords: List<String>): Boolean {
+        if (text.isEmpty()) return false
+        for (i in keywords.indices) {
+            if (text.contains(keywords[i], ignoreCase = true)) return true
+        }
+        return false
+    }
 
-        if (kidsBlockedKeywords.any { combinedStrict.contains(it) }) {
+    private fun genresContainAnyKeyword(genres: List<String>, keywords: List<String>): Boolean {
+        if (genres.isEmpty()) return false
+        for (i in genres.indices) {
+            val g = genres[i]
+            if (g.isNotEmpty() && containsAnyKeyword(g, keywords)) return true
+        }
+        return false
+    }
+
+    private fun itemContainsAnyKeyword(item: MediaItem, keywords: List<String>): Boolean {
+        return containsAnyKeyword(item.categoryName, keywords) ||
+            containsAnyKeyword(item.title, keywords) ||
+            (item.originalTitle.isNotEmpty() && item.originalTitle != item.title && containsAnyKeyword(item.originalTitle, keywords)) ||
+            genresContainAnyKeyword(item.genres, keywords)
+    }
+
+    fun isKidsAndAnimeItem(item: MediaItem): Boolean {
+        if (itemContainsAnyKeyword(item, kidsBlockedKeywords)) {
             return false
         }
 
         // Strict bouquet/category check: match Kids / Anime / Animation / Cartoon categories immediately.
-        if (catLower.isNotEmpty() && kidsAnimeStrongKeywords.any { kw -> catLower.contains(kw) }) {
+        val catTrimmed = item.categoryName.trim()
+        if (catTrimmed.isNotEmpty() && containsAnyKeyword(catTrimmed, kidsAnimeStrongKeywords)) {
             return true
         }
 
         // If category exists and is an explicit adult/other genre bucket (e.g., Family Drama, Action, Horror), keep blocked.
-        if (catLower.isNotEmpty() && kidsConflictingCategoryKeywords.any { kw -> catLower.contains(kw) }) {
+        if (catTrimmed.isNotEmpty() && containsAnyKeyword(catTrimmed, kidsConflictingCategoryKeywords)) {
             return false
         }
 
         // Catch Kids & Anime channels/movies/series inside general or unnamed buckets (e.g., "VIP", "أجنبي", "").
-        val itemSignals = "$genresLower | $titleLower"
-        return kidsAnimeStrictItemKeywords.any { kw -> itemSignals.contains(kw) }
+        return genresContainAnyKeyword(item.genres, kidsAnimeStrictItemKeywords) ||
+            containsAnyKeyword(item.title, kidsAnimeStrictItemKeywords) ||
+            (item.originalTitle.isNotEmpty() && item.originalTitle != item.title && containsAnyKeyword(item.originalTitle, kidsAnimeStrictItemKeywords))
     }
 
     fun isSportsItem(item: MediaItem): Boolean {
-        val catLower = item.categoryName.lowercase(Locale.ROOT).trim()
-        val genresLower = item.genres.joinToString(" ").lowercase(Locale.ROOT)
-        val titleLower = "${item.title} ${item.originalTitle}".lowercase(Locale.ROOT)
-        val combined = "$catLower | $genresLower | $titleLower"
-
-        if (sportsBlockedAdultKeywords.any { combined.contains(it) }) {
+        if (itemContainsAnyKeyword(item, sportsBlockedAdultKeywords)) {
             return false
         }
 
-        return sportsStrongKeywords.any { kw -> combined.contains(kw) }
+        return itemContainsAnyKeyword(item, sportsStrongKeywords)
     }
 
     fun parseCustomCategoriesCsv(csv: String): Set<String> {
@@ -301,49 +317,76 @@ object CategoryOrderHelper {
         return if (quickFilter == CatalogQuickFilter.LATEST) sorted.take(40) else sorted
     }
 
+    data class HistoryWatchSeed(
+        val mediaId: String,
+        val title: String,
+    )
+
     fun buildPersonalizedRecommendations(
         visibleCatalog: List<MediaItem>,
         watchHistory: List<WatchHistoryEntity>,
         favoriteIds: Set<String>,
         searchInterests: List<String>,
         limit: Int = 18,
-    ): List<MediaItem> {
-        val pool = visibleCatalog.filter { it.type != MediaType.LIVE }.ifEmpty { visibleCatalog }
-        if (pool.isEmpty()) return emptyList()
+    ): List<MediaItem> = buildPersonalizedRecommendationsFromSeeds(
+        visibleCatalog = visibleCatalog,
+        historySeeds = watchHistory.map { HistoryWatchSeed(it.mediaId, it.title) },
+        favoriteIds = favoriteIds,
+        searchInterests = searchInterests,
+        limit = limit,
+    )
 
-        val watchedIds = watchHistory.map { it.mediaId }.toHashSet()
-        val historyTitles = watchHistory.map { it.title.trim() }.filter { it.isNotEmpty() }
-        val seedItems = visibleCatalog.filter { it.id in favoriteIds || it.id in watchedIds }
+    fun buildPersonalizedRecommendationsFromSeeds(
+        visibleCatalog: List<MediaItem>,
+        historySeeds: List<HistoryWatchSeed>,
+        favoriteIds: Set<String>,
+        searchInterests: List<String>,
+        limit: Int = 18,
+    ): List<MediaItem> {
+        if (visibleCatalog.isEmpty()) return emptyList()
+        val hasNonLive = visibleCatalog.any { it.type != MediaType.LIVE }
+
+        val watchedIds = HashSet<String>(historySeeds.size * 2 + 4)
+        val historyTitles = ArrayList<String>(historySeeds.size)
+        for (entry in historySeeds) {
+            watchedIds.add(entry.mediaId)
+            val trimmed = entry.title.trim()
+            if (trimmed.isNotEmpty()) historyTitles.add(trimmed)
+        }
 
         val seedGenres = HashSet<String>()
         val seedCategories = HashSet<String>()
         val seedPeople = HashSet<String>()
-        for (seed in seedItems) {
-            for (g in seed.genres) {
-                val trimmed = g.trim()
-                if (trimmed.isNotEmpty()) seedGenres.add(trimmed.lowercase(Locale.ROOT))
-            }
-            val cat = seed.categoryName.trim()
-            if (cat.isNotEmpty()) seedCategories.add(cat.lowercase(Locale.ROOT))
-            val dir = seed.director.trim()
-            if (dir.isNotEmpty()) seedPeople.add(dir.lowercase(Locale.ROOT))
-            for (actor in seed.cast) {
-                val a = actor.trim()
-                if (a.isNotEmpty()) seedPeople.add(a.lowercase(Locale.ROOT))
+        if (favoriteIds.isNotEmpty() || watchedIds.isNotEmpty()) {
+            for (seed in visibleCatalog) {
+                if (seed.id !in favoriteIds && seed.id !in watchedIds) continue
+                for (g in seed.genres) {
+                    val trimmed = g.trim()
+                    if (trimmed.isNotEmpty()) seedGenres.add(trimmed.lowercase(Locale.ROOT))
+                }
+                val cat = seed.categoryName.trim()
+                if (cat.isNotEmpty()) seedCategories.add(cat.lowercase(Locale.ROOT))
+                val dir = seed.director.trim()
+                if (dir.isNotEmpty()) seedPeople.add(dir.lowercase(Locale.ROOT))
+                for (actor in seed.cast) {
+                    val a = actor.trim()
+                    if (a.isNotEmpty()) seedPeople.add(a.lowercase(Locale.ROOT))
+                }
             }
         }
-        val cleanSearches = searchInterests.map { it.trim() }.filter { it.length >= 2 }
+        val cleanSearches = searchInterests.mapNotNull { it.trim().takeIf { s -> s.length >= 2 } }
         val hasSignals = seedGenres.isNotEmpty() || seedCategories.isNotEmpty() || seedPeople.isNotEmpty() || cleanSearches.isNotEmpty()
 
-        // Fast bounded pre-filter when catalog is huge (30k-100k items)
-        val stride = if (pool.size > 4000 && !hasSignals) (pool.size / 1800).coerceAtLeast(1) else 1
+        // Fast bounded pre-filter when catalog is huge (30k-150k items) without copying the full list
+        val stride = if (visibleCatalog.size > 4000 && !hasSignals) (visibleCatalog.size / 1800).coerceAtLeast(1) else 1
         if (!hasSignals) {
             val topCandidates = ArrayList<MediaItem>(64)
             var minRatingInTop = -1.0
             var idx = 0
-            while (idx < pool.size) {
-                val item = pool[idx]
+            while (idx < visibleCatalog.size) {
+                val item = visibleCatalog[idx]
                 idx += stride
+                if (hasNonLive && item.type == MediaType.LIVE) continue
                 if (topCandidates.size < 48 || item.rating >= minRatingInTop) {
                     topCandidates.add(item)
                     if (topCandidates.size > 96) {
@@ -362,7 +405,8 @@ object CategoryOrderHelper {
         val scoredTop = ArrayList<Pair<MediaItem, Double>>(256)
         val candidateCap = 2400
         var scanned = 0
-        for (candidate in pool) {
+        for (candidate in visibleCatalog) {
+            if (hasNonLive && candidate.type == MediaType.LIVE) continue
             if (candidate.id in watchedIds) continue
             var alreadyWatchedTitle = false
             for (ht in historyTitles) {
@@ -395,7 +439,7 @@ object CategoryOrderHelper {
                 cleanSearches.forEachIndexed { idx, term ->
                     val recencyWeight = ((cleanSearches.size - idx).toDouble() / cleanSearches.size.coerceAtLeast(1)) + 0.5
                     val hit = candidate.title.contains(term, ignoreCase = true) ||
-                        candidate.originalTitle.contains(term, ignoreCase = true) ||
+                        (candidate.originalTitle.isNotEmpty() && candidate.originalTitle != candidate.title && candidate.originalTitle.contains(term, ignoreCase = true)) ||
                         candidate.categoryName.contains(term, ignoreCase = true) ||
                         candidate.director.contains(term, ignoreCase = true) ||
                         candidate.genres.any { it.contains(term, ignoreCase = true) } ||
@@ -418,7 +462,13 @@ object CategoryOrderHelper {
         }
 
         if (scoredTop.isEmpty()) {
-            return pool.take(limit * 2)
+            val fallback = ArrayList<MediaItem>(limit * 2)
+            for (item in visibleCatalog) {
+                if (hasNonLive && item.type == MediaType.LIVE) continue
+                fallback.add(item)
+                if (fallback.size >= limit * 2) break
+            }
+            return fallback
                 .sortedWith(compareByDescending<MediaItem> { it.rating }.thenByDescending { it.addedTimestamp })
                 .distinctBy { it.groupKey }
                 .take(limit)
@@ -482,12 +532,17 @@ object CategoryOrderHelper {
         catalog: List<MediaItem>,
         mediaType: MediaType,
     ): List<String> {
-        return catalog
-            .asSequence()
-            .filter { it.type == mediaType && it.categoryName.isNotBlank() }
-            .groupBy { it.categoryName.trim() }
-            .entries
-            .sortedBy { (_, list) -> list.minOfOrNull { it.serverOrder } ?: Int.MAX_VALUE }
+        val minOrderByCat = HashMap<String, Int>(64)
+        for (item in catalog) {
+            if (item.type != mediaType || item.categoryName.isBlank()) continue
+            val cat = item.categoryName.trim()
+            val prev = minOrderByCat[cat]
+            if (prev == null || item.serverOrder < prev) {
+                minOrderByCat[cat] = item.serverOrder
+            }
+        }
+        return minOrderByCat.entries
+            .sortedBy { it.value }
             .map { it.key }
     }
 
@@ -496,12 +551,19 @@ object CategoryOrderHelper {
         configs: List<ProfileCategoryConfigEntity>,
         mediaType: MediaType,
     ): List<CategoryDisplayConfig> {
-        val groupedByCat = catalog
-            .filter { it.type == mediaType && it.categoryName.isNotBlank() }
-            .groupBy { it.categoryName.trim() }
-        val countsByCat = groupedByCat.mapValues { it.value.size }
-        val serverCategories = groupedByCat.entries
-            .sortedBy { (_, list) -> list.minOfOrNull { it.serverOrder } ?: Int.MAX_VALUE }
+        val countsByCat = HashMap<String, Int>(64)
+        val minOrderByCat = HashMap<String, Int>(64)
+        for (item in catalog) {
+            if (item.type != mediaType || item.categoryName.isBlank()) continue
+            val cat = item.categoryName.trim()
+            countsByCat[cat] = (countsByCat[cat] ?: 0) + 1
+            val prevOrder = minOrderByCat[cat]
+            if (prevOrder == null || item.serverOrder < prevOrder) {
+                minOrderByCat[cat] = item.serverOrder
+            }
+        }
+        val serverCategories = minOrderByCat.entries
+            .sortedBy { it.value }
             .map { it.key }
         val configMap = configs
             .filter { it.mediaType == mediaType.name }
@@ -518,7 +580,8 @@ object CategoryOrderHelper {
             }
         }
 
-        val serverIndexMap = serverCategories.withIndex().associate { it.value to it.index }
+        val serverIndexMap = HashMap<String, Int>(serverCategories.size)
+        serverCategories.forEachIndexed { index, name -> serverIndexMap[name] = index }
         return serverCategories
             .map { name ->
                 val cfg = configMap[name]
@@ -619,12 +682,28 @@ object CategoryOrderHelper {
         watchHistory: List<WatchHistoryEntity>,
         dbWatchedSeriesIds: Set<String> = emptySet(),
     ): Set<String> {
-        val watchedEntries = watchHistory.filter(::isHistoryEntryWatched)
-        if (watchedEntries.isEmpty()) return emptySet()
+        val watchedSeeds = watchHistory
+            .asSequence()
+            .filter(::isHistoryEntryWatched)
+            .map { HistoryWatchSeed(it.mediaId, it.title) }
+            .toList()
+        return resolveWatchedMediaIdsFromSeeds(
+            catalog = catalog,
+            watchedSeeds = watchedSeeds,
+            dbWatchedSeriesIds = dbWatchedSeriesIds,
+        )
+    }
 
-        val result = HashSet<String>(watchedEntries.size * 2)
+    fun resolveWatchedMediaIdsFromSeeds(
+        catalog: List<MediaItem>,
+        watchedSeeds: List<HistoryWatchSeed>,
+        dbWatchedSeriesIds: Set<String> = emptySet(),
+    ): Set<String> {
+        if (watchedSeeds.isEmpty()) return emptySet()
+
+        val result = HashSet<String>(watchedSeeds.size * 2)
         val watchedTitlePrefixes = HashSet<String>()
-        watchedEntries.forEach { entry ->
+        watchedSeeds.forEach { entry ->
             result.add(entry.mediaId)
             val sepIdx = entry.title.indexOf(" • ")
             if (sepIdx > 0) {

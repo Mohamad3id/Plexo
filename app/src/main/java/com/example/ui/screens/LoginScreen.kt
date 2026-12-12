@@ -709,8 +709,7 @@ fun LoginScreen(
     }
 
     // Edit Saved Server Dialog (hides server URL so hidden backend URLs remain protected)
-    if (serverPendingEdit != null) {
-        val target = serverPendingEdit!!
+    serverPendingEdit?.let { target ->
         EditSavedServerDialog(
             server = target,
             strings = strings,
@@ -723,8 +722,7 @@ fun LoginScreen(
     }
 
     // Delete Saved Server Confirmation Dialog
-    if (serverPendingDelete != null) {
-        val target = serverPendingDelete!!
+    serverPendingDelete?.let { target ->
         AlertDialog(
             onDismissRequest = { serverPendingDelete = null },
             containerColor = MidnightSurface,

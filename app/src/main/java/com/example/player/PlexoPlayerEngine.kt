@@ -1,8 +1,10 @@
 package com.example.player
 
+import android.app.ActivityManager
 import android.content.Context
 import android.net.Uri
 import com.example.data.network.MediaGroupingUtils
+import java.util.Locale
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -84,9 +86,22 @@ data class StreamPlaybackAttempt(
 class PlexoPlayerController(
     val player: ExoPlayer,
     private val userAgentRef: AtomicReference<String>,
+    private val dispatcher: Dispatcher? = null,
+    private val connectionPool: ConnectionPool? = null,
 ) {
     fun setUserAgent(userAgent: String) {
         userAgentRef.set(userAgent)
+    }
+
+    fun release() {
+        runCatching {
+            player.stop()
+            player.clearMediaItems()
+            player.release()
+        }
+        runCatching { dispatcher?.cancelAll() }
+        runCatching { dispatcher?.executorService?.shutdown() }
+        runCatching { connectionPool?.evictAll() }
     }
 }
 
@@ -116,22 +131,60 @@ object PlexoPlayerFactory {
     const val UA_LAVF = "Lavf/60.3.100"
     const val UA_ANDROID_DALVIK = "Dalvik/2.1.0 (Linux; U; Android 14)"
 
-    fun buildTuningSpec(ultra4kMode: Boolean): PlayerTuningSpec {
+    fun buildTuningSpec(ultra4kMode: Boolean): PlayerTuningSpec =
+        buildTuningSpecForRamTier(
+            ultra4kMode = ultra4kMode,
+            isLowRam = false,
+            memoryClassMb = 384,
+        )
+
+    fun buildTuningSpec(context: Context, ultra4kMode: Boolean): PlayerTuningSpec {
+        val am = runCatching {
+            context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        }.getOrNull()
+        val isLowRam = am?.isLowRamDevice == true
+        val memoryClassMb = am?.memoryClass ?: 256
+        return buildTuningSpecForRamTier(
+            ultra4kMode = ultra4kMode,
+            isLowRam = isLowRam,
+            memoryClassMb = memoryClassMb,
+        )
+    }
+
+    fun buildTuningSpecForRamTier(
+        ultra4kMode: Boolean,
+        isLowRam: Boolean,
+        memoryClassMb: Int,
+    ): PlayerTuningSpec {
+        val isHighRam = !isLowRam && memoryClassMb >= 384
+        val isMidRam = !isLowRam && memoryClassMb >= 192
         return if (ultra4kMode) {
             PlayerTuningSpec(
                 ultra4kMode = true,
-                minBufferMs = 25_000,
-                maxBufferMs = 120_000,
-                playbackBufferMs = 1_000,
-                rebufferBufferMs = 2_200,
-                backBufferMs = 15_000,
-                targetBufferBytes = 64 * 1024 * 1024,
+                minBufferMs = when {
+                    isHighRam -> 20_000
+                    isMidRam -> 16_000
+                    else -> 12_000
+                },
+                maxBufferMs = when {
+                    isHighRam -> 95_000
+                    isMidRam -> 70_000
+                    else -> 45_000
+                },
+                playbackBufferMs = 750,
+                rebufferBufferMs = 1_800,
+                backBufferMs = if (isLowRam) 6_000 else 12_000,
+                targetBufferBytes = when {
+                    isHighRam -> 48 * 1024 * 1024
+                    isMidRam -> 28 * 1024 * 1024
+                    else -> 16 * 1024 * 1024
+                },
                 maxRetryCount = 8,
-                liveTargetOffsetMs = 3_500L,
-                connectTimeoutSec = 22L,
-                readTimeoutSec = 60L,
-                maxRequests = 32,
-                maxRequestsPerHost = 12,
+                liveTargetOffsetMs = 3_000L,
+                connectTimeoutSec = 20L,
+                readTimeoutSec = 55L,
+                maxRequests = if (isHighRam) 32 else 20,
+                maxRequestsPerHost = if (isHighRam) 12 else 8,
                 preferredVideoMimeTypes = listOf(
                     MimeTypes.VIDEO_H265,
                     MimeTypes.VIDEO_AV1,
@@ -142,14 +195,22 @@ object PlexoPlayerFactory {
         } else {
             PlayerTuningSpec(
                 ultra4kMode = false,
-                minBufferMs = 20_000,
-                maxBufferMs = 90_000,
-                playbackBufferMs = 1_500,
-                rebufferBufferMs = 3_500,
+                minBufferMs = if (isLowRam) 10_000 else 16_000,
+                maxBufferMs = when {
+                    isHighRam -> 75_000
+                    isMidRam -> 55_000
+                    else -> 35_000
+                },
+                playbackBufferMs = 1_200,
+                rebufferBufferMs = 2_800,
                 backBufferMs = 5_000,
-                targetBufferBytes = 32 * 1024 * 1024,
+                targetBufferBytes = when {
+                    isHighRam -> 28 * 1024 * 1024
+                    isMidRam -> 18 * 1024 * 1024
+                    else -> 12 * 1024 * 1024
+                },
                 maxRetryCount = 4,
-                liveTargetOffsetMs = 4_500L,
+                liveTargetOffsetMs = 4_000L,
                 connectTimeoutSec = 18L,
                 readTimeoutSec = 45L,
                 maxRequests = 16,
@@ -169,19 +230,21 @@ object PlexoPlayerFactory {
 
     fun createController(context: Context, ultra4kMode: Boolean = false): PlexoPlayerController {
         val activeUserAgent = AtomicReference(UA_IPTV_SMARTERS)
-        val spec = buildTuningSpec(ultra4kMode)
+        val spec = buildTuningSpec(context, ultra4kMode)
 
         val dispatcher = Dispatcher().apply {
             maxRequests = spec.maxRequests
             maxRequestsPerHost = spec.maxRequestsPerHost
         }
+        val connectionPool = ConnectionPool(if (ultra4kMode) 10 else 6, 3, TimeUnit.MINUTES)
 
         val okHttpClient = OkHttpClient.Builder()
             .cookieJar(InMemoryCookieJar())
             .dispatcher(dispatcher)
-            .connectionPool(ConnectionPool(if (ultra4kMode) 10 else 6, 5, TimeUnit.MINUTES))
+            .connectionPool(connectionPool)
             .connectTimeout(spec.connectTimeoutSec, TimeUnit.SECONDS)
             .readTimeout(spec.readTimeoutSec, TimeUnit.SECONDS)
+            .writeTimeout(20, TimeUnit.SECONDS)
             .pingInterval(20, TimeUnit.SECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
@@ -236,7 +299,8 @@ object PlexoPlayerFactory {
             )
             .setBackBuffer(spec.backBufferMs, true)
             .setTargetBufferBytes(spec.targetBufferBytes)
-            .setPrioritizeTimeOverSizeThresholds(true)
+            // Enforce targetBufferBytes ceiling strictly so high-bitrate 4K/8K streams cannot OOM low-RAM boxes
+            .setPrioritizeTimeOverSizeThresholds(false)
             .build()
 
         val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
@@ -256,7 +320,7 @@ object PlexoPlayerFactory {
             .setHandleAudioBecomingNoisy(true)
             .build()
 
-        return PlexoPlayerController(exoPlayer, activeUserAgent)
+        return PlexoPlayerController(exoPlayer, activeUserAgent, dispatcher, connectionPool)
     }
 
     fun buildMediaItem(
@@ -410,6 +474,16 @@ object PlexoPlayerFactory {
             } else {
                 "Stream source not found on server (HTTP 404)."
             }
+            408, 429 -> if (isArabic) {
+                "السيرفر مزدحم أو انتهت مهلة الاتصال (HTTP $httpCode). جاري أو يمكن إعادة المحاولة."
+            } else {
+                "Server busy or timed out (HTTP $httpCode). Please retry."
+            }
+            500, 502, 503, 504 -> if (isArabic) {
+                "عطل مؤقت في سيرفر البث (HTTP $httpCode). جرب التبديل لمشغل VLC أو إعادة المحاولة."
+            } else {
+                "Temporary stream server error (HTTP $httpCode). Try retrying or switching engine."
+            }
             else -> if (isArabic) {
                 "تعذر تشغيل البث (${error.errorCodeName}). تأكد من الاتصال وحاول مجدداً."
             } else {
@@ -497,8 +571,8 @@ object PlexoPlayerFactory {
         val res = if (format.width > 0 && format.height > 0) {
             "${format.width}x${format.height} • ${MediaGroupingUtils.formatResolutionLabel(format.width, format.height)}"
         } else ""
-        val bitrate = if (format.bitrate > 0) String.format("%.1f Mbps", format.bitrate / 1_000_000f) else ""
-        val codec = format.sampleMimeType?.substringAfter('/')?.uppercase().orEmpty()
+        val bitrate = if (format.bitrate > 0) String.format(Locale.US, "%.1f Mbps", format.bitrate / 1_000_000f) else ""
+        val codec = format.sampleMimeType?.substringAfter('/')?.uppercase(Locale.US).orEmpty()
         return PlayerTelemetry(res, bitrate, codec)
     }
 }

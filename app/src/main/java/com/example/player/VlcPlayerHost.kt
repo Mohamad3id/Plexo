@@ -1,6 +1,8 @@
 package com.example.player
 
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.view.ViewGroup
 import androidx.annotation.OptIn
 import androidx.compose.runtime.Composable
@@ -16,40 +18,75 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.videolan.libvlc.LibVLC
 import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
 import org.videolan.libvlc.util.VLCVideoLayout
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 class VlcPlaybackHandle(
     val mediaPlayer: MediaPlayer,
+    private val isDisposed: AtomicBoolean,
+    private val vlcLock: Any,
 ) {
     fun play() {
-        runCatching { if (!mediaPlayer.isPlaying) mediaPlayer.play() }
+        if (isDisposed.get()) return
+        runCatching {
+            synchronized(vlcLock) {
+                if (!isDisposed.get() && !mediaPlayer.isPlaying) mediaPlayer.play()
+            }
+        }
     }
 
     fun pause() {
-        runCatching { if (mediaPlayer.isPlaying) mediaPlayer.pause() }
+        if (isDisposed.get()) return
+        runCatching {
+            synchronized(vlcLock) {
+                if (!isDisposed.get() && mediaPlayer.isPlaying) mediaPlayer.pause()
+            }
+        }
     }
 
     fun seekTo(positionMs: Long) {
-        runCatching { mediaPlayer.time = positionMs.coerceAtLeast(0L) }
+        if (isDisposed.get()) return
+        runCatching {
+            synchronized(vlcLock) {
+                if (!isDisposed.get() && mediaPlayer.isSeekable) {
+                    mediaPlayer.time = positionMs.coerceAtLeast(0L)
+                }
+            }
+        }
     }
 
     fun setRate(rate: Float) {
-        runCatching { mediaPlayer.rate = rate.coerceIn(0.25f, 3.0f) }
+        if (isDisposed.get()) return
+        runCatching {
+            if (!isDisposed.get()) {
+                mediaPlayer.rate = rate.coerceIn(0.25f, 3.0f)
+            }
+        }
     }
 
     fun setVolumeFraction(fraction: Float) {
-        runCatching { mediaPlayer.volume = (fraction.coerceIn(0f, 1f) * 100f).toInt() }
+        if (isDisposed.get()) return
+        runCatching {
+            if (!isDisposed.get()) {
+                mediaPlayer.volume = (fraction.coerceIn(0f, 1f) * 100f).toInt()
+            }
+        }
     }
 
     fun selectAudioTrack(id: Int) {
-        runCatching { mediaPlayer.setAudioTrack(id) }
+        if (isDisposed.get()) return
+        runCatching { if (!isDisposed.get()) mediaPlayer.setAudioTrack(id) }
     }
 
     fun selectSubtitleTrack(id: Int) {
-        runCatching { mediaPlayer.setSpuTrack(id) }
+        if (isDisposed.get()) return
+        runCatching { if (!isDisposed.get()) mediaPlayer.setSpuTrack(id) }
     }
 }
 
@@ -64,6 +101,7 @@ fun VlcVideoSurface(
     playbackSpeed: Float,
     audioVolume: Float,
     retryNonce: Int,
+    userAgent: String = PlexoPlayerFactory.UA_IPTV_SMARTERS,
     onHandleReady: (VlcPlaybackHandle?) -> Unit,
     onPositionUpdate: (posMs: Long, durMs: Long) -> Unit,
     onPlayingChanged: (Boolean) -> Unit,
@@ -75,6 +113,7 @@ fun VlcVideoSurface(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val latestOnPos by rememberUpdatedState(onPositionUpdate)
     val latestOnPlaying by rememberUpdatedState(onPlayingChanged)
     val latestOnBuffering by rememberUpdatedState(onBufferingChanged)
@@ -83,107 +122,177 @@ fun VlcVideoSurface(
     val latestOnEnded by rememberUpdatedState(onEnded)
     val latestOnError by rememberUpdatedState(onError)
 
+    val isDisposed = remember { AtomicBoolean(false) }
+    val vlcLock = remember { Any() }
+    val pendingResumeMs = remember { AtomicLong(0L) }
+
     val libVlc = remember {
         LibVLC(
             context,
             arrayListOf(
                 "--avcodec-hw=any",
-                "--network-caching=3500",
-                "--live-caching=2500",
-                "--file-caching=2000",
+                "--avcodec-fast",
+                "--drop-late-frames",
+                "--skip-frames",
+                "--clock-jitter=0",
+                "--network-caching=2600",
+                "--live-caching=1800",
+                "--file-caching=1500",
                 "--http-reconnect",
                 "--no-stats",
             )
         )
     }
     val mediaPlayer = remember(libVlc) { MediaPlayer(libVlc) }
-    val handle = remember(mediaPlayer) { VlcPlaybackHandle(mediaPlayer) }
+    val handle = remember(mediaPlayer) { VlcPlaybackHandle(mediaPlayer, isDisposed, vlcLock) }
     var videoLayoutRef by remember { mutableStateOf<VLCVideoLayout?>(null) }
+
+    fun applyPendingResumeIfReady() {
+        val target = pendingResumeMs.get()
+        if (target > 0L && !isLive && !isDisposed.get()) {
+            runCatching {
+                if (mediaPlayer.isSeekable) {
+                    if (pendingResumeMs.compareAndSet(target, 0L)) {
+                        mediaPlayer.time = target
+                    }
+                }
+            }
+        }
+    }
 
     DisposableEffect(handle) {
         onHandleReady(handle)
         val listener = MediaPlayer.EventListener { event ->
+            if (isDisposed.get()) return@EventListener
             when (event.type) {
                 MediaPlayer.Event.Buffering -> {
-                    latestOnBuffering(event.buffering < 99f)
+                    val buffering = event.buffering < 99f
+                    mainHandler.post {
+                        if (!isDisposed.get()) latestOnBuffering(buffering)
+                    }
                 }
                 MediaPlayer.Event.Playing -> {
-                    latestOnPlaying(true)
-                    latestOnBuffering(false)
-                    refreshVlcTracks(mediaPlayer, latestOnTracks)
+                    applyPendingResumeIfReady()
+                    val tracks = readVlcTracksSnapshot(mediaPlayer)
+                    mainHandler.post {
+                        if (!isDisposed.get()) {
+                            latestOnPlaying(true)
+                            latestOnBuffering(false)
+                            latestOnTracks(tracks.first, tracks.second)
+                        }
+                    }
+                }
+                MediaPlayer.Event.SeekableChanged -> {
+                    applyPendingResumeIfReady()
                 }
                 MediaPlayer.Event.Paused -> {
-                    latestOnPlaying(false)
+                    mainHandler.post {
+                        if (!isDisposed.get()) latestOnPlaying(false)
+                    }
                 }
                 MediaPlayer.Event.TimeChanged, MediaPlayer.Event.LengthChanged -> {
-                    latestOnPos(
-                        mediaPlayer.time.coerceAtLeast(0L),
-                        mediaPlayer.length.coerceAtLeast(0L),
-                    )
+                    applyPendingResumeIfReady()
+                    val pos = runCatching { mediaPlayer.time.coerceAtLeast(0L) }.getOrDefault(0L)
+                    val dur = runCatching { mediaPlayer.length.coerceAtLeast(0L) }.getOrDefault(0L)
+                    mainHandler.post {
+                        if (!isDisposed.get()) latestOnPos(pos, dur)
+                    }
                 }
                 MediaPlayer.Event.Vout -> {
-                    val vTrack = mediaPlayer.currentVideoTrack
-                    if (vTrack != null && vTrack.width > 0 && vTrack.height > 0) {
-                        latestOnResolution(vTrack.width, vTrack.height)
+                    val vTrack = runCatching { mediaPlayer.currentVideoTrack }.getOrNull()
+                    val tracks = readVlcTracksSnapshot(mediaPlayer)
+                    mainHandler.post {
+                        if (!isDisposed.get()) {
+                            if (vTrack != null && vTrack.width > 0 && vTrack.height > 0) {
+                                latestOnResolution(vTrack.width, vTrack.height)
+                            }
+                            latestOnTracks(tracks.first, tracks.second)
+                        }
                     }
-                    refreshVlcTracks(mediaPlayer, latestOnTracks)
                 }
                 MediaPlayer.Event.ESAdded, MediaPlayer.Event.ESSelected -> {
-                    refreshVlcTracks(mediaPlayer, latestOnTracks)
+                    val tracks = readVlcTracksSnapshot(mediaPlayer)
+                    mainHandler.post {
+                        if (!isDisposed.get()) latestOnTracks(tracks.first, tracks.second)
+                    }
                 }
                 MediaPlayer.Event.EndReached -> {
-                    latestOnPlaying(false)
-                    latestOnEnded()
+                    mainHandler.post {
+                        if (!isDisposed.get()) {
+                            latestOnPlaying(false)
+                            latestOnEnded()
+                        }
+                    }
                 }
                 MediaPlayer.Event.EncounteredError -> {
-                    latestOnBuffering(false)
-                    latestOnPlaying(false)
-                    latestOnError("VLC playback error")
+                    mainHandler.post {
+                        if (!isDisposed.get()) {
+                            latestOnBuffering(false)
+                            latestOnPlaying(false)
+                            latestOnError("VLC playback error")
+                        }
+                    }
                 }
             }
         }
         mediaPlayer.setEventListener(listener)
         onDispose {
+            isDisposed.set(true)
             onHandleReady(null)
             runCatching {
                 mediaPlayer.setEventListener(null)
-                mediaPlayer.stop()
                 mediaPlayer.detachViews()
-                mediaPlayer.release()
-                libVlc.release()
             }
+            // Offload blocking native stop/release onto background thread to prevent UI thread ANR on hung sockets
+            Thread({
+                synchronized(vlcLock) {
+                    runCatching { mediaPlayer.stop() }
+                    runCatching { mediaPlayer.release() }
+                    runCatching { libVlc.release() }
+                }
+            }, "PlexoVlcRelease").start()
         }
     }
 
-    LaunchedEffect(streamUrl, isOffline, retryNonce) {
-        if (streamUrl.isBlank()) return@LaunchedEffect
+    LaunchedEffect(streamUrl, isOffline, userAgent, retryNonce) {
+        if (streamUrl.isBlank() || isDisposed.get()) return@LaunchedEffect
         latestOnBuffering(true)
-        runCatching {
-            mediaPlayer.stop()
-            val media = if (isOffline) {
-                Media(libVlc, streamUrl)
-            } else {
-                Media(libVlc, Uri.parse(streamUrl.trim()))
+        pendingResumeMs.set(if (!isLive && resumePositionMs > 0L) resumePositionMs else 0L)
+        val openResult = withContext(Dispatchers.IO) {
+            runCatching {
+                synchronized(vlcLock) {
+                    if (isDisposed.get()) return@runCatching
+                    mediaPlayer.stop()
+                    val media = if (isOffline) {
+                        Media(libVlc, streamUrl)
+                    } else {
+                        Media(libVlc, Uri.parse(streamUrl.trim()))
+                    }
+                    media.setHWDecoderEnabled(true, false)
+                    media.addOption(":avcodec-hw=any")
+                    media.addOption(":avcodec-fast")
+                    media.addOption(":drop-late-frames")
+                    media.addOption(":skip-frames")
+                    media.addOption(":http-user-agent=$userAgent")
+                    if (isLive) {
+                        media.addOption(":network-caching=1800")
+                        media.addOption(":http-reconnect")
+                    } else {
+                        media.addOption(":network-caching=2800")
+                    }
+                    mediaPlayer.media = media
+                    media.release()
+                    mediaPlayer.volume = (audioVolume.coerceIn(0f, 1f) * 100f).toInt()
+                    mediaPlayer.rate = playbackSpeed.coerceIn(0.25f, 3.0f)
+                    mediaPlayer.play()
+                }
             }
-            media.setHWDecoderEnabled(true, false)
-            media.addOption(":avcodec-hw=any")
-            if (isLive) {
-                media.addOption(":network-caching=2500")
-                media.addOption(":http-reconnect")
-            } else {
-                media.addOption(":network-caching=3500")
+        }
+        openResult.onFailure { err ->
+            if (!isDisposed.get()) {
+                latestOnBuffering(false)
+                latestOnError(err.localizedMessage ?: "VLC failed to open stream")
             }
-            mediaPlayer.media = media
-            media.release()
-            mediaPlayer.volume = (audioVolume.coerceIn(0f, 1f) * 100f).toInt()
-            mediaPlayer.rate = playbackSpeed.coerceIn(0.25f, 3.0f)
-            mediaPlayer.play()
-            if (!isLive && resumePositionMs > 0L) {
-                mediaPlayer.time = resumePositionMs
-            }
-        }.onFailure { err ->
-            latestOnBuffering(false)
-            latestOnError(err.localizedMessage ?: "VLC failed to open stream")
         }
     }
 
@@ -196,10 +305,13 @@ fun VlcVideoSurface(
     }
 
     LaunchedEffect(resizeMode, videoLayoutRef) {
-        mediaPlayer.videoScale = when (resizeMode) {
-            AspectRatioFrameLayout.RESIZE_MODE_FILL -> MediaPlayer.ScaleType.SURFACE_FILL
-            AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> MediaPlayer.ScaleType.SURFACE_FILL
-            else -> MediaPlayer.ScaleType.SURFACE_BEST_FIT
+        if (isDisposed.get()) return@LaunchedEffect
+        runCatching {
+            mediaPlayer.videoScale = when (resizeMode) {
+                AspectRatioFrameLayout.RESIZE_MODE_FILL -> MediaPlayer.ScaleType.SURFACE_FILL
+                AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> MediaPlayer.ScaleType.SURFACE_FILL
+                else -> MediaPlayer.ScaleType.SURFACE_BEST_FIT
+            }
         }
     }
 
@@ -214,7 +326,7 @@ fun VlcVideoSurface(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT,
                 )
-                mediaPlayer.attachViews(this, null, false, false)
+                runCatching { mediaPlayer.attachViews(this, null, false, false) }
                 videoLayoutRef = this
             }
         },
@@ -228,31 +340,30 @@ fun VlcVideoSurface(
     )
 }
 
-private fun refreshVlcTracks(
-    mp: MediaPlayer,
-    callback: (List<TrackOption>, List<TrackOption>) -> Unit,
-) {
-    val activeAudioId = mp.audioTrack
-    val audio = mp.audioTracks?.mapIndexed { idx, desc ->
-        TrackOption(
-            groupIndex = desc.id,
-            trackIndex = desc.id,
-            label = desc.name ?: "Audio ${idx + 1}",
-            language = "VLC",
-            isSelected = desc.id == activeAudioId,
-        )
-    }.orEmpty().filter { it.trackIndex >= 0 }
+private fun readVlcTracksSnapshot(mp: MediaPlayer): Pair<List<TrackOption>, List<TrackOption>> {
+    return runCatching {
+        val activeAudioId = mp.audioTrack
+        val audio = mp.audioTracks?.mapIndexed { idx, desc ->
+            TrackOption(
+                groupIndex = desc.id,
+                trackIndex = desc.id,
+                label = desc.name ?: "Audio ${idx + 1}",
+                language = "VLC",
+                isSelected = desc.id == activeAudioId,
+            )
+        }.orEmpty().filter { it.trackIndex >= 0 }
 
-    val activeSubId = mp.spuTrack
-    val subs = mp.spuTracks?.mapIndexed { idx, desc ->
-        TrackOption(
-            groupIndex = desc.id,
-            trackIndex = desc.id,
-            label = desc.name ?: "Subtitle ${idx + 1}",
-            language = "VLC",
-            isSelected = desc.id == activeSubId,
-        )
-    }.orEmpty().filter { it.trackIndex >= 0 }
+        val activeSubId = mp.spuTrack
+        val subs = mp.spuTracks?.mapIndexed { idx, desc ->
+            TrackOption(
+                groupIndex = desc.id,
+                trackIndex = desc.id,
+                label = desc.name ?: "Subtitle ${idx + 1}",
+                language = "VLC",
+                isSelected = desc.id == activeSubId,
+            )
+        }.orEmpty().filter { it.trackIndex >= 0 }
 
-    callback(audio, subs)
+        audio to subs
+    }.getOrDefault(emptyList<TrackOption>() to emptyList())
 }

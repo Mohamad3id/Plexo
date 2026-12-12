@@ -161,7 +161,11 @@ fun CatalogGridScreen(
         strings.allLabel,
     ) {
         value = withContext(Dispatchers.Default) {
-            val ofType = catalog.asSequence().filter { it.type == mediaType }.distinctBy { it.id }.toList()
+            val ofType = if (catalog.all { it.type == mediaType }) {
+                catalog
+            } else {
+                catalog.filter { it.type == mediaType }
+            }
             val unlocked = if (lockedCategories.isEmpty()) {
                 ofType
             } else {

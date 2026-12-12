@@ -42,6 +42,7 @@ class LocalMetadataTranslator : MetadataTranslationRepository {
     }
 
     companion object {
+        private val WHITESPACE_REGEX = Regex("\\s+")
         private val genreMapAr = mapOf(
             "action" to "أكشن",
             "drama" to "دراما",
@@ -374,7 +375,7 @@ class LocalMetadataTranslator : MetadataTranslationRepository {
             enToArLookup[lower]?.forEach { variants += normalizeArabic(it) }
             arToEnLookup[normAr]?.forEach { variants += it.lowercase(Locale.ROOT) }
 
-            val tokens = normAr.split(Regex("\\s+")).filter { it.isNotBlank() }
+            val tokens = normAr.split(WHITESPACE_REGEX).filter { it.isNotBlank() }
             if (tokens.size > 1) {
                 tokens.forEach { tok ->
                     enToArLookup[tok]?.forEach { variants += normalizeArabic(it) }
@@ -513,7 +514,12 @@ class LocalMetadataTranslator : MetadataTranslationRepository {
             val isDirector: Boolean,
             val workCount: Int,
             val mediaTypes: Set<MediaType>,
-        )
+        ) {
+            fun displayName(isArabic: Boolean): String {
+                val cached = if (isArabic) displayNameAr else displayNameEn
+                return cached.ifEmpty { translateBilingualName(rawName, targetArabic = isArabic) }
+            }
+        }
 
         data class PreparedCatalogSearchIndex(
             val sourceCount: Int = 0,
@@ -549,24 +555,36 @@ class LocalMetadataTranslator : MetadataTranslationRepository {
                 } else {
                     item.title
                 }
-                val rawMeta = buildString(96) {
-                    append(rawTitle)
-                    if (item.categoryName.isNotBlank()) append(' ').append(item.categoryName)
-                    if (item.director.isNotBlank()) append(' ').append(item.director)
-                    if (item.cast.isNotEmpty()) {
-                        for (c in item.cast) append(' ').append(c)
-                    }
-                    if (item.genres.isNotEmpty()) {
-                        for (g in item.genres) append(' ').append(g)
+                val hasExtraMeta = item.categoryName.isNotBlank() ||
+                    item.director.isNotBlank() ||
+                    item.cast.isNotEmpty() ||
+                    item.genres.isNotEmpty()
+                val rawMeta = if (!hasExtraMeta) {
+                    rawTitle
+                } else {
+                    buildString(96) {
+                        append(rawTitle)
+                        if (item.categoryName.isNotBlank()) append(' ').append(item.categoryName)
+                        if (item.director.isNotBlank()) append(' ').append(item.director)
+                        if (item.cast.isNotEmpty()) {
+                            for (c in item.cast) append(' ').append(c)
+                        }
+                        if (item.genres.isNotEmpty()) {
+                            for (g in item.genres) append(' ').append(g)
+                        }
                     }
                 }
+                val lowerTitle = rawTitle.lowercase(Locale.ROOT)
+                val normTitle = normalizeArabic(rawTitle)
+                val lowerText = if (rawMeta === rawTitle) lowerTitle else rawMeta.lowercase(Locale.ROOT)
+                val normText = if (rawMeta === rawTitle) normTitle else normalizeArabic(rawMeta)
                 val ratingInt = (item.rating * 10.0).toInt()
                 PreparedSearchDoc(
                     item = item,
-                    lowerTitle = rawTitle.lowercase(Locale.ROOT),
-                    normTitle = normalizeArabic(rawTitle),
-                    lowerText = rawMeta.lowercase(Locale.ROOT),
-                    normText = normalizeArabic(rawMeta),
+                    lowerTitle = lowerTitle,
+                    normTitle = normTitle,
+                    lowerText = lowerText,
+                    normText = normText,
                     phoneticTitleCompact = if (computePhonetic) canonicalPhoneticSkeleton(rawTitle).replace(" ", "") else null,
                     formattedRating = "${ratingInt / 10}.${ratingInt % 10}",
                 )
@@ -602,22 +620,23 @@ class LocalMetadataTranslator : MetadataTranslationRepository {
                     }
                 }
             }
-            val people = personMap.values
-                .map { (rawName, isDir, sets) ->
-                    val lower = rawName.lowercase(Locale.ROOT)
-                    PreparedPersonDoc(
-                        rawName = rawName,
-                        displayNameAr = translateBilingualName(rawName, targetArabic = true),
-                        displayNameEn = translateBilingualName(rawName, targetArabic = false),
-                        lowerName = lower,
-                        normName = normalizeArabic(rawName),
-                        phoneticCompact = canonicalPhoneticSkeleton(rawName).replace(" ", ""),
-                        isDirector = isDir,
-                        workCount = sets.first.size,
-                        mediaTypes = sets.second.toSet(),
-                    )
-                }
-                .sortedByDescending { it.workCount }
+            val sortedEntries = personMap.values.sortedByDescending { it.third.first.size }
+            val eagerCap = 3_000
+            val people = sortedEntries.mapIndexed { idx, (rawName, isDir, sets) ->
+                val lower = rawName.lowercase(Locale.ROOT)
+                val eager = idx < eagerCap
+                PreparedPersonDoc(
+                    rawName = rawName,
+                    displayNameAr = if (eager) translateBilingualName(rawName, targetArabic = true) else "",
+                    displayNameEn = if (eager) translateBilingualName(rawName, targetArabic = false) else "",
+                    lowerName = lower,
+                    normName = normalizeArabic(rawName),
+                    phoneticCompact = if (eager) canonicalPhoneticSkeleton(rawName).replace(" ", "") else "",
+                    isDirector = isDir,
+                    workCount = sets.first.size,
+                    mediaTypes = sets.second.toSet(),
+                )
+            }
             return PreparedCatalogSearchIndex(
                 sourceCount = items.size,
                 docs = docs,
@@ -645,7 +664,7 @@ class LocalMetadataTranslator : MetadataTranslationRepository {
                 if (isArInput) return clean
                 val direct = enToArLookup[clean.lowercase(Locale.ROOT)]?.firstOrNull()
                 if (direct != null) return "$direct ($clean)"
-                val words = clean.split(Regex("\\s+"))
+                val words = clean.split(WHITESPACE_REGEX)
                 val translatedWords = words.map { w ->
                     enToArLookup[w.lowercase(Locale.ROOT)]?.firstOrNull() ?: transliterateLatinWordToArabic(w)
                 }
@@ -658,7 +677,7 @@ class LocalMetadataTranslator : MetadataTranslationRepository {
                     val titled = direct.split(' ').joinToString(" ") { it.replaceFirstChar { c -> c.uppercase() } }
                     return "$titled ($clean)"
                 }
-                val enGuess = clean.split(Regex("\\s+"))
+                val enGuess = clean.split(WHITESPACE_REGEX)
                     .joinToString(" ") { transliterateArabicWordToLatin(it) }
                     .trim()
                 return if (enGuess.isNotBlank() && enGuess != clean) "$enGuess ($clean)" else clean

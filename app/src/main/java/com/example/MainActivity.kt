@@ -17,6 +17,10 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import coil.Coil
+import coil.ImageLoader
+import coil.disk.DiskCache
+import coil.memory.MemoryCache
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.animateFloatAsState
@@ -178,6 +182,24 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        Coil.setImageLoader {
+            ImageLoader.Builder(applicationContext)
+                .memoryCache {
+                    MemoryCache.Builder(applicationContext)
+                        .maxSizePercent(0.12)
+                        .build()
+                }
+                .diskCache {
+                    DiskCache.Builder()
+                        .directory(applicationContext.cacheDir.resolve("plexo_image_cache"))
+                        .maxSizeBytes(64L * 1024L * 1024L)
+                        .build()
+                }
+                .allowRgb565(true)
+                .crossfade(false)
+                .respectCacheHeaders(false)
+                .build()
+        }
         extractSyncUri(intent)?.let { incomingSyncLink = it }
         setContent {
             PlexoRootApp(
@@ -299,7 +321,6 @@ fun PlexoRootApp(
     val sportsEventsError by viewModel.sportsEventsError.collectAsStateWithLifecycle()
     val fullCatalog by viewModel.catalog.collectAsStateWithLifecycle()
     val visibleCatalog by viewModel.visibleCatalog.collectAsStateWithLifecycle()
-    val catalogSearchIndex by viewModel.catalogSearchIndex.collectAsStateWithLifecycle()
     val liveCatalog by viewModel.liveCatalog.collectAsStateWithLifecycle()
     val moviesCatalog by viewModel.moviesCatalog.collectAsStateWithLifecycle()
     val seriesCatalog by viewModel.seriesCatalog.collectAsStateWithLifecycle()
@@ -712,13 +733,14 @@ fun PlexoRootApp(
                     false
                 },
         ) {
-        if (activePlayback != null) {
+        val currentPlayback = activePlayback
+        if (currentPlayback != null) {
             val preset = PicturePreset.entries.firstOrNull {
                 it.name == activeProfile?.picturePreset
             } ?: PicturePreset.ULTRA_SHARP_LIVE
             PlayerScreen(
                 strings = strings,
-                config = activePlayback!!,
+                config = currentPlayback,
                 initialPreset = preset,
                 initialSpeed = activeProfile?.defaultPlaybackSpeed ?: 1.0f,
                 playerEngine = playerEngine,
@@ -1004,6 +1026,7 @@ fun PlexoRootApp(
                 }
             }
         } else if (showSearchScreen) {
+            val catalogSearchIndex by viewModel.catalogSearchIndex.collectAsStateWithLifecycle()
             BackHandler {
                 closeSmartSearch()
             }
@@ -1479,9 +1502,9 @@ fun PlexoRootApp(
             }
         }
 
-        if (selectedPerson != null) {
+        selectedPerson?.let { personCredits ->
             PersonFilmographySheet(
-                personCredits = selectedPerson!!,
+                personCredits = personCredits,
                 strings = strings,
                 favoriteIds = favoriteIds,
                 watchedIds = watchedIds,
@@ -1519,8 +1542,7 @@ fun PlexoRootApp(
             )
         }
 
-        if (pendingUnlockCategory != null) {
-            val targetCat = pendingUnlockCategory!!
+        pendingUnlockCategory?.let { targetCat ->
             ParentalPinDialog(
                 strings = strings,
                 title = strings.enterPinTitle,
@@ -1541,8 +1563,7 @@ fun PlexoRootApp(
             )
         }
 
-        if (pendingSwitchProfileId != null) {
-            val targetId = pendingSwitchProfileId!!
+        pendingSwitchProfileId?.let { targetId ->
             ParentalPinDialog(
                 strings = strings,
                 title = strings.enterPinTitle,

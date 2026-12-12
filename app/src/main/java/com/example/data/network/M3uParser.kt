@@ -15,6 +15,10 @@ object MediaGroupingUtils {
         Regex("\\b(hevc|h265|x265)\\b", RegexOption.IGNORE_CASE) to "FHD HEVC",
     )
 
+    private val nonAlnumRegex = Regex("[^\\p{L}\\p{Nd}\\s]")
+    private val multiSpaceRegex = Regex("\\s+")
+    private val yearRegex = Regex("\\b(19\\d{2}|20[0-2]\\d)\\b")
+
     private val noiseRegex = Regex(
         """(\[.*?]|\(.*?\)|\b(8k|4320p|4k|uhd|2160p|fhd|1080p|hd|720p|sd|480p|hevc|h265|x265|x264|bluray|web-dl|webrip|multi|dual|sub|dub|ar|en|fr|مترجم|مدبلج|جودة عالية|نسخة)\b)""",
         RegexOption.IGNORE_CASE
@@ -68,15 +72,15 @@ object MediaGroupingUtils {
 
     fun normalizeGroupKey(title: String): String {
         val cleaned = noiseRegex.replace(title, " ")
-            .replace(Regex("[^\\p{L}\\p{Nd}\\s]"), " ")
-            .replace(Regex("\\s+"), " ")
+            .replace(nonAlnumRegex, " ")
+            .replace(multiSpaceRegex, " ")
             .trim()
             .lowercase(Locale.ROOT)
         return cleaned.ifBlank { title.trim().lowercase(Locale.ROOT) }
     }
 
     fun extractYear(title: String, fallbackYear: Int = 2024): Int {
-        val match = Regex("\\b(19\\d{2}|20[0-2]\\d)\\b").find(title)
+        val match = yearRegex.find(title)
         return match?.value?.toIntOrNull() ?: fallbackYear
     }
 }
@@ -219,12 +223,12 @@ object M3uParser {
                         }
                     }
                     val commaName = meta?.let { extractCommaTitle(it) }.orEmpty()
-                    val rawTitle = commaName.takeIf { it.isNotBlank() }
+                    val rawTitle = (commaName.takeIf { it.isNotBlank() }
                         ?: attrs["tvg-name"]?.takeIf { it.isNotBlank() }
-                        ?: "Stream #${index + 1}"
-                    val category = attrs["group-title"]?.takeIf { it.isNotBlank() }
+                        ?: "Stream #${index + 1}").take(220)
+                    val category = (attrs["group-title"]?.takeIf { it.isNotBlank() }
                         ?: extGrp?.takeIf { it.isNotBlank() }
-                        ?: "General"
+                        ?: "General").take(120)
                     val logo = attrs["tvg-logo"].orEmpty().trim()
                     val type = inferType(line, category, rawTitle)
                     val quality = MediaGroupingUtils.extractQuality(rawTitle, category)
