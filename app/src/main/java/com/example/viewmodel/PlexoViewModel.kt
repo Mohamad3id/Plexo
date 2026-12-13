@@ -35,6 +35,7 @@ import com.example.model.CategoryOrderHelper
 import com.example.model.ChannelEpgSummary
 import com.example.model.EpgProgram
 import com.example.model.EpisodeItem
+import com.example.model.FollowedTeam
 import com.example.model.MediaItem
 import com.example.model.MediaType
 import com.example.model.PersonCredits
@@ -50,6 +51,7 @@ import com.example.model.ServerSpeedReport
 import com.example.model.ServerVersion
 import com.example.model.SubtitleColorOption
 import com.example.model.SubtitleStyleConfig
+import com.example.model.TeamDetailsUiState
 import com.example.model.WeatherInfo
 import com.example.model.WorldSportsEvent
 import com.example.player.PlexoPlayerFactory
@@ -365,6 +367,23 @@ class PlexoViewModel @JvmOverloads constructor(
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val latestCatalogShowcase: StateFlow<List<MediaItem>> = combine(
+        moviesCatalog,
+        seriesCatalog,
+    ) { movies, series ->
+        val merged = (movies + series)
+            .sortedWith(
+                compareByDescending<MediaItem> { it.addedTimestamp }
+                    .thenByDescending { it.serverOrder }
+            )
+            .distinctBy { it.groupKey }
+        val withArtwork = merged.filter { it.backdropUrl.isNotBlank() || it.posterUrl.isNotBlank() }
+        (if (withArtwork.isNotEmpty()) withArtwork else merged).take(14)
+    }
+        .conflate()
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     private val _isConnecting = MutableStateFlow(false)
     val isConnecting: StateFlow<Boolean> = _isConnecting.asStateFlow()
 
@@ -436,6 +455,14 @@ class PlexoViewModel @JvmOverloads constructor(
     private val _sportsEventsError = MutableStateFlow(false)
     val sportsEventsError: StateFlow<Boolean> = _sportsEventsError.asStateFlow()
 
+    val followedTeams: StateFlow<List<FollowedTeam>> = repository.followedTeams
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _selectedTeamDetails = MutableStateFlow<TeamDetailsUiState?>(null)
+    val selectedTeamDetails: StateFlow<TeamDetailsUiState?> = _selectedTeamDetails.asStateFlow()
+
+    private var teamDetailsJob: Job? = null
+
     private val _appUpdateInfo = MutableStateFlow<AppUpdateInfo?>(null)
     val appUpdateInfo: StateFlow<AppUpdateInfo?> = _appUpdateInfo.asStateFlow()
 
@@ -490,6 +517,13 @@ class PlexoViewModel @JvmOverloads constructor(
             activeProfileMode.collectLatest { mode ->
                 if (mode == PlexoProfileMode.SPORTS && _worldSportsEvents.value.isEmpty()) {
                     refreshWorldSportsEvents()
+                }
+            }
+        }
+        viewModelScope.launch {
+            strings.map { it.isArabic }.distinctUntilChanged().collectLatest {
+                if (activeProfileMode.value == PlexoProfileMode.SPORTS || _worldSportsEvents.value.isNotEmpty()) {
+                    refreshWorldSportsEvents(force = true)
                 }
             }
         }
@@ -595,8 +629,8 @@ class PlexoViewModel @JvmOverloads constructor(
         _authError.value = null
     }
 
-    fun refreshWorldSportsEvents() {
-        if (_isLoadingSportsEvents.value) return
+    fun refreshWorldSportsEvents(force: Boolean = false) {
+        if (_isLoadingSportsEvents.value && !force) return
         viewModelScope.launch {
             _isLoadingSportsEvents.value = true
             _sportsEventsError.value = false
@@ -609,6 +643,39 @@ class PlexoViewModel @JvmOverloads constructor(
                 _sportsEventsError.value = true
             }
         }
+    }
+
+    fun toggleFollowTeam(team: FollowedTeam) {
+        viewModelScope.launch {
+            repository.toggleFollowTeam(team)
+        }
+    }
+
+    fun openTeamDetails(team: FollowedTeam) {
+        teamDetailsJob?.cancel()
+        val isAr = strings.value.isArabic
+        _selectedTeamDetails.value = TeamDetailsUiState(team = team, isLoading = true)
+        teamDetailsJob = viewModelScope.launch {
+            val details = runCatching {
+                WorldSportsService.fetchTeamDetails(
+                    team = team,
+                    cachedEvents = _worldSportsEvents.value,
+                    isArabic = isAr,
+                )
+            }.getOrElse { err ->
+                TeamDetailsUiState(
+                    team = team,
+                    isLoading = false,
+                    errorMessage = err.localizedMessage,
+                )
+            }
+            _selectedTeamDetails.value = details
+        }
+    }
+
+    fun closeTeamDetails() {
+        teamDetailsJob?.cancel()
+        _selectedTeamDetails.value = null
     }
 
     fun openModeSelector() {
@@ -876,11 +943,14 @@ class PlexoViewModel @JvmOverloads constructor(
     private val promoEnrichedIds = ConcurrentHashMap<String, Boolean>()
 
     fun enrichMoviePromoMetadata(item: MediaItem) {
-        if (item.type != MediaType.MOVIE) return
-        if (item.director.isNotBlank() && item.cast.isNotEmpty()) return
+        if (item.type == MediaType.LIVE) return
+        val needsEnrichment = item.overviewAr.isBlank() || (item.director.isBlank() && item.cast.isEmpty())
+        if (!needsEnrichment) return
         if (promoEnrichedIds.putIfAbsent(item.id, true) != null) return
-        viewModelScope.launch {
-            repository.enrichMediaDetailsIfNeeded(item)
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                repository.enrichMediaDetailsIfNeeded(item, fetchImdbArabic = true)
+            }
         }
     }
 

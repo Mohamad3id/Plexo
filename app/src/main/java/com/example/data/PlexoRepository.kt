@@ -21,6 +21,7 @@ import com.example.data.sync.QrSyncManager
 import com.example.data.sync.SyncedCategoryConfigDto
 import com.example.data.sync.SyncedProfileDto
 import com.example.data.sync.SyncedWatchlistDto
+import com.example.data.network.ImdbArabicMetadataFetcher
 import com.example.data.network.M3uParser
 import com.example.data.network.MediaGroupingUtils
 import com.example.data.network.OpenDemoCatalog
@@ -31,6 +32,7 @@ import com.example.model.AppLanguage
 import com.example.model.AuthMethod
 import com.example.model.CategoryOrderHelper
 import com.example.model.EpisodeItem
+import com.example.model.FollowedTeam
 import com.example.model.MediaItem
 import com.example.model.MediaType
 import com.example.model.OriginRegion
@@ -938,33 +940,32 @@ class PlexoRepository(private val context: Context) {
 
     suspend fun selectProfile(profileId: Long) = prefs.setActiveProfile(profileId)
 
-    suspend fun enrichMediaDetailsIfNeeded(item: MediaItem): MediaItem = withContext(Dispatchers.IO) {
+    suspend fun enrichMediaDetailsIfNeeded(
+        item: MediaItem,
+        fetchImdbArabic: Boolean = true,
+    ): MediaItem = withContext(Dispatchers.IO) {
         val server = dao.getServerById(item.serverId) ?: return@withContext item
-        if (server.isDemo) return@withContext item
+        var working = item
 
-        if (item.type == MediaType.MOVIE && item.id.startsWith("xtream_vod_")) {
+        if (!server.isDemo && item.type == MediaType.MOVIE && item.id.startsWith("xtream_vod_")) {
             val vodId = item.id.substringAfterLast('_')
             val rich = xtreamClient.fetchVodDetails(server.serverUrl, server.username, server.password, vodId)
             if (rich != null) {
-                val safeRating = rich.rating.takeIf { it.isFinite() && it > 0.0 } ?: item.rating
-                val safeDuration = rich.durationMinutes.takeIf { it > 0 } ?: item.durationMinutes
-                val updated = item.copy(
-                    overview = rich.overview.ifBlank { item.overview },
-                    cast = rich.cast.ifEmpty { item.cast },
-                    director = rich.director.ifBlank { item.director },
-                    genres = rich.genres.ifEmpty { item.genres },
-                    year = if (rich.year > 1900) rich.year else item.year,
+                val safeRating = rich.rating.takeIf { it.isFinite() && it > 0.0 } ?: working.rating
+                val safeDuration = rich.durationMinutes.takeIf { it > 0 } ?: working.durationMinutes
+                working = working.copy(
+                    overview = rich.overview.ifBlank { working.overview },
+                    cast = rich.cast.ifEmpty { working.cast },
+                    director = rich.director.ifBlank { working.director },
+                    genres = rich.genres.ifEmpty { working.genres },
+                    year = if (rich.year > 1900) rich.year else working.year,
                     rating = safeRating,
                     durationMinutes = safeDuration,
-                    backdropUrl = rich.backdropUrl.ifBlank { item.backdropUrl },
-                    trailerUrl = rich.trailerUrl.ifBlank { item.trailerUrl },
+                    backdropUrl = rich.backdropUrl.ifBlank { working.backdropUrl },
+                    trailerUrl = rich.trailerUrl.ifBlank { working.trailerUrl },
                 )
-                if (updated != item) {
-                    dao.insertMediaItems(listOf(updated.toEntity()))
-                }
-                return@withContext updated
             }
-        } else if (item.type == MediaType.SERIES &&
+        } else if (!server.isDemo && item.type == MediaType.SERIES &&
             item.seriesId.isNotBlank() &&
             !item.seriesId.startsWith("m3u_series_") &&
             server.serverUrl.isNotBlank()
@@ -980,7 +981,30 @@ class PlexoRepository(private val context: Context) {
                 dao.replaceEpisodesForSeries(item.serverId, item.seriesId, eps)
             }
         }
-        item
+
+        if (fetchImdbArabic &&
+            (working.type == MediaType.MOVIE || working.type == MediaType.SERIES) &&
+            (working.overviewAr.isBlank() || working.cast.isEmpty() || working.genres.isEmpty())
+        ) {
+            val imdb = ImdbArabicMetadataFetcher.fetchArabicMetadata(working)
+            if (imdb != null) {
+                working = working.copy(
+                    overview = working.overview.ifBlank { imdb.overviewEn },
+                    overviewAr = imdb.overviewAr.ifBlank { working.overviewAr },
+                    cast = working.cast.ifEmpty { imdb.cast },
+                    director = working.director.ifBlank { imdb.director },
+                    genres = working.genres.ifEmpty { imdb.genres },
+                    rating = if (working.rating <= 0.0 && imdb.rating > 0.0) imdb.rating else working.rating,
+                    year = if (working.year <= 1900 && imdb.year > 1900) imdb.year else working.year,
+                    backdropUrl = working.backdropUrl.ifBlank { imdb.backdropUrl },
+                )
+            }
+        }
+
+        if (working != item) {
+            dao.insertMediaItems(listOf(working.toEntity()))
+        }
+        working
     }
 
     suspend fun getServerVersionsFor(item: MediaItem, isArabic: Boolean): List<ServerVersion> {
@@ -1213,6 +1237,10 @@ class PlexoRepository(private val context: Context) {
     }
 
     suspend fun markNotificationsRead(serverId: Long) = dao.markAllNotificationsRead(serverId)
+
+    val followedTeams: Flow<List<FollowedTeam>> = prefs.followedTeams
+
+    suspend fun toggleFollowTeam(team: FollowedTeam) = prefs.toggleFollowTeam(team)
 
     suspend fun setAppLanguage(language: AppLanguage) = prefs.setAppLanguage(language)
 

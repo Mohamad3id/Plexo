@@ -1,0 +1,476 @@
+package com.example.data.network
+
+import com.example.data.translation.LocalMetadataTranslator
+import com.example.model.MediaItem
+import com.example.model.MediaType
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.net.URLEncoder
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+
+data class ImdbSuggestionCandidate(
+    val ttId: String,
+    val title: String,
+    val year: Int,
+    val qid: String,
+    val actors: List<String>,
+    val posterUrl: String,
+)
+
+data class ImdbParsedTitle(
+    val title: String,
+    val alternateName: String,
+    val description: String,
+    val genres: List<String>,
+    val actors: List<String>,
+    val director: String,
+    val rating: Double,
+    val year: Int,
+    val imageUrl: String,
+)
+
+data class ImdbMetadataResult(
+    val ttId: String,
+    val titleAr: String = "",
+    val overviewEn: String = "",
+    val overviewAr: String = "",
+    val genres: List<String> = emptyList(),
+    val cast: List<String> = emptyList(),
+    val director: String = "",
+    val rating: Double = 0.0,
+    val year: Int = 0,
+    val backdropUrl: String = "",
+)
+
+object ImdbArabicMetadataFetcher {
+
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(7, TimeUnit.SECONDS)
+        .readTimeout(9, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .build()
+
+    private val json = Json { ignoreUnknownKeys = true }
+
+    private val cache = ConcurrentHashMap<String, ImdbMetadataResult>()
+    private val NO_MATCH = ImdbMetadataResult(ttId = "")
+
+    private val YEAR_REGEX = Regex("\\b(19[5-9]\\d|20[0-3]\\d)\\b")
+    private val BRACKET_TAG_REGEX = Regex("\\[[^\\]]*\\]|\\([^)]*(4k|uhd|fhd|hd|1080p|720p|web|bluray|sub|dub|ar|en|tr|cam|ts|hevc|x265|x264)[^)]*\\)", RegexOption.IGNORE_CASE)
+    private val PREFIX_PIPE_REGEX = Regex("^(?:[A-Za-z]{2,4}\\s*[-:|]\\s*|\\|[^|]+\\|\\s*)+")
+    private val QUALITY_TOKENS_REGEX = Regex("\\b(?:4k|8k|uhd|fhd|hd|sd|1080p|720p|2160p|web[- ]?dl|webrip|bluray|bdrip|dvdrip|hdrip|camrip|h264|h265|x264|x265|hevc|multi|dual|subbed|dubbed|مترجم|مدبلج|اون لاين|جودة عالية)\\b", RegexOption.IGNORE_CASE)
+    private val SEASON_EP_REGEX = Regex("\\b(?:s\\d{1,2}(?:e\\d{1,2})?|season\\s*\\d+|ep\\s*\\d+)\\b", RegexOption.IGNORE_CASE)
+    private val JSON_LD_REGEX = Regex("""<script[^>]+type=["']application/ld\+json["'][^>]*>(.*?)</script>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+    private val META_DESC_REGEX = Regex("""<meta[^>]+(?:property=["']og:description["']|name=["']description["'])[^>]+content=["']([^"']+)["']""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+
+    fun extractYearHint(rawTitle: String): Int? {
+        val m = YEAR_REGEX.findAll(rawTitle).lastOrNull() ?: return null
+        return m.value.toIntOrNull()
+    }
+
+    fun cleanMediaQueryTitle(rawTitle: String): String {
+        var s = rawTitle.trim()
+        if (s.isEmpty()) return ""
+        s = PREFIX_PIPE_REGEX.replace(s, " ")
+        s = BRACKET_TAG_REGEX.replace(s, " ")
+        s = SEASON_EP_REGEX.replace(s, " ")
+        s = QUALITY_TOKENS_REGEX.replace(s, " ")
+        s = s.replace(Regex("\\(\\s*(19[5-9]\\d|20[0-3]\\d)\\s*\\)"), " ")
+        s = s.replace(Regex("[|_•·]+"), " ")
+        s = s.replace(Regex("\\s{2,}"), " ").trim().trim('-', ':', '/', '\\')
+        return s
+    }
+
+    suspend fun fetchArabicMetadata(item: MediaItem): ImdbMetadataResult? = withContext(Dispatchers.IO) {
+        if (item.type == MediaType.LIVE) return@withContext null
+        val rawTitle = item.originalTitle.ifBlank { item.title }
+        val cleanTitle = cleanMediaQueryTitle(rawTitle).ifBlank { item.title.trim() }
+        if (cleanTitle.length < 2) return@withContext null
+        val yearHint = item.year.takeIf { it in 1950..2035 } ?: extractYearHint(rawTitle)
+        val cacheKey = "${item.type.name}_${cleanTitle.lowercase(Locale.ROOT)}_${yearHint ?: 0}"
+        cache[cacheKey]?.let { cached ->
+            return@withContext if (cached.ttId.isBlank()) null else cached
+        }
+
+        val resolved = runCatching {
+            val candidate = searchImdbSuggestion(
+                query = cleanTitle,
+                targetYear = yearHint,
+                isSeries = item.type == MediaType.SERIES,
+            ) ?: run {
+                // Retry without trailing year or localized suffixes if Arabic didn't hit
+                val fallbackClean = LocalMetadataTranslator.translateBilingualName(cleanTitle, targetArabic = false)
+                    .substringBefore(" (")
+                    .trim()
+                if (fallbackClean.isNotBlank() && !fallbackClean.equals(cleanTitle, ignoreCase = true)) {
+                    searchImdbSuggestion(fallbackClean, yearHint, item.type == MediaType.SERIES)
+                } else null
+            } ?: return@runCatching null
+
+            val titleParsed = fetchImdbTitlePage(candidate.ttId)
+            val wikiInfo = fetchWikidataArabicInfo(candidate.ttId)
+
+            val resolvedActors = (titleParsed?.actors?.takeIf { it.isNotEmpty() } ?: candidate.actors)
+                .ifEmpty { item.cast }
+            val resolvedDirector = titleParsed?.director?.takeIf { it.isNotBlank() } ?: item.director
+            val resolvedGenres = titleParsed?.genres?.takeIf { it.isNotEmpty() } ?: item.genres
+            val resolvedRating = titleParsed?.rating?.takeIf { it > 0.0 } ?: item.rating
+            val resolvedYear = titleParsed?.year?.takeIf { it > 1900 }
+                ?: candidate.year.takeIf { it > 1900 }
+                ?: item.year
+            val resolvedEnOverview = titleParsed?.description?.takeIf { it.isNotBlank() } ?: item.overview
+            val resolvedPoster = titleParsed?.imageUrl?.takeIf { it.startsWith("http") }
+                ?: candidate.posterUrl.takeIf { it.startsWith("http") }
+                ?: item.backdropUrl
+
+            val titleAr = wikiInfo?.titleAr?.takeIf { it.isNotBlank() }
+                ?: titleParsed?.alternateName?.takeIf { containsArabic(it) }
+                ?: ""
+
+            val arabicOverview = composeArabicOverview(
+                item = item,
+                titleAr = titleAr,
+                wikiSummaryAr = wikiInfo?.summaryAr.orEmpty(),
+                wikiDescAr = wikiInfo?.descAr.orEmpty(),
+                imdbDesc = resolvedEnOverview,
+                genres = resolvedGenres,
+                cast = resolvedActors,
+                director = resolvedDirector,
+                rating = resolvedRating,
+                year = resolvedYear,
+            )
+
+            ImdbMetadataResult(
+                ttId = candidate.ttId,
+                titleAr = titleAr,
+                overviewEn = resolvedEnOverview,
+                overviewAr = arabicOverview,
+                genres = resolvedGenres,
+                cast = resolvedActors,
+                director = resolvedDirector,
+                rating = resolvedRating,
+                year = resolvedYear,
+                backdropUrl = resolvedPoster,
+            )
+        }.getOrNull()
+
+        if (resolved == null) {
+            cache[cacheKey] = NO_MATCH
+            null
+        } else {
+            cache[cacheKey] = resolved
+            resolved
+        }
+    }
+
+    private fun searchImdbSuggestion(
+        query: String,
+        targetYear: Int?,
+        isSeries: Boolean,
+    ): ImdbSuggestionCandidate? {
+        val normalized = query.trim().replace(Regex("\\s+"), "_")
+        if (normalized.isEmpty()) return null
+        val firstCh = normalized.first().lowercaseChar().let { ch ->
+            if (ch in 'a'..'z' || ch in '0'..'9') ch.toString() else "x"
+        }
+        val encoded = URLEncoder.encode(normalized.lowercase(Locale.ROOT), "UTF-8").replace("+", "%20")
+        val url = "https://v3.sg.media-imdb.com/suggestion/$firstCh/$encoded.json"
+        val body = executeGet(url, arabicHeaders = true) ?: return null
+        return parseImdbSuggestionJson(body, targetYear = targetYear, isSeries = isSeries)
+    }
+
+    fun parseImdbSuggestionJson(
+        rawJson: String,
+        targetYear: Int?,
+        isSeries: Boolean,
+    ): ImdbSuggestionCandidate? {
+        if (rawJson.isBlank()) return null
+        return runCatching {
+            val root = json.parseToJsonElement(rawJson).jsonObject
+            val arr = root["d"] as? JsonArray ?: return null
+            val candidates = ArrayList<Pair<ImdbSuggestionCandidate, Int>>(arr.size)
+            for (i in 0 until arr.size) {
+                val obj = arr[i] as? JsonObject ?: continue
+                val id = obj.str("id")
+                if (!id.startsWith("tt")) continue
+                val title = obj.str("l")
+                if (title.isBlank()) continue
+                val qid = obj.str("qid").ifBlank { obj.str("q") }
+                val year = obj.intOrZero("y")
+                val actorsRaw = obj.str("s")
+                val actors = actorsRaw.split(',').map { it.trim() }.filter { it.isNotEmpty() }.take(6)
+                val poster = (obj["i"] as? JsonObject)?.str("imageUrl").orEmpty()
+
+                var score = 100 - (i * 5)
+                val qLower = qid.lowercase(Locale.ROOT)
+                val looksSeries = qLower.contains("series") || qLower.contains("tv")
+                val looksMovie = qLower.contains("movie") || qLower.contains("feature")
+                if (isSeries && looksSeries) score += 30
+                if (!isSeries && looksMovie) score += 30
+                if (targetYear != null && year > 1900) {
+                    val diff = kotlin.math.abs(targetYear - year)
+                    score += when {
+                        diff == 0 -> 45
+                        diff == 1 -> 20
+                        diff <= 3 -> 5
+                        else -> -25
+                    }
+                }
+                candidates.add(
+                    ImdbSuggestionCandidate(
+                        ttId = id,
+                        title = title,
+                        year = year,
+                        qid = qid,
+                        actors = actors,
+                        posterUrl = poster,
+                    ) to score
+                )
+            }
+            candidates.maxByOrNull { it.second }?.first
+        }.getOrNull()
+    }
+
+    private fun fetchImdbTitlePage(ttId: String): ImdbParsedTitle? {
+        val html = executeGet("https://www.imdb.com/title/$ttId/", arabicHeaders = true) ?: return null
+        return parseImdbTitleHtml(html)
+    }
+
+    fun parseImdbTitleHtml(html: String): ImdbParsedTitle? {
+        if (html.isBlank()) return null
+        val jsonLdMatch = JSON_LD_REGEX.find(html)?.groupValues?.getOrNull(1)
+        val parsedFromLd = jsonLdMatch?.let { ldRaw ->
+            runCatching {
+                val obj = json.parseToJsonElement(ldRaw.trim()).jsonObject
+                val name = unescapeHtml(obj.str("name"))
+                val altName = unescapeHtml(obj.str("alternateName"))
+                val desc = unescapeHtml(obj.str("description"))
+                val genres = when (val gEl = obj["genre"]) {
+                    is JsonArray -> gEl.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim() }.filter { it.isNotEmpty() }
+                    is JsonPrimitive -> gEl.contentOrNull?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
+                    else -> emptyList()
+                }
+                val actors = extractPersonNames(obj["actor"]).take(8)
+                val director = extractPersonNames(obj["director"]).firstOrNull().orEmpty()
+                val rating = (obj["aggregateRating"] as? JsonObject)
+                    ?.str("ratingValue")
+                    ?.toDoubleOrNull()
+                    ?: 0.0
+                val datePub = obj.str("datePublished")
+                val year = YEAR_REGEX.find(datePub)?.value?.toIntOrNull() ?: 0
+                val imageUrl = obj.str("image")
+                ImdbParsedTitle(
+                    title = name,
+                    alternateName = altName,
+                    description = desc,
+                    genres = genres,
+                    actors = actors,
+                    director = director,
+                    rating = rating,
+                    year = year,
+                    imageUrl = imageUrl,
+                )
+            }.getOrNull()
+        }
+
+        if (parsedFromLd != null && parsedFromLd.description.isNotBlank()) {
+            return parsedFromLd
+        }
+
+        val metaDesc = META_DESC_REGEX.find(html)?.groupValues?.getOrNull(1)?.let(::unescapeHtml).orEmpty()
+        return parsedFromLd?.copy(description = parsedFromLd.description.ifBlank { metaDesc })
+            ?: if (metaDesc.isNotBlank()) {
+                ImdbParsedTitle(
+                    title = "",
+                    alternateName = "",
+                    description = metaDesc,
+                    genres = emptyList(),
+                    actors = emptyList(),
+                    director = "",
+                    rating = 0.0,
+                    year = 0,
+                    imageUrl = "",
+                )
+            } else null
+    }
+
+    private data class WikidataArabicInfo(
+        val titleAr: String = "",
+        val descAr: String = "",
+        val summaryAr: String = "",
+    )
+
+    private fun fetchWikidataArabicInfo(ttId: String): WikidataArabicInfo? {
+        return runCatching {
+            val sparql = """
+                SELECT ?arLabel ?arDesc ?arWiki WHERE {
+                  ?item wdt:P345 "$ttId" .
+                  OPTIONAL { ?item rdfs:label ?arLabel FILTER(LANG(?arLabel)="ar") }
+                  OPTIONAL { ?item schema:description ?arDesc FILTER(LANG(?arDesc)="ar") }
+                  OPTIONAL { ?s schema:about ?item ; schema:isPartOf <https://ar.wikipedia.org/> ; schema:name ?arWiki }
+                } LIMIT 1
+            """.trimIndent()
+            val encodedQuery = URLEncoder.encode(sparql, "UTF-8")
+            val sparqlUrl = "https://query.wikidata.org/sparql?format=json&query=$encodedQuery"
+            val req = Request.Builder()
+                .url(sparqlUrl)
+                .header("Accept", "application/sparql-results+json")
+                .header("User-Agent", "Plexo-Android/1.4 (IPTV Metadata Client)")
+                .get()
+                .build()
+            val sparqlBody = client.newCall(req).execute().use { resp ->
+                if (resp.isSuccessful) resp.body?.string().orEmpty() else ""
+            }
+            if (sparqlBody.isBlank()) return@runCatching null
+
+            val root = json.parseToJsonElement(sparqlBody).jsonObject
+            val binding = (root["results"] as? JsonObject)
+                ?.let { it["bindings"] as? JsonArray }
+                ?.firstOrNull() as? JsonObject
+                ?: return@runCatching null
+
+            val arLabel = binding.sparqlValue("arLabel")
+            val arDesc = binding.sparqlValue("arDesc")
+            val arWikiTitle = binding.sparqlValue("arWiki")
+
+            var arSummary = ""
+            if (arWikiTitle.isNotBlank()) {
+                val slug = URLEncoder.encode(arWikiTitle.replace(' ', '_'), "UTF-8").replace("+", "%20")
+                val wikiUrl = "https://ar.wikipedia.org/api/rest_v1/page/summary/$slug"
+                val wikiBody = executeGet(wikiUrl, arabicHeaders = true)
+                if (!wikiBody.isNullOrBlank()) {
+                    val wikiObj = json.parseToJsonElement(wikiBody).jsonObject
+                    arSummary = wikiObj.str("extract").trim()
+                }
+            }
+
+            if (arLabel.isBlank() && arDesc.isBlank() && arSummary.isBlank()) {
+                null
+            } else {
+                WikidataArabicInfo(
+                    titleAr = arLabel,
+                    descAr = arDesc,
+                    summaryAr = arSummary,
+                )
+            }
+        }.getOrNull()
+    }
+
+    private fun composeArabicOverview(
+        item: MediaItem,
+        titleAr: String,
+        wikiSummaryAr: String,
+        wikiDescAr: String,
+        imdbDesc: String,
+        genres: List<String>,
+        cast: List<String>,
+        director: String,
+        rating: Double,
+        year: Int,
+    ): String {
+        val sb = StringBuilder()
+        if (wikiSummaryAr.isNotBlank()) {
+            val cleaned = wikiSummaryAr.trim().let { if (it.length > 360) it.take(357).trimEnd() + "..." else it }
+            sb.append(cleaned)
+        } else if (containsArabic(imdbDesc)) {
+            sb.append(imdbDesc.trim())
+        } else {
+            val typeWord = if (item.type == MediaType.SERIES) "مسلسل" else "فيلم"
+            val displayName = if (titleAr.isNotBlank()) "$titleAr (${item.title})" else item.title
+            val arGenres = LocalMetadataTranslator.translateGenres(genres, targetArabic = true)
+                .take(3)
+                .joinToString(" و")
+                .ifBlank { LocalMetadataTranslator.translateLabel(item.categoryName, true) }
+            sb.append("$typeWord $displayName")
+            if (wikiDescAr.isNotBlank()) {
+                sb.append(" — ").append(wikiDescAr.trim())
+            }
+            if (arGenres.isNotBlank()) {
+                sb.append(" • التصنيف: $arGenres")
+            }
+            if (year > 1900) {
+                sb.append(" • إنتاج $year")
+            }
+        }
+
+        val extras = mutableListOf<String>()
+        if (rating > 0.0) {
+            extras += "تقييم IMDb: ★ ${String.format(Locale.US, "%.1f", rating)}"
+        }
+        if (director.isNotBlank()) {
+            val arDir = LocalMetadataTranslator.translateBilingualName(director, targetArabic = true).substringBefore(" (")
+            extras += "إخراج: $arDir"
+        }
+        if (cast.isNotEmpty()) {
+            val arStars = cast.take(3).joinToString("، ") {
+                LocalMetadataTranslator.translateBilingualName(it, targetArabic = true).substringBefore(" (")
+            }
+            extras += "بطولة: $arStars"
+        }
+        if (extras.isNotEmpty()) {
+            if (sb.isNotEmpty()) sb.append("\n")
+            sb.append(extras.joinToString(" • "))
+        }
+        return sb.toString().trim()
+    }
+
+    private fun executeGet(url: String, arabicHeaders: Boolean): String? {
+        return runCatching {
+            val builder = Request.Builder()
+                .url(url)
+                .header(
+                    "User-Agent",
+                    "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36",
+                )
+            if (arabicHeaders) {
+                builder.header("Accept-Language", "ar-SA,ar;q=0.95,en;q=0.5")
+            }
+            client.newCall(builder.get().build()).execute().use { resp ->
+                if (resp.isSuccessful) resp.body?.string() else null
+            }
+        }.getOrNull()
+    }
+
+    private fun extractPersonNames(el: JsonElement?): List<String> {
+        return when (el) {
+            is JsonArray -> el.mapNotNull { entry ->
+                (entry as? JsonObject)?.str("name")?.trim()?.takeIf { it.isNotEmpty() }
+            }
+            is JsonObject -> listOfNotNull(el.str("name").trim().takeIf { it.isNotEmpty() })
+            else -> emptyList()
+        }
+    }
+
+    private fun JsonObject.str(key: String): String =
+        (this[key] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+
+    private fun JsonObject.intOrZero(key: String): Int =
+        (this[key] as? JsonPrimitive)?.contentOrNull?.toIntOrNull() ?: 0
+
+    private fun JsonObject.sparqlValue(key: String): String =
+        (this[key] as? JsonObject)?.str("value").orEmpty()
+
+    private fun containsArabic(text: String): Boolean =
+        text.any { ch -> ch in '\u0600'..'\u06FF' }
+
+    private fun unescapeHtml(raw: String): String = raw
+        .replace("&amp;", "&")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&apos;", "'")
+        .replace("&#x27;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .trim()
+}

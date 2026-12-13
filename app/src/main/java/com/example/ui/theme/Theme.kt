@@ -63,6 +63,7 @@ data class PlexoThemeSpec(
     val shapes: Shapes,
     val badgeLabel: String = "4K",
     val brandGlowTop: Color = primary,
+    val iconOnlyNavButtons: Boolean = false,
 ) {
     fun toColorScheme(): ColorScheme = darkColorScheme(
         primary = primary,
@@ -499,6 +500,42 @@ object PlexoThemeCatalog {
         brandGlowTop = Color(0xFF00E676),
     )
 
+    val symbolVertical = PlexoThemeSpec(
+        id = PlexoAppTheme.SYMBOL_VERTICAL,
+        titleAr = "أيقونات عمودية (رموز فقط)",
+        titleEn = "Vertical Symbols (Icon Only)",
+        shapeStyleAr = "أزرار رئيسية عمودية • رموز فقط بدون نصوص",
+        shapeStyleEn = "Vertical Main Buttons • Icon Symbols Only",
+        navPlacement = ThemeNavPlacement.SIDE_RAIL,
+        iconStyle = ThemeIconStyle.PILL_BADGE,
+        homeLayout = ThemeHomeLayout.SPOTLIGHT_SPLIT,
+        obsidianBlack = Color(0xFF06090F),
+        midnightSurface = Color(0xFF0D1420),
+        elevatedSlate = Color(0xFF142033),
+        surfaceHighlight = Color(0xFF1F304A),
+        primary = Color(0xFF00E5FF),
+        primaryDark = Color(0xFF0099B8),
+        secondary = Color(0xFFFF6B4A),
+        tertiary = Color(0xFF10E09A),
+        emerald = Color(0xFF10E09A),
+        sky = Color(0xFF38BDF8),
+        textPrimary = Color(0xFFF8FAFC),
+        textSecondary = Color(0xFF9FB4CC),
+        textMuted = Color(0xFF647B96),
+        borderSubtle = Color(0xFF223654),
+        errorRose = Color(0xFFFF4D6D),
+        warningAmber = Color(0xFFFBBF24),
+        shapes = Shapes(
+            small = RoundedCornerShape(10.dp),
+            medium = RoundedCornerShape(16.dp),
+            large = RoundedCornerShape(22.dp),
+            extraLarge = RoundedCornerShape(28.dp),
+        ),
+        badgeLabel = "◈",
+        brandGlowTop = Color(0xFF00E5FF),
+        iconOnlyNavButtons = true,
+    )
+
     val allThemes: List<PlexoThemeSpec> = listOf(
         netflixCinema,
         primeVideo,
@@ -512,6 +549,7 @@ object PlexoThemeCatalog {
         slateMono,
         kidsWonderland,
         sportsArena,
+        symbolVertical,
     )
 
     fun resolve(theme: PlexoAppTheme): PlexoThemeSpec = when (theme) {
@@ -527,6 +565,7 @@ object PlexoThemeCatalog {
         PlexoAppTheme.SLATE_MONO -> slateMono
         PlexoAppTheme.KIDS_WONDERLAND -> kidsWonderland
         PlexoAppTheme.SPORTS_ARENA -> sportsArena
+        PlexoAppTheme.SYMBOL_VERTICAL -> symbolVertical
     }
 }
 

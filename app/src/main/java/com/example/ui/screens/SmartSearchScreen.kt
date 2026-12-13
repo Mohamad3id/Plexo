@@ -49,6 +49,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -368,6 +369,7 @@ fun SmartSearchScreen(
 
     var filteredItems by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
     var peopleList by remember { mutableStateOf<List<PreparedPersonDoc>>(emptyList()) }
+    var isSearchingServer by remember { mutableStateOf(false) }
 
     // Instant single-pass bilingual search across both pre-indexed titles & actors/directors
     LaunchedEffect(
@@ -382,7 +384,11 @@ fun SmartSearchScreen(
         searchByPeople,
     ) {
         val cleanQuery = query.trim()
-        if (cleanQuery.isNotEmpty()) delay(40)
+        val showSearchingIndicator = cleanQuery.isNotEmpty() || (activeSearchIndex == null && catalog.isNotEmpty())
+        isSearchingServer = showSearchingIndicator
+        if (cleanQuery.isNotEmpty()) {
+            delay(140)
+        }
         val compiledQuery = LocalMetadataTranslator.compileSearchQuery(cleanQuery)
         val indexSnapshot = activeSearchIndex
         val (matchedItems, matchedPeople) = withContext(Dispatchers.Default) {
@@ -462,6 +468,7 @@ fun SmartSearchScreen(
         }
         filteredItems = matchedItems
         peopleList = matchedPeople
+        isSearchingServer = false
     }
 
     val activeFilterCount = remember(selectedMediaTypeFilter, selectedOrigin, selectedGenre, selectedYearFilter, minRating) {
@@ -771,6 +778,45 @@ fun SmartSearchScreen(
             }
         }
 
+        if (isSearchingServer) {
+            Surface(
+                color = ElevatedSlate,
+                border = BorderStroke(1.2.dp, RoyalGold.copy(alpha = 0.65f)),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                    .testTag("smart_search_loading_banner"),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    CircularProgressIndicator(
+                        color = RoyalGold,
+                        strokeWidth = 2.5.dp,
+                        modifier = Modifier.size(22.dp),
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = strings.searchingServerTitle,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = RoyalGold,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = strings.searchingServerSubtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+
         if (!searchByPeople) {
             if (peopleList.isNotEmpty()) {
                 Column(
@@ -851,46 +897,62 @@ fun SmartSearchScreen(
                     }
                 }
             }
-            LazyVerticalGrid(
-                state = cursorState.resultsGridState,
-                columns = GridCells.Adaptive(minSize = 140.dp),
-                contentPadding = PaddingValues(16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.weight(1f),
-            ) {
-                gridItemsIndexed(filteredItems, key = { idx, item -> "search_res_${item.id}_$idx" }) { _, item ->
-                    val resKey = "search_res_${item.id}"
-                    val credits = remember(item.id, item.cast, item.director, strings.isArabic) {
-                        when {
-                            item.cast.isNotEmpty() -> {
-                                val stars = item.cast.take(2).joinToString(if (strings.isArabic) "، " else ", ") {
-                                    LocalMetadataTranslator.translateBilingualName(it, strings.isArabic).substringBefore(" (")
-                                }
-                                "🎭 $stars"
-                            }
-                            item.director.isNotBlank() -> {
-                                val dir = LocalMetadataTranslator.translateBilingualName(item.director, strings.isArabic).substringBefore(" (")
-                                "🎬 $dir"
-                            }
-                            else -> null
-                        }
-                    }
-                    MediaPosterCard(
-                        item = item,
-                        isFavorite = item.id in favoriteIds,
-                        isWatched = item.id in watchedIds,
-                        creditsLine = credits,
-                        onClick = {
-                            if (item.type == MediaType.LIVE) onPlayLiveChannel(item)
-                            else onSelectMedia(item.id)
-                        },
-                        onToggleFavorite = { onToggleFavorite(item.id) },
-                        cardWidth = null,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .rememberPageFocus(resKey, restoreFocusKey, targetFocusRequester, rememberSearchFocus),
+            if (!isSearchingServer && filteredItems.isEmpty() && catalog.isNotEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(24.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = strings.noSearchResultsFound,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = TextSecondary,
                     )
+                }
+            } else {
+                LazyVerticalGrid(
+                    state = cursorState.resultsGridState,
+                    columns = GridCells.Adaptive(minSize = 140.dp),
+                    contentPadding = PaddingValues(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    gridItemsIndexed(filteredItems, key = { idx, item -> "search_res_${item.id}_$idx" }) { _, item ->
+                        val resKey = "search_res_${item.id}"
+                        val credits = remember(item.id, item.cast, item.director, strings.isArabic) {
+                            when {
+                                item.cast.isNotEmpty() -> {
+                                    val stars = item.cast.take(2).joinToString(if (strings.isArabic) "، " else ", ") {
+                                        LocalMetadataTranslator.translateBilingualName(it, strings.isArabic).substringBefore(" (")
+                                    }
+                                    "🎭 $stars"
+                                }
+                                item.director.isNotBlank() -> {
+                                    val dir = LocalMetadataTranslator.translateBilingualName(item.director, strings.isArabic).substringBefore(" (")
+                                    "🎬 $dir"
+                                }
+                                else -> null
+                            }
+                        }
+                        MediaPosterCard(
+                            item = item,
+                            isFavorite = item.id in favoriteIds,
+                            isWatched = item.id in watchedIds,
+                            creditsLine = credits,
+                            onClick = {
+                                if (item.type == MediaType.LIVE) onPlayLiveChannel(item)
+                                else onSelectMedia(item.id)
+                            },
+                            onToggleFavorite = { onToggleFavorite(item.id) },
+                            cardWidth = null,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .rememberPageFocus(resKey, restoreFocusKey, targetFocusRequester, rememberSearchFocus),
+                        )
+                    }
                 }
             }
         } else {

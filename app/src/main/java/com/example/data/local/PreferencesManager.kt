@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.AppLanguage
+import com.example.model.FollowedTeam
 import com.example.model.PlayerEngineMode
 import com.example.model.PlexoAppTheme
 import com.example.model.RemoteColorAction
@@ -19,6 +20,8 @@ import com.example.model.SubtitleColorOption
 import com.example.model.SubtitleStyleConfig
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "plexo_prefs")
 
@@ -45,7 +48,10 @@ class PreferencesManager(private val context: Context) {
         val LAST_LIVE_CATEGORY = stringPreferencesKey("last_live_category")
         val LAST_MOVIE_CATEGORY = stringPreferencesKey("last_movie_category")
         val LAST_SERIES_CATEGORY = stringPreferencesKey("last_series_category")
+        val FOLLOWED_TEAMS_JSON = stringPreferencesKey("followed_teams_json")
     }
+
+    private val json = Json { ignoreUnknownKeys = true }
 
     val activeServerId: Flow<Long?> = context.dataStore.data.map { prefs ->
         prefs[Keys.ACTIVE_SERVER_ID]?.takeIf { it > 0L }
@@ -141,6 +147,12 @@ class PreferencesManager(private val context: Context) {
 
     val lastSeriesCategory: Flow<String> = context.dataStore.data.map { prefs ->
         prefs[Keys.LAST_SERIES_CATEGORY].orEmpty()
+    }
+
+    val followedTeams: Flow<List<FollowedTeam>> = context.dataStore.data.map { prefs ->
+        val raw = prefs[Keys.FOLLOWED_TEAMS_JSON].orEmpty()
+        if (raw.isBlank()) emptyList()
+        else runCatching { json.decodeFromString<List<FollowedTeam>>(raw) }.getOrDefault(emptyList())
     }
 
     suspend fun setActiveServer(serverId: Long?) {
@@ -279,6 +291,27 @@ class PreferencesManager(private val context: Context) {
     suspend fun setLastSeriesCategory(category: String) {
         context.dataStore.edit { prefs ->
             prefs[Keys.LAST_SERIES_CATEGORY] = category
+        }
+    }
+
+    suspend fun toggleFollowTeam(team: FollowedTeam) {
+        context.dataStore.edit { prefs ->
+            val current = prefs[Keys.FOLLOWED_TEAMS_JSON]
+                ?.takeIf { it.isNotBlank() }
+                ?.let { runCatching { json.decodeFromString<List<FollowedTeam>>(it) }.getOrNull() }
+                .orEmpty()
+                .toMutableList()
+            val existingIdx = current.indexOfFirst { it.teamId == team.teamId }
+            if (existingIdx >= 0) {
+                current.removeAt(existingIdx)
+            } else {
+                current.add(0, team)
+            }
+            if (current.isEmpty()) {
+                prefs.remove(Keys.FOLLOWED_TEAMS_JSON)
+            } else {
+                prefs[Keys.FOLLOWED_TEAMS_JSON] = json.encodeToString(current.take(24))
+            }
         }
     }
 }

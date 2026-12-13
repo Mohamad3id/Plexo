@@ -275,6 +275,51 @@ enum class SportCategory {
     COMBAT,
 }
 
+@kotlinx.serialization.Serializable
+data class FollowedTeam(
+    val teamId: String,
+    val teamName: String,
+    val teamNameAr: String = "",
+    val logoUrl: String = "",
+    val sportSlug: String = "soccer",
+    val leagueSlug: String = "eng.1",
+    val leagueName: String = "",
+) {
+    fun displayName(isArabic: Boolean): String =
+        if (isArabic) teamNameAr.ifBlank { teamName } else teamName.ifBlank { teamNameAr }
+}
+
+data class TeamStatMetric(
+    val label: String,
+    val value: String,
+)
+
+data class TeamScheduleItem(
+    val eventId: String,
+    val title: String,
+    val leagueName: String,
+    val dateLabel: String,
+    val statusBadge: String,
+    val scoreLine: String,
+    val homeTeamName: String = "",
+    val awayTeamName: String = "",
+    val homeTeamLogo: String = "",
+    val awayTeamLogo: String = "",
+    val isCompleted: Boolean = false,
+    val isLiveNow: Boolean = false,
+)
+
+data class TeamDetailsUiState(
+    val team: FollowedTeam,
+    val isLoading: Boolean = false,
+    val recordSummary: String = "",
+    val standingSummary: String = "",
+    val stats: List<TeamStatMetric> = emptyList(),
+    val upcomingMatches: List<TeamScheduleItem> = emptyList(),
+    val recentResults: List<TeamScheduleItem> = emptyList(),
+    val errorMessage: String? = null,
+)
+
 data class WorldSportsEvent(
     val id: String,
     val category: SportCategory,
@@ -286,6 +331,20 @@ data class WorldSportsEvent(
     val startTimeMs: Long,
     val scoreSummary: String = "",
     val venue: String = "",
+    val homeTeamId: String = "",
+    val awayTeamId: String = "",
+    val homeTeamName: String = "",
+    val awayTeamName: String = "",
+    val homeTeamLogo: String = "",
+    val awayTeamLogo: String = "",
+    val homeScore: String = "",
+    val awayScore: String = "",
+    val homeRecord: String = "",
+    val awayRecord: String = "",
+    val sportSlug: String = "",
+    val leagueSlug: String = "",
+    val isArabEvent: Boolean = false,
+    val isCompleted: Boolean = false,
 )
 
 enum class PlexoAppTheme {
@@ -301,4 +360,5 @@ enum class PlexoAppTheme {
     SLATE_MONO,
     KIDS_WONDERLAND,
     SPORTS_ARENA,
+    SYMBOL_VERTICAL,
 }

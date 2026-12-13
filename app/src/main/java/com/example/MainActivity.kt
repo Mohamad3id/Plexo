@@ -128,6 +128,7 @@ import com.example.ui.components.ProfileManagerSheet
 import com.example.ui.components.QrPairingSheet
 import com.example.ui.components.QrSheetTab
 import com.example.ui.components.ScreenCastSheet
+import com.example.ui.components.ThemeArtworkBadge
 import com.example.ui.components.TopNavTabItem
 import com.example.ui.components.rememberIsTvDevice
 import com.example.ui.components.tvFocusHighlight
@@ -319,6 +320,8 @@ fun PlexoRootApp(
     val worldSportsEvents by viewModel.worldSportsEvents.collectAsStateWithLifecycle()
     val isLoadingSportsEvents by viewModel.isLoadingSportsEvents.collectAsStateWithLifecycle()
     val sportsEventsError by viewModel.sportsEventsError.collectAsStateWithLifecycle()
+    val followedTeams by viewModel.followedTeams.collectAsStateWithLifecycle()
+    val selectedTeamDetails by viewModel.selectedTeamDetails.collectAsStateWithLifecycle()
     val fullCatalog by viewModel.catalog.collectAsStateWithLifecycle()
     val visibleCatalog by viewModel.visibleCatalog.collectAsStateWithLifecycle()
     val liveCatalog by viewModel.liveCatalog.collectAsStateWithLifecycle()
@@ -327,6 +330,7 @@ fun PlexoRootApp(
     val pickedForYou by viewModel.pickedForYou.collectAsStateWithLifecycle()
     val pickedMovies by viewModel.pickedMovies.collectAsStateWithLifecycle()
     val pickedSeries by viewModel.pickedSeries.collectAsStateWithLifecycle()
+    val latestCatalogShowcase by viewModel.latestCatalogShowcase.collectAsStateWithLifecycle()
     val categoryConfigs by viewModel.categoryConfigs.collectAsStateWithLifecycle()
     val favoriteIds by viewModel.favoriteIds.collectAsStateWithLifecycle()
     val watchedIds by viewModel.watchedMediaIds.collectAsStateWithLifecycle()
@@ -1398,37 +1402,54 @@ fun PlexoRootApp(
 
                         Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
                             if (showSideRailNav) {
+                                val iconOnlyRail = activeThemeSpec.iconOnlyNavButtons
                                 Column(
                                     horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    verticalArrangement = Arrangement.spacedBy(if (iconOnlyRail) 10.dp else 4.dp),
                                     modifier = Modifier
                                         .fillMaxHeight()
-                                        .width(80.dp)
-                                        .background(MidnightSurface.copy(alpha = 0.94f))
+                                        .width(if (iconOnlyRail) 70.dp else 80.dp)
+                                        .background(MidnightSurface.copy(alpha = 0.96f))
                                         .verticalScroll(rememberScrollState())
                                         .selectableGroup()
-                                        .padding(vertical = 8.dp),
+                                        .padding(vertical = if (iconOnlyRail) 12.dp else 8.dp),
                                 ) {
                                     PlexoTab.entries.forEach { tab ->
+                                        val isTabSelected = !showSearchScreen && currentTab == tab
                                         NavigationRailItem(
-                                            selected = !showSearchScreen && currentTab == tab,
+                                            selected = isTabSelected,
                                             onClick = {
                                                 showSearchScreen = false
                                                 searchInitialType = null
                                                 currentTab = tab
                                             },
-                                            icon = { Icon(tab.icon, contentDescription = tabLabels[tab]) },
-                                            label = {
+                                            icon = {
+                                                if (iconOnlyRail) {
+                                                    ThemeArtworkBadge(
+                                                        icon = tab.icon,
+                                                        contentDescription = tabLabels[tab],
+                                                        tint = if (isTabSelected) Color.White else activeThemeSpec.primary,
+                                                        iconStyle = activeThemeSpec.iconStyle,
+                                                        secondaryTint = activeThemeSpec.secondary,
+                                                        badgeSize = 44.dp,
+                                                        iconSize = 22.dp,
+                                                    )
+                                                } else {
+                                                    Icon(tab.icon, contentDescription = tabLabels[tab])
+                                                }
+                                            },
+                                            label = if (iconOnlyRail) null else ({
                                                 Text(
                                                     text = tabLabels[tab].orEmpty(),
                                                     style = MaterialTheme.typography.labelSmall,
                                                     maxLines = 1,
                                                 )
-                                            },
+                                            }),
+                                            alwaysShowLabel = !iconOnlyRail,
                                             colors = NavigationRailItemDefaults.colors(
                                                 selectedIconColor = Color.White,
                                                 selectedTextColor = RoyalGold,
-                                                indicatorColor = PlexoCrimson,
+                                                indicatorColor = if (iconOnlyRail) activeThemeSpec.primary.copy(alpha = 0.25f) else PlexoCrimson,
                                                 unselectedIconColor = TextSecondary,
                                                 unselectedTextColor = TextSecondary,
                                             ),
@@ -1467,6 +1488,10 @@ fun PlexoRootApp(
                                             val cat = it.categoryName.trim()
                                             cat !in lockedCategories || cat in unlockedCategories
                                         },
+                                        latestAdditions = latestCatalogShowcase.filter {
+                                            val cat = it.categoryName.trim()
+                                            cat !in lockedCategories || cat in unlockedCategories
+                                        },
                                         watchHistory = watchHistory,
                                         favoriteIds = favoriteIds,
                                         watchedIds = watchedIds,
@@ -1476,7 +1501,12 @@ fun PlexoRootApp(
                                         worldSportsEvents = worldSportsEvents,
                                         isLoadingSportsEvents = isLoadingSportsEvents,
                                         sportsEventsError = sportsEventsError,
-                                        onRefreshWorldSports = viewModel::refreshWorldSportsEvents,
+                                        followedTeams = followedTeams,
+                                        selectedTeamDetails = selectedTeamDetails,
+                                        onToggleFollowTeam = viewModel::toggleFollowTeam,
+                                        onOpenTeamDetails = viewModel::openTeamDetails,
+                                        onCloseTeamDetails = viewModel::closeTeamDetails,
+                                        onRefreshWorldSports = { viewModel.refreshWorldSportsEvents(force = true) },
                                         onSwitchWatchingMode = viewModel::openModeSelector,
                                         activeServer = activeServer,
                                         weatherInfo = weatherInfo,
@@ -1488,6 +1518,7 @@ fun PlexoRootApp(
                                             showDetailScreen = true
                                         },
                                         onPlayNow = { media -> viewModel.startPlayback(media) },
+                                        onEnrichFocusedMovie = viewModel::enrichMoviePromoMetadata,
                                         onResumeHistory = { entry -> viewModel.playFromHistory(entry) },
                                         onToggleFavorite = viewModel::toggleFavorite,
                                         onOpenSmartSearch = { openSmartSearch(null) },

@@ -22,10 +22,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -651,25 +653,34 @@ private fun CustomModeBuilderDialog(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+        ),
     ) {
         BackHandler { onDismiss() }
 
         Surface(
-            color = MidnightSurface,
-            shape = RoundedCornerShape(22.dp),
-            border = BorderStroke(1.2.dp, Color(selectedColor).copy(alpha = 0.65f)),
+            color = ObsidianBlack,
+            shape = RoundedCornerShape(0.dp),
             modifier = Modifier
-                .fillMaxWidth(0.95f)
-                .widthIn(max = 760.dp)
-                .heightIn(max = 740.dp)
-                .padding(vertical = 12.dp)
+                .fillMaxSize()
+                .systemBarsPadding()
                 .testTag("custom_mode_builder_dialog"),
         ) {
             Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(18.dp),
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                Color(selectedColor).copy(alpha = 0.14f),
+                                MidnightSurface,
+                                ObsidianBlack,
+                            )
+                        )
+                    )
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Row(
@@ -834,16 +845,17 @@ private fun CustomModeBuilderDialog(
 
                 HorizontalDivider(color = BorderSubtle)
 
-                LazyColumn(
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(minSize = 190.dp),
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .heightIn(min = 160.dp, max = 300.dp)
                         .testTag("custom_mode_bouquet_list"),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(vertical = 4.dp),
                 ) {
-                    items(currentCategories, key = { "${activeTab.name}_$it" }) { cat ->
+                    gridItems(currentCategories, key = { "${activeTab.name}_$it" }) { cat ->
                         val isChecked = cat in currentSelection
                         val displayName = LocalMetadataTranslator.translateLabel(cat, strings.isArabic)
                         Surface(
@@ -853,18 +865,18 @@ private fun CustomModeBuilderDialog(
                                 updateCurrentSelection(next)
                                 validationError = null
                             },
-                            color = if (isChecked) Color(selectedColor).copy(alpha = 0.16f) else ElevatedSlate,
-                            border = BorderStroke(1.dp, if (isChecked) RoyalGold.copy(alpha = 0.7f) else BorderSubtle.copy(alpha = 0.5f)),
+                            color = if (isChecked) Color(selectedColor).copy(alpha = 0.18f) else ElevatedSlate,
+                            border = BorderStroke(1.dp, if (isChecked) RoyalGold.copy(alpha = 0.75f) else BorderSubtle.copy(alpha = 0.5f)),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 48.dp)
+                                .heightIn(min = 52.dp)
                                 .tvFocusHighlight(RoundedCornerShape(12.dp)),
                         ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Checkbox(
@@ -880,7 +892,7 @@ private fun CustomModeBuilderDialog(
                                     text = displayName,
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = TextPrimary,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }

@@ -25,13 +25,17 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AcUnit
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChildCare
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.EmojiEvents
@@ -44,6 +48,8 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.SportsSoccer
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Thunderstorm
 import androidx.compose.material.icons.filled.Tv
@@ -63,6 +69,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -80,20 +87,28 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.example.data.local.ServerConnectionEntity
 import com.example.data.local.WatchHistoryEntity
 import com.example.data.translation.LocalMetadataTranslator
 import com.example.localization.PlexoStrings
 import com.example.model.AppUpdateInfo
+import com.example.model.FollowedTeam
 import com.example.model.MediaItem
 import com.example.model.MediaType
 import com.example.model.PlexoProfileMode
 import com.example.model.SportCategory
+import com.example.model.TeamDetailsUiState
+import com.example.model.TeamScheduleItem
+import com.example.model.TeamStatMetric
 import com.example.model.WeatherCondition
 import com.example.model.WeatherInfo
 import com.example.model.WorldSportsEvent
@@ -127,6 +142,7 @@ fun HomeScreen(
     catalog: List<MediaItem>,
     pickedMovies: List<MediaItem>,
     pickedSeries: List<MediaItem>,
+    latestAdditions: List<MediaItem> = emptyList(),
     watchHistory: List<WatchHistoryEntity>,
     favoriteIds: Set<String>,
     watchedIds: Set<String> = emptySet(),
@@ -139,6 +155,11 @@ fun HomeScreen(
     worldSportsEvents: List<WorldSportsEvent> = emptyList(),
     isLoadingSportsEvents: Boolean = false,
     sportsEventsError: Boolean = false,
+    followedTeams: List<FollowedTeam> = emptyList(),
+    selectedTeamDetails: TeamDetailsUiState? = null,
+    onToggleFollowTeam: (FollowedTeam) -> Unit = {},
+    onOpenTeamDetails: (FollowedTeam) -> Unit = {},
+    onCloseTeamDetails: () -> Unit = {},
     onRefreshWorldSports: () -> Unit = {},
     onSwitchWatchingMode: () -> Unit = {},
     activeServer: ServerConnectionEntity? = null,
@@ -178,8 +199,8 @@ fun HomeScreen(
     val favoriteItems = remember(catalog, favoriteIds) {
         catalog.filter { it.id in favoriteIds }
     }
-    val featuredPool = remember(pickedMovies, pickedSeries) {
-        (pickedMovies.take(4) + pickedSeries.take(2)).distinctBy { it.id }
+    val featuredPool = remember(latestAdditions, pickedMovies, pickedSeries) {
+        (latestAdditions.ifEmpty { pickedMovies.take(4) + pickedSeries.take(2) }).distinctBy { it.id }
     }
     var localHeroIndex by remember(featuredPool.size) { mutableIntStateOf(cursorState?.heroIndex ?: 0) }
     val heroIndex = cursorState?.heroIndex ?: localHeroIndex
@@ -544,12 +565,30 @@ fun HomeScreen(
                             ) {
                                 Icon(Icons.Default.EmojiEvents, contentDescription = null, tint = RoyalGold, modifier = Modifier.size(26.dp))
                                 Column {
-                                    Text(
-                                        text = strings.worldSportsHubTitle,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = TextPrimary,
-                                        fontWeight = FontWeight.ExtraBold,
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Text(
+                                            text = strings.worldSportsHubTitle,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = TextPrimary,
+                                            fontWeight = FontWeight.ExtraBold,
+                                        )
+                                        Surface(
+                                            color = LiveEmerald.copy(alpha = 0.2f),
+                                            shape = RoundedCornerShape(8.dp),
+                                            border = BorderStroke(1.dp, LiveEmerald.copy(alpha = 0.6f)),
+                                        ) {
+                                            Text(
+                                                text = strings.arabAndWorldSportsTag,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = LiveEmerald,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                            )
+                                        }
+                                    }
                                     Text(
                                         text = strings.worldSportsHubSubtitle,
                                         style = MaterialTheme.typography.bodySmall,
@@ -567,6 +606,56 @@ fun HomeScreen(
                                     .testTag("world_sports_refresh_button"),
                             ) {
                                 Icon(Icons.Default.Refresh, contentDescription = strings.sportsRetryAction, tint = ElectricSky)
+                            }
+                        }
+
+                        // Followed Teams Quick Access Strip
+                        if (followedTeams.isNotEmpty()) {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = strings.followedTeamsTitle,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = RoyalGold,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.testTag("followed_teams_strip"),
+                                ) {
+                                    items(followedTeams, key = { "${it.leagueSlug}_${it.teamId}_${it.teamName}" }) { team ->
+                                        Surface(
+                                            onClick = { onOpenTeamDetails(team) },
+                                            color = ElevatedSlate,
+                                            border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.65f)),
+                                            shape = RoundedCornerShape(14.dp),
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .tvFocusHighlight(RoundedCornerShape(14.dp))
+                                                .testTag("followed_team_chip_${team.teamId}"),
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                            ) {
+                                                TeamLogoBadge(logoUrl = team.logoUrl, size = 24.dp)
+                                                Text(
+                                                    text = team.displayName(strings.isArabic),
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    color = TextPrimary,
+                                                    fontWeight = FontWeight.Bold,
+                                                    maxLines = 1,
+                                                )
+                                                Icon(
+                                                    imageVector = Icons.Default.Star,
+                                                    contentDescription = null,
+                                                    tint = RoyalGold,
+                                                    modifier = Modifier.size(16.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
 
@@ -683,13 +772,15 @@ fun HomeScreen(
                             }
 
                             else -> {
+                                val followedIdsSet = remember(followedTeams) { followedTeams.map { "${it.leagueSlug}_${it.teamId}" }.toSet() }
                                 LazyRow(
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     modifier = Modifier.testTag("world_sports_events_row"),
                                 ) {
                                     items(filteredSports, key = { it.id }) { event ->
                                         val statusColor = when {
                                             event.isLiveNow -> PlexoCrimson
+                                            event.isCompleted -> LiveEmerald
                                             else -> RoyalGold
                                         }
                                         val catEmoji = when (event.category) {
@@ -700,22 +791,46 @@ fun HomeScreen(
                                             SportCategory.TENNIS -> "🎾"
                                             SportCategory.COMBAT -> "🥊"
                                         }
+                                        val hasMatchupTeams = event.homeTeamName.isNotBlank() && event.awayTeamName.isNotBlank()
+                                        val homeFollowTeam = if (event.homeTeamId.isNotBlank()) {
+                                            FollowedTeam(
+                                                teamId = event.homeTeamId,
+                                                teamName = event.homeTeamName,
+                                                teamNameAr = event.homeTeamName,
+                                                logoUrl = event.homeTeamLogo,
+                                                sportSlug = event.sportSlug.ifBlank { "soccer" },
+                                                leagueSlug = event.leagueSlug.ifBlank { "eng.1" },
+                                                leagueName = event.leagueName,
+                                            )
+                                        } else null
+                                        val awayFollowTeam = if (event.awayTeamId.isNotBlank()) {
+                                            FollowedTeam(
+                                                teamId = event.awayTeamId,
+                                                teamName = event.awayTeamName,
+                                                teamNameAr = event.awayTeamName,
+                                                logoUrl = event.awayTeamLogo,
+                                                sportSlug = event.sportSlug.ifBlank { "soccer" },
+                                                leagueSlug = event.leagueSlug.ifBlank { "eng.1" },
+                                                leagueName = event.leagueName,
+                                            )
+                                        } else null
+
                                         Card(
                                             colors = CardDefaults.cardColors(containerColor = ElevatedSlate),
                                             border = BorderStroke(
                                                 width = if (event.isLiveNow) 1.5.dp else 1.dp,
                                                 color = if (event.isLiveNow) PlexoCrimson else BorderSubtle,
                                             ),
-                                            shape = RoundedCornerShape(14.dp),
+                                            shape = RoundedCornerShape(16.dp),
                                             modifier = Modifier
-                                                .width(268.dp)
-                                                .tvFocusHighlight(RoundedCornerShape(14.dp))
+                                                .width(302.dp)
+                                                .tvFocusHighlight(RoundedCornerShape(16.dp))
                                                 .clickable { onSeeAllLive() }
                                                 .testTag("sports_event_card_${event.id}"),
                                         ) {
                                             Column(
                                                 modifier = Modifier.padding(12.dp),
-                                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalArrangement = Arrangement.spacedBy(8.dp),
                                             ) {
                                                 Row(
                                                     modifier = Modifier.fillMaxWidth(),
@@ -747,24 +862,171 @@ fun HomeScreen(
                                                         )
                                                     }
                                                 }
-                                                Text(
-                                                    text = event.title,
-                                                    style = MaterialTheme.typography.titleSmall,
-                                                    color = TextPrimary,
-                                                    fontWeight = FontWeight.Bold,
-                                                    maxLines = 2,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
-                                                if (event.scoreSummary.isNotBlank() && event.scoreSummary != event.title) {
+
+                                                if (hasMatchupTeams) {
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                                    ) {
+                                                        // Home Club
+                                                        Column(
+                                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                                            modifier = Modifier
+                                                                .weight(1f)
+                                                                .clip(RoundedCornerShape(10.dp))
+                                                                .clickable(enabled = homeFollowTeam != null) {
+                                                                    homeFollowTeam?.let(onOpenTeamDetails)
+                                                                }
+                                                                .padding(4.dp),
+                                                        ) {
+                                                            TeamLogoBadge(logoUrl = event.homeTeamLogo, size = 34.dp)
+                                                            Spacer(modifier = Modifier.height(4.dp))
+                                                            Text(
+                                                                text = event.homeTeamName,
+                                                                style = MaterialTheme.typography.labelMedium,
+                                                                color = TextPrimary,
+                                                                fontWeight = FontWeight.Bold,
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis,
+                                                            )
+                                                        }
+
+                                                        // Center Score / VS
+                                                        Column(
+                                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                                            modifier = Modifier.padding(horizontal = 6.dp),
+                                                        ) {
+                                                            val hasScore = event.homeScore.isNotBlank() && event.awayScore.isNotBlank()
+                                                            Text(
+                                                                text = if (hasScore) "${event.homeScore} - ${event.awayScore}" else "VS",
+                                                                style = MaterialTheme.typography.titleMedium,
+                                                                color = RoyalGold,
+                                                                fontWeight = FontWeight.ExtraBold,
+                                                            )
+                                                        }
+
+                                                        // Away Club
+                                                        Column(
+                                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                                            modifier = Modifier
+                                                                .weight(1f)
+                                                                .clip(RoundedCornerShape(10.dp))
+                                                                .clickable(enabled = awayFollowTeam != null) {
+                                                                    awayFollowTeam?.let(onOpenTeamDetails)
+                                                                }
+                                                                .padding(4.dp),
+                                                        ) {
+                                                            TeamLogoBadge(logoUrl = event.awayTeamLogo, size = 34.dp)
+                                                            Spacer(modifier = Modifier.height(4.dp))
+                                                            Text(
+                                                                text = event.awayTeamName,
+                                                                style = MaterialTheme.typography.labelMedium,
+                                                                color = TextPrimary,
+                                                                fontWeight = FontWeight.Bold,
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis,
+                                                            )
+                                                        }
+                                                    }
+
+                                                    // Follow & Team Stats Actions
+                                                    if (homeFollowTeam != null || awayFollowTeam != null) {
+                                                        Row(
+                                                            modifier = Modifier.fillMaxWidth(),
+                                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                        ) {
+                                                            homeFollowTeam?.let { ht ->
+                                                                val isFollowed = "${ht.leagueSlug}_${ht.teamId}" in followedIdsSet
+                                                                Surface(
+                                                                    onClick = { onToggleFollowTeam(ht) },
+                                                                    color = if (isFollowed) RoyalGold.copy(alpha = 0.22f) else MidnightSurface,
+                                                                    border = BorderStroke(1.dp, if (isFollowed) RoyalGold else BorderSubtle),
+                                                                    shape = RoundedCornerShape(10.dp),
+                                                                    modifier = Modifier
+                                                                        .weight(1f)
+                                                                        .heightIn(min = 48.dp)
+                                                                        .tvFocusHighlight(RoundedCornerShape(10.dp)),
+                                                                ) {
+                                                                    Row(
+                                                                        verticalAlignment = Alignment.CenterVertically,
+                                                                        horizontalArrangement = Arrangement.Center,
+                                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
+                                                                    ) {
+                                                                        Icon(
+                                                                            imageVector = if (isFollowed) Icons.Default.Star else Icons.Default.StarBorder,
+                                                                            contentDescription = null,
+                                                                            tint = if (isFollowed) RoyalGold else TextSecondary,
+                                                                            modifier = Modifier.size(16.dp),
+                                                                        )
+                                                                        Spacer(modifier = Modifier.width(4.dp))
+                                                                        Text(
+                                                                            text = if (isFollowed) strings.followingTeamAction else "${strings.followTeamAction} ${ht.displayName(strings.isArabic)}",
+                                                                            style = MaterialTheme.typography.labelSmall,
+                                                                            color = if (isFollowed) RoyalGold else TextPrimary,
+                                                                            maxLines = 1,
+                                                                            overflow = TextOverflow.Ellipsis,
+                                                                        )
+                                                                    }
+                                                                }
+                                                            }
+                                                            awayFollowTeam?.let { at ->
+                                                                val isFollowed = "${at.leagueSlug}_${at.teamId}" in followedIdsSet
+                                                                Surface(
+                                                                    onClick = { onToggleFollowTeam(at) },
+                                                                    color = if (isFollowed) RoyalGold.copy(alpha = 0.22f) else MidnightSurface,
+                                                                    border = BorderStroke(1.dp, if (isFollowed) RoyalGold else BorderSubtle),
+                                                                    shape = RoundedCornerShape(10.dp),
+                                                                    modifier = Modifier
+                                                                        .weight(1f)
+                                                                        .heightIn(min = 48.dp)
+                                                                        .tvFocusHighlight(RoundedCornerShape(10.dp)),
+                                                                ) {
+                                                                    Row(
+                                                                        verticalAlignment = Alignment.CenterVertically,
+                                                                        horizontalArrangement = Arrangement.Center,
+                                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
+                                                                    ) {
+                                                                        Icon(
+                                                                            imageVector = if (isFollowed) Icons.Default.Star else Icons.Default.StarBorder,
+                                                                            contentDescription = null,
+                                                                            tint = if (isFollowed) RoyalGold else TextSecondary,
+                                                                            modifier = Modifier.size(16.dp),
+                                                                        )
+                                                                        Spacer(modifier = Modifier.width(4.dp))
+                                                                        Text(
+                                                                            text = if (isFollowed) strings.followingTeamAction else "${strings.followTeamAction} ${at.displayName(strings.isArabic)}",
+                                                                            style = MaterialTheme.typography.labelSmall,
+                                                                            color = if (isFollowed) RoyalGold else TextPrimary,
+                                                                            maxLines = 1,
+                                                                            overflow = TextOverflow.Ellipsis,
+                                                                        )
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                } else {
                                                     Text(
-                                                        text = event.scoreSummary,
-                                                        style = MaterialTheme.typography.labelLarge,
-                                                        color = RoyalGold,
-                                                        fontWeight = FontWeight.ExtraBold,
-                                                        maxLines = 1,
+                                                        text = event.title,
+                                                        style = MaterialTheme.typography.titleSmall,
+                                                        color = TextPrimary,
+                                                        fontWeight = FontWeight.Bold,
+                                                        maxLines = 2,
                                                         overflow = TextOverflow.Ellipsis,
                                                     )
+                                                    if (event.scoreSummary.isNotBlank() && event.scoreSummary != event.title) {
+                                                        Text(
+                                                            text = event.scoreSummary,
+                                                            style = MaterialTheme.typography.labelLarge,
+                                                            color = RoyalGold,
+                                                            fontWeight = FontWeight.ExtraBold,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                        )
+                                                    }
                                                 }
+
                                                 val meta = listOfNotNull(
                                                     event.subtitle.takeIf { it.isNotBlank() },
                                                     event.venue.takeIf { it.isNotBlank() && !event.subtitle.contains(it) },
@@ -789,12 +1051,15 @@ fun HomeScreen(
             }
         }
 
-        // Theme-Styled Full-Bleed Cinematic Featured Hero Showcase
+        // Theme-Styled Latest Server Additions Showcase with Arabic IMDb Synopsis & Left/Right Switchers
         if (featuredPool.isNotEmpty()) {
             item(key = "theme_hero_spotlight") {
                 val safeIndex = heroIndex.coerceIn(0, featuredPool.lastIndex)
                 val hero = featuredPool[safeIndex]
-                val heroSynopsis = remember(hero.id, strings.isArabic) {
+                LaunchedEffect(hero.id) {
+                    onEnrichFocusedMovie(hero)
+                }
+                val heroSynopsis = remember(hero.id, hero.overviewAr, hero.overview, hero.director, hero.cast, strings.isArabic) {
                     LocalMetadataTranslator.buildDisplaySynopsis(hero, strings.isArabic)
                 }
                 val isHeroWatched = hero.id in watchedIds
@@ -816,7 +1081,7 @@ fun HomeScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(228.dp),
+                            .height(276.dp),
                     ) {
                         AsyncImage(
                             model = hero.backdropUrl.ifBlank { hero.posterUrl },
@@ -831,8 +1096,8 @@ fun HomeScreen(
                                     Brush.verticalGradient(
                                         listOf(
                                             themeSpec.brandGlowTop.copy(alpha = 0.18f),
-                                            ObsidianBlack.copy(alpha = 0.45f),
-                                            ObsidianBlack.copy(alpha = 0.94f),
+                                            ObsidianBlack.copy(alpha = 0.52f),
+                                            ObsidianBlack.copy(alpha = 0.96f),
                                         )
                                     )
                                 )
@@ -848,18 +1113,35 @@ fun HomeScreen(
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f),
                             ) {
                                 Surface(
                                     color = themeSpec.primary,
                                     shape = MaterialTheme.shapes.small,
                                 ) {
                                     Text(
-                                        text = themeSpec.badgeLabel,
+                                        text = strings.latestAdditionsShowcaseTitle,
                                         style = MaterialTheme.typography.labelSmall,
                                         color = Color.White,
                                         fontWeight = FontWeight.ExtraBold,
+                                        maxLines = 1,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                     )
+                                }
+                                if (hero.overviewAr.isNotBlank()) {
+                                    Surface(
+                                        color = LiveEmerald.copy(alpha = 0.9f),
+                                        shape = MaterialTheme.shapes.small,
+                                    ) {
+                                        Text(
+                                            text = strings.imdbArabicBadge,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = ObsidianBlack,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            maxLines = 1,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                        )
+                                    }
                                 }
                                 Surface(
                                     color = ObsidianBlack.copy(alpha = 0.72f),
@@ -871,6 +1153,7 @@ fun HomeScreen(
                                         style = MaterialTheme.typography.labelSmall,
                                         color = RoyalGold,
                                         fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                     )
                                 }
@@ -884,29 +1167,57 @@ fun HomeScreen(
                                             style = MaterialTheme.typography.labelSmall,
                                             color = ObsidianBlack,
                                             fontWeight = FontWeight.ExtraBold,
+                                            maxLines = 1,
                                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
                                         )
                                     }
                                 }
                             }
                             if (featuredPool.size > 1) {
-                                IconButton(
-                                    onClick = {
-                                        rememberHomeFocus("hero_next_button")
-                                        updateHeroIndex((safeIndex + 1) % featuredPool.size)
-                                    },
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .clip(CircleShape)
-                                        .background(ObsidianBlack.copy(alpha = 0.6f))
-                                        .rememberPageFocus("hero_next_button", activeRestoreKey, restoreFocusRequester, rememberHomeFocus)
-                                        .tvFocusHighlight(CircleShape),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                        contentDescription = "Next Featured",
-                                        tint = Color.White,
-                                    )
+                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        IconButton(
+                                            onClick = {
+                                                rememberHomeFocus("hero_prev_button")
+                                                updateHeroIndex((safeIndex - 1 + featuredPool.size) % featuredPool.size)
+                                            },
+                                            modifier = Modifier
+                                                .size(48.dp)
+                                                .clip(CircleShape)
+                                                .background(ObsidianBlack.copy(alpha = 0.68f))
+                                                .rememberPageFocus("hero_prev_button", activeRestoreKey, restoreFocusRequester, rememberHomeFocus)
+                                                .tvFocusHighlight(CircleShape)
+                                                .testTag("hero_prev_button"),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                                                contentDescription = strings.previousAdditionDesc,
+                                                tint = Color.White,
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = {
+                                                rememberHomeFocus("hero_next_button")
+                                                updateHeroIndex((safeIndex + 1) % featuredPool.size)
+                                            },
+                                            modifier = Modifier
+                                                .size(48.dp)
+                                                .clip(CircleShape)
+                                                .background(ObsidianBlack.copy(alpha = 0.68f))
+                                                .rememberPageFocus("hero_next_button", activeRestoreKey, restoreFocusRequester, rememberHomeFocus)
+                                                .tvFocusHighlight(CircleShape)
+                                                .testTag("hero_next_button"),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                                contentDescription = strings.nextAdditionDesc,
+                                                tint = Color.White,
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -930,7 +1241,7 @@ fun HomeScreen(
                                 text = heroSynopsis,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = TextSecondary,
-                                maxLines = 2,
+                                maxLines = 3,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Row(
@@ -1177,6 +1488,355 @@ fun HomeScreen(
                             onFocused = { rememberHomeFocus(cardKey) },
                         )
                     }
+                }
+            }
+        }
+    }
+
+    selectedTeamDetails?.let { details ->
+        val isFollowed = followedTeams.any {
+            it.teamId == details.team.teamId && it.leagueSlug == details.team.leagueSlug
+        }
+        TeamDetailsModalDialog(
+            strings = strings,
+            details = details,
+            isFollowed = isFollowed,
+            onToggleFollow = { onToggleFollowTeam(details.team) },
+            onDismiss = onCloseTeamDetails,
+        )
+    }
+}
+
+@Composable
+private fun TeamLogoBadge(
+    logoUrl: String,
+    size: androidx.compose.ui.unit.Dp,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(MidnightSurface.copy(alpha = 0.85f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (logoUrl.isNotBlank()) {
+            AsyncImage(
+                model = logoUrl,
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(2.dp),
+            )
+        } else {
+            Icon(
+                imageVector = Icons.Default.SportsSoccer,
+                contentDescription = null,
+                tint = RoyalGold,
+                modifier = Modifier.size(size * 0.65f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun TeamDetailsModalDialog(
+    strings: PlexoStrings,
+    details: TeamDetailsUiState,
+    isFollowed: Boolean,
+    onToggleFollow: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var activeTab by remember(details.team.teamId) { mutableIntStateOf(0) }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(
+            color = MidnightSurface,
+            border = BorderStroke(1.5.dp, ElectricSky.copy(alpha = 0.6f)),
+            shape = RoundedCornerShape(22.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 24.dp)
+                .heightIn(max = 640.dp)
+                .testTag("team_details_dialog"),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    TeamLogoBadge(logoUrl = details.team.logoUrl, size = 54.dp)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = details.team.displayName(strings.isArabic),
+                            style = MaterialTheme.typography.titleLarge,
+                            color = TextPrimary,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        val subtitleLine = listOfNotNull(
+                            details.team.leagueName.takeIf { it.isNotBlank() },
+                            details.recordSummary.takeIf { it.isNotBlank() },
+                            details.standingSummary.takeIf { it.isNotBlank() },
+                        ).joinToString(" • ")
+                        if (subtitleLine.isNotBlank()) {
+                            Text(
+                                text = subtitleLine,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ElectricSky,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(ElevatedSlate)
+                            .testTag("team_details_close_button"),
+                    ) {
+                        Icon(Icons.Default.Close, contentDescription = strings.backLabel, tint = TextPrimary)
+                    }
+                }
+
+                Button(
+                    onClick = onToggleFollow,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (isFollowed) RoyalGold else PlexoCrimson,
+                        contentColor = if (isFollowed) ObsidianBlack else Color.White,
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("team_details_follow_button"),
+                ) {
+                    Icon(
+                        imageVector = if (isFollowed) Icons.Default.Star else Icons.Default.StarBorder,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (isFollowed) strings.followingTeamAction else strings.followTeamAction,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    listOf(
+                        strings.teamStatsTab,
+                        strings.teamUpcomingTab,
+                        strings.teamResultsTab,
+                    ).forEachIndexed { idx, tabTitle ->
+                        val selected = activeTab == idx
+                        Surface(
+                            onClick = { activeTab = idx },
+                            color = if (selected) ElectricSky else ElevatedSlate,
+                            border = BorderStroke(1.dp, if (selected) RoyalGold else BorderSubtle),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("team_details_tab_$idx"),
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
+                            ) {
+                                Text(
+                                    text = tabTitle,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (selected) ObsidianBlack else TextPrimary,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (details.isLoading) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 28.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CircularProgressIndicator(color = ElectricSky)
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        when (activeTab) {
+                            0 -> {
+                                if (details.stats.isEmpty()) {
+                                    Text(strings.teamNoStats, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                                } else {
+                                    details.stats.chunked(2).forEach { pair ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            pair.forEach { metric ->
+                                                Surface(
+                                                    color = ElevatedSlate,
+                                                    border = BorderStroke(1.dp, BorderSubtle),
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    modifier = Modifier.weight(1f),
+                                                ) {
+                                                    Column(
+                                                        modifier = Modifier.padding(10.dp),
+                                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                                    ) {
+                                                        Text(
+                                                            text = metric.label,
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = TextSecondary,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                        )
+                                                        Text(
+                                                            text = metric.value,
+                                                            style = MaterialTheme.typography.titleMedium,
+                                                            color = RoyalGold,
+                                                            fontWeight = FontWeight.ExtraBold,
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            if (pair.size == 1) {
+                                                Spacer(modifier = Modifier.weight(1f))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            1 -> {
+                                if (details.upcomingMatches.isEmpty()) {
+                                    Text(strings.teamNoUpcoming, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                                } else {
+                                    details.upcomingMatches.forEach { item ->
+                                        TeamScheduleRow(item = item)
+                                    }
+                                }
+                            }
+
+                            else -> {
+                                if (details.recentResults.isEmpty()) {
+                                    Text(strings.teamNoResults, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                                } else {
+                                    details.recentResults.forEach { item ->
+                                        TeamScheduleRow(item = item)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TeamScheduleRow(item: TeamScheduleItem) {
+    Surface(
+        color = ElevatedSlate,
+        border = BorderStroke(1.dp, BorderSubtle),
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = item.leagueName,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ElectricSky,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = item.statusBadge.ifBlank { item.dateLabel },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = RoyalGold,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    TeamLogoBadge(logoUrl = item.homeTeamLogo, size = 24.dp)
+                    Text(
+                        text = item.homeTeamName.ifBlank { item.title },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextPrimary,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (item.scoreLine.isNotBlank()) {
+                    Text(
+                        text = item.scoreLine,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = RoyalGold,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(horizontal = 8.dp),
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.End,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(
+                        text = item.awayTeamName,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextPrimary,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    TeamLogoBadge(logoUrl = item.awayTeamLogo, size = 24.dp)
                 }
             }
         }

@@ -5,6 +5,7 @@ import com.example.data.local.ServerExpiryState
 import com.example.data.local.UserProfileEntity
 import com.example.data.local.WatchHistoryEntity
 import com.example.data.network.AppUpdateChecker
+import com.example.data.network.ImdbArabicMetadataFetcher
 import com.example.data.network.M3uParser
 import com.example.data.network.MediaGroupingUtils
 import com.example.data.network.OpenDemoCatalog
@@ -56,6 +57,7 @@ import com.example.update.InAppUpdateManager
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -511,7 +513,7 @@ class ExampleUnitTest {
 
     @Test
     fun appThemesCatalog_providesTwelveDistinctStreamingPalettesAndShapes() {
-        assertEquals(12, PlexoAppTheme.entries.size)
+        assertEquals(13, PlexoAppTheme.entries.size)
         assertEquals(PlexoAppTheme.entries.toSet(), PlexoThemeCatalog.allThemes.map { it.id }.toSet())
         val primaries = PlexoThemeCatalog.allThemes.map { it.primary }.toSet()
         val shapesSet = PlexoThemeCatalog.allThemes.map { it.shapes.medium }.toSet()
@@ -521,6 +523,8 @@ class ExampleUnitTest {
         assertEquals("PRIME", PlexoThemeCatalog.primeVideo.badgeLabel)
         assertEquals("VIP", PlexoThemeCatalog.shahidVip.badgeLabel)
         assertEquals("D+ 4K", PlexoThemeCatalog.disneyPlus.badgeLabel)
+        assertEquals(ThemeNavPlacement.SIDE_RAIL, PlexoThemeCatalog.symbolVertical.navPlacement)
+        assertTrue(PlexoThemeCatalog.symbolVertical.iconOnlyNavButtons)
     }
 
     @Test
@@ -1331,5 +1335,128 @@ class ExampleUnitTest {
         assertEquals(2, parsedArr.size)
         assertEquals("http://panel.example.invalid/series/u/p/9101.mp4", parsedArr[0].streamUrl)
         assertEquals("http://panel.example.invalid/series/u/p/9102.mp4", parsedArr[1].streamUrl)
+    }
+
+    @Test
+    fun imdbArabicFetcherParsers_cleanTitlesAndExtractSuggestionAndJsonLdMetadata() {
+        val raw = "|AR| [4K] Oppenheimer (2023) WEB-DL"
+        assertEquals("Oppenheimer", ImdbArabicMetadataFetcher.cleanMediaQueryTitle(raw))
+        assertEquals(2023, ImdbArabicMetadataFetcher.extractYearHint(raw))
+
+        val suggestionJson = """
+            {
+              "d": [
+                {
+                  "id": "tt15398776",
+                  "l": "Oppenheimer",
+                  "qid": "movie",
+                  "y": 2023,
+                  "s": "Cillian Murphy, Emily Blunt, Matt Damon",
+                  "i": {"imageUrl": "https://img.example.invalid/opp.jpg"}
+                },
+                {
+                  "id": "tt0099999",
+                  "l": "Oppenheimer",
+                  "qid": "tvSeries",
+                  "y": 1980,
+                  "s": "Sam Waterston"
+                }
+              ]
+            }
+        """.trimIndent()
+        val candidate = ImdbArabicMetadataFetcher.parseImdbSuggestionJson(
+            rawJson = suggestionJson,
+            targetYear = 2023,
+            isSeries = false,
+        )
+        assertNotNull(candidate)
+        assertEquals("tt15398776", candidate?.ttId)
+        assertEquals(2023, candidate?.year)
+        assertTrue(candidate?.actors?.contains("Cillian Murphy") == true)
+
+        val imdbHtml = """
+            <html><head>
+            <script type="application/ld+json">
+            {
+              "@type": "Movie",
+              "name": "Oppenheimer",
+              "description": "The story of American scientist J. Robert Oppenheimer.",
+              "genre": ["Biography", "Drama", "History"],
+              "actor": [{"@type": "Person", "name": "Cillian Murphy"}, {"@type": "Person", "name": "Robert Downey Jr."}],
+              "director": [{"@type": "Person", "name": "Christopher Nolan"}],
+              "aggregateRating": {"ratingValue": "8.4"},
+              "datePublished": "2023-07-21",
+              "image": "https://img.example.invalid/poster.jpg"
+            }
+            </script>
+            </head><body></body></html>
+        """.trimIndent()
+        val parsedHtml = ImdbArabicMetadataFetcher.parseImdbTitleHtml(imdbHtml)
+        assertNotNull(parsedHtml)
+        assertEquals("Oppenheimer", parsedHtml?.title)
+        assertEquals("Christopher Nolan", parsedHtml?.director)
+        assertEquals(8.4, parsedHtml?.rating ?: 0.0, 0.01)
+        assertEquals(2023, parsedHtml?.year)
+        assertEquals(listOf("Biography", "Drama", "History"), parsedHtml?.genres)
+    }
+
+    @Test
+    fun arabWorldSportsEvents_localizeClubsAndLeaguesByAppLanguage_andExtractLogos() {
+        val arabJson = """
+            {
+              "leagues": [{"name": "Saudi Pro League", "shortName": "Saudi Pro League"}],
+              "events": [
+                {
+                  "id": "8801",
+                  "name": "Al Hilal at Al Nassr",
+                  "date": "2026-05-01T18:00Z",
+                  "competitions": [{
+                    "venue": {"fullName": "Kingdom Arena"},
+                    "status": {"type": {"state": "in", "shortDetail": "64'"}},
+                    "competitors": [
+                      {
+                        "homeAway": "home",
+                        "score": "2",
+                        "team": {
+                          "id": "901",
+                          "shortDisplayName": "Al Hilal",
+                          "logo": "https://cdn.example.invalid/hilal.png"
+                        }
+                      },
+                      {
+                        "homeAway": "away",
+                        "score": "1",
+                        "team": {
+                          "id": "902",
+                          "shortDisplayName": "Al Nassr",
+                          "logo": "https://cdn.example.invalid/nassr.png"
+                        }
+                      }
+                    ]
+                  }]
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val arEvents = WorldSportsService.parseEspnScoreboardJson(arabJson, SportCategory.FOOTBALL, isArabic = true)
+        assertEquals(1, arEvents.size)
+        val arEvent = arEvents.first()
+        assertEquals("دوري روشن السعودي", arEvent.leagueName)
+        assertEquals("الهلال السعودي", arEvent.homeTeamName)
+        assertEquals("النصر السعودي", arEvent.awayTeamName)
+        assertEquals("https://cdn.example.invalid/hilal.png", arEvent.homeTeamLogo)
+        assertEquals("https://cdn.example.invalid/nassr.png", arEvent.awayTeamLogo)
+
+        val enEvents = WorldSportsService.parseEspnScoreboardJson(arabJson, SportCategory.FOOTBALL, isArabic = false)
+        assertEquals("Saudi Pro League", enEvents.first().leagueName)
+        assertEquals("Al Hilal", enEvents.first().homeTeamName)
+        assertEquals("Al Nassr", enEvents.first().awayTeamName)
+
+        val arStrings = resolveStrings(AppLanguage.ARABIC)
+        val enStrings = resolveStrings(AppLanguage.ENGLISH)
+        assertTrue(arStrings.searchingServerTitle.contains("جاري البحث في السيرفر"))
+        assertTrue(arStrings.latestAdditionsShowcaseTitle.contains("أحدث الإضافات"))
+        assertTrue(enStrings.searchingServerTitle.contains("Searching server"))
     }
 }

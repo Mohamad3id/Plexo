@@ -15,9 +15,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -59,32 +61,36 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.local.ServerConnectionEntity
 import com.example.data.local.ServerExpiryState
 import com.example.localization.PlexoStrings
 import com.example.model.AppLanguage
 import com.example.model.AuthMethod
-import com.example.ui.components.SegmentedActivationCodeInput
 import com.example.ui.components.TvOkTextField
 import com.example.ui.components.tvFocusHighlight
 import com.example.ui.theme.BorderSubtle
@@ -139,31 +145,24 @@ fun LoginScreen(
     onToggleLanguage: (AppLanguage) -> Unit,
     onClearError: () -> Unit,
 ) {
-    val isTvDevice = false
     var selectedMethod by remember { mutableStateOf(AuthMethod.USERNAME_PASSWORD) }
     var showGuide by remember { mutableStateOf(false) }
-    var activeCodeSegment by remember { mutableIntStateOf(0) }
 
     var serverName by remember { mutableStateOf("") }
     var serverUrl by remember { mutableStateOf("") }
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
-    var activationCode by remember { mutableStateOf("") }
     var m3uUrl by remember { mutableStateOf("") }
     var pickedM3uUri by remember { mutableStateOf<Uri?>(null) }
 
     var serverPendingEdit by remember { mutableStateOf<ServerConnectionEntity?>(null) }
     var serverPendingDelete by remember { mutableStateOf<ServerConnectionEntity?>(null) }
 
+    val innerLayoutDirection = if (strings.isArabic) LayoutDirection.Rtl else LayoutDirection.Ltr
+
     LaunchedEffect(savedServers.size) {
         if (savedServers.isNotEmpty()) {
             onRefreshSavedServers()
-        }
-    }
-
-    LaunchedEffect(selectedMethod) {
-        if (selectedMethod == AuthMethod.ACTIVATION_CODE_12) {
-            activeCodeSegment = (activationCode.length / 3).coerceIn(0, 3)
         }
     }
 
@@ -180,11 +179,11 @@ fun LoginScreen(
     val submitCurrentForm: () -> Unit = {
         onConnect(
             selectedMethod,
-            if (selectedMethod == AuthMethod.USERNAME_PASSWORD || selectedMethod == AuthMethod.ACTIVATION_CODE_12) "" else serverName,
-            if (selectedMethod == AuthMethod.USERNAME_PASSWORD || selectedMethod == AuthMethod.ACTIVATION_CODE_12) "" else serverUrl,
+            if (selectedMethod == AuthMethod.USERNAME_PASSWORD) "" else serverName,
+            if (selectedMethod == AuthMethod.USERNAME_PASSWORD) "" else serverUrl,
             username,
             password,
-            activationCode,
+            "",
             m3uUrl,
             pickedM3uUri,
         )
@@ -193,518 +192,579 @@ fun LoginScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(ObsidianBlack),
+            .background(ObsidianBlack)
+            .testTag("login_screen"),
     ) {
+        // Full-Screen Atmospheric Luxury Cinema Backdrop
+        Image(
+            painter = painterResource(id = R.drawable.img_login_bg_1797115158016),
+            contentDescription = strings.welcomeTitle,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            ObsidianBlack.copy(alpha = 0.52f),
+                            ObsidianBlack.copy(alpha = 0.72f),
+                            ObsidianBlack.copy(alpha = 0.90f),
+                            ObsidianBlack.copy(alpha = 0.96f),
+                        )
+                    )
+                )
+        )
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 18.dp, vertical = 14.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // Netflix-inspired Dramatic Cinema Top Hero
-            Box(
+            // Top Utility Strip: Language + Speed Test + Guide
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(210.dp),
+                    .widthIn(max = 1140.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Image(
-                    painter = painterResource(id = R.drawable.img_welcome_hero),
-                    contentDescription = strings.welcomeTitle,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-                Box(
+                Surface(
+                    onClick = {
+                        val next = if (strings.isArabic) AppLanguage.ENGLISH else AppLanguage.ARABIC
+                        onToggleLanguage(next)
+                    },
+                    color = ElevatedSlate.copy(alpha = 0.88f),
+                    border = BorderStroke(1.dp, BorderSubtle),
+                    shape = RoundedCornerShape(20.dp),
                     modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(
-                                    ObsidianBlack.copy(alpha = 0.25f),
-                                    PlexoCrimson.copy(alpha = 0.12f),
-                                    ObsidianBlack.copy(alpha = 0.90f),
-                                    ObsidianBlack,
-                                )
-                            )
-                        )
-                )
-
-                // Top Utility Strip: Language + Guide (no on-screen keyboard clutter)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                        .heightIn(min = 48.dp)
+                        .tvFocusHighlight(RoundedCornerShape(20.dp))
+                        .testTag("login_language_toggle"),
                 ) {
-                    Surface(
-                        onClick = {
-                            val next = if (strings.isArabic) AppLanguage.ENGLISH else AppLanguage.ARABIC
-                            onToggleLanguage(next)
-                        },
-                        color = ElevatedSlate.copy(alpha = 0.9f),
-                        border = BorderStroke(1.dp, BorderSubtle),
-                        shape = RoundedCornerShape(20.dp),
-                        modifier = Modifier
-                            .tvFocusHighlight(RoundedCornerShape(20.dp))
-                            .testTag("login_language_toggle"),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(Icons.Default.Language, contentDescription = "Language", tint = RoyalGold, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = if (strings.isArabic) "English" else "العربية",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = TextPrimary,
-                            )
-                        }
-                    }
-
                     Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Surface(
-                            onClick = onOpenSpeedTest,
-                            color = ElevatedSlate.copy(alpha = 0.9f),
-                            border = BorderStroke(1.dp, ElectricSky.copy(alpha = 0.65f)),
-                            shape = RoundedCornerShape(20.dp),
-                            modifier = Modifier
-                                .tvFocusHighlight(RoundedCornerShape(20.dp))
-                                .testTag("login_speed_test_button"),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Icon(Icons.Default.NetworkCheck, contentDescription = strings.internetSpeedAction, tint = ElectricSky, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = strings.internetSpeedAction,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = ElectricSky,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                            }
-                        }
-
-                        TextButton(
-                            onClick = { showGuide = !showGuide },
-                            modifier = Modifier
-                                .tvFocusHighlight(RoundedCornerShape(12.dp))
-                                .testTag("toggle_setup_guide"),
-                        ) {
-                            Icon(Icons.Default.HelpOutline, contentDescription = strings.setupGuideTitle, tint = RoyalGold, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(strings.setupGuideAction, color = RoyalGold, style = MaterialTheme.typography.labelLarge)
-                        }
+                        Icon(Icons.Default.Language, contentDescription = "Language", tint = RoyalGold, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (strings.isArabic) "English" else "العربية",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = TextPrimary,
+                        )
                     }
                 }
 
-                // Brand Title + Netflix-style Badge
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(horizontal = 20.dp, vertical = 10.dp),
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = ObsidianBlack,
-                            border = BorderStroke(1.5.dp, Brush.linearGradient(listOf(PlexoCrimson, RoyalGold))),
-                            modifier = Modifier.size(46.dp),
+                    Surface(
+                        onClick = onOpenSpeedTest,
+                        color = ElevatedSlate.copy(alpha = 0.88f),
+                        border = BorderStroke(1.dp, ElectricSky.copy(alpha = 0.65f)),
+                        shape = RoundedCornerShape(20.dp),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .tvFocusHighlight(RoundedCornerShape(20.dp))
+                            .testTag("login_speed_test_button"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Image(
-                                painter = painterResource(id = R.drawable.plexo_app_icon_fg),
-                                contentDescription = "Plexo",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = "PLEXO",
-                                    style = MaterialTheme.typography.headlineMedium,
-                                    color = PlexoCrimson,
-                                    fontWeight = FontWeight.ExtraBold,
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Surface(
-                                    color = RoyalGold.copy(alpha = 0.16f),
-                                    border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.6f)),
-                                    shape = RoundedCornerShape(6.dp),
-                                ) {
-                                    Text(
-                                        text = "4K CINEMA",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = RoyalGold,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                    )
-                                }
-                            }
+                            Icon(Icons.Default.NetworkCheck, contentDescription = strings.internetSpeedAction, tint = ElectricSky, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = strings.welcomeSubtitle,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextSecondary,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
+                                text = strings.internetSpeedAction,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = ElectricSky,
+                                fontWeight = FontWeight.Bold,
                             )
                         }
+                    }
+
+                    TextButton(
+                        onClick = { showGuide = !showGuide },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .tvFocusHighlight(RoundedCornerShape(12.dp))
+                            .testTag("toggle_setup_guide"),
+                    ) {
+                        Icon(Icons.Default.HelpOutline, contentDescription = strings.setupGuideTitle, tint = RoyalGold, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(strings.setupGuideAction, color = RoyalGold, style = MaterialTheme.typography.labelLarge)
                     }
                 }
             }
 
-            // Main Adaptive Netflix-style Sign-In Workspace
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Prominent Centered Logo & Clear Brand Name
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 700.dp)
+                    .padding(vertical = 8.dp)
+                    .testTag("login_centered_brand"),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = ObsidianBlack.copy(alpha = 0.92f),
+                    border = BorderStroke(
+                        2.5.dp,
+                        Brush.linearGradient(listOf(PlexoCrimson, RoyalGold, PlexoCrimson)),
+                    ),
+                    modifier = Modifier
+                        .size(82.dp)
+                        .shadow(18.dp, RoundedCornerShape(22.dp), ambientColor = PlexoCrimson, spotColor = RoyalGold),
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.plexo_app_icon_fg),
+                        contentDescription = "Plexo Logo",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    Text(
+                        text = "PLEXO",
+                        style = MaterialTheme.typography.headlineLarge.copy(
+                            fontSize = 36.sp,
+                            letterSpacing = 4.sp,
+                        ),
+                        color = TextPrimary,
+                        fontWeight = FontWeight.Black,
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Surface(
+                        color = PlexoCrimson.copy(alpha = 0.9f),
+                        border = BorderStroke(1.2.dp, RoyalGold),
+                        shape = RoundedCornerShape(8.dp),
+                    ) {
+                        Text(
+                            text = "4K CINEMA",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+
+                Text(
+                    text = strings.welcomeSubtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TextSecondary,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Main Workspace: Wide split places Login Boxes on Physical Left and Saved Servers Vertically on Physical Right
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 18.dp),
+                    .widthIn(max = 1160.dp),
                 contentAlignment = Alignment.TopCenter,
             ) {
-                val useWideLayout = maxWidth >= 760.dp
+                val useSplitLayout = maxWidth >= 600.dp
 
-                val formSection: @Composable (Modifier) -> Unit = { mod ->
-                    Column(modifier = mod) {
-                        AnimatedVisibility(visible = showGuide) {
-                            Card(
+                val loginInputsSection: @Composable (Modifier) -> Unit = { mod ->
+                    CompositionLocalProvider(LocalLayoutDirection provides innerLayoutDirection) {
+                        Column(modifier = mod) {
+                            AnimatedVisibility(visible = showGuide) {
+                                Card(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(bottom = 12.dp),
+                                    colors = CardDefaults.cardColors(containerColor = MidnightSurface.copy(alpha = 0.92f)),
+                                    border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.5f)),
+                                    shape = RoundedCornerShape(16.dp),
+                                ) {
+                                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text(strings.setupGuideTitle, style = MaterialTheme.typography.titleMedium, color = RoyalGold)
+                                        GuideStep(
+                                            number = "1",
+                                            title = strings.tabUserPass,
+                                            desc = if (strings.isArabic) "اضغط OK على اسم المستخدم أو كلمة المرور للكتابة دون إجبار، وسيتم الاتصال تلقائياً." else "Press OK on username or password to edit comfortably without forced popups.",
+                                        )
+                                        GuideStep(
+                                            number = "2",
+                                            title = strings.tabM3u,
+                                            desc = if (strings.isArabic) "ألصق رابط M3U / M3U8 مباشرة أو اختر ملفاً من جهازك." else "Paste an M3U/M3U8 playlist URL or pick a local .m3u file.",
+                                        )
+                                        GuideStep(
+                                            number = "3",
+                                            title = strings.tabServerSettings,
+                                            desc = if (strings.isArabic) "إعدادات Xtream API الكاملة مع حالة الصلاحية والتعديل والحذف." else "Full Xtream server configuration with expiry badges, edit & delete.",
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Auth Method Tabs (Username/Password, M3U, Xtream Server Settings — 12-Digit Code removed)
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(bottom = 14.dp),
-                                colors = CardDefaults.cardColors(containerColor = MidnightSurface),
-                                border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.5f)),
-                                shape = RoundedCornerShape(16.dp),
+                                    .testTag("login_auth_tabs"),
                             ) {
-                                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text(strings.setupGuideTitle, style = MaterialTheme.typography.titleMedium, color = RoyalGold)
-                                    GuideStep(
-                                        number = "1",
-                                        title = strings.tabUserPass,
-                                        desc = if (strings.isArabic) "اضغط OK على اسم المستخدم أو كلمة المرور للكتابة دون إجبار، وسيتم الاتصال تلقائياً." else "Press OK on username or password to edit comfortably without forced popups.",
-                                    )
-                                    GuideStep(
-                                        number = "2",
-                                        title = strings.tabCode12,
-                                        desc = if (strings.isArabic) "أدخل كود التفعيل المكون من 12 رقماً مقسّماً إلى 4 خانات من 3 أرقام لسهولة الإدخال." else "Enter your 12-digit code across the 4 groups of 3 digits.",
-                                    )
-                                    GuideStep(
-                                        number = "3",
-                                        title = strings.tabM3u,
-                                        desc = if (strings.isArabic) "ألصق رابط M3U / M3U8 مباشرة أو اختر ملفاً من جهازك." else "Paste an M3U/M3U8 playlist URL or pick a local .m3u file.",
-                                    )
-                                    GuideStep(
-                                        number = "4",
-                                        title = strings.tabServerSettings,
-                                        desc = if (strings.isArabic) "إعدادات Xtream API الكاملة مع حالة الصلاحية والتعديل والحذف." else "Full Xtream server configuration with expiry badges, edit & delete.",
-                                    )
-                                }
-                            }
-                        }
-
-                        // Saved Servers Strip with Status Colors (Green/Orange/Red) + Edit & Delete
-                        if (savedServers.isNotEmpty()) {
-                            Text(
-                                text = strings.savedServersTitle,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = RoyalGold,
-                                fontWeight = FontWeight.Bold,
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            LazyRow(
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                contentPadding = PaddingValues(bottom = 14.dp),
-                            ) {
-                                items(savedServers, key = { it.id }) { srv ->
-                                    SavedServerStatusCard(
-                                        server = srv,
-                                        strings = strings,
-                                        onSelect = { onUseSavedServer(srv.id) },
-                                        onEdit = { serverPendingEdit = srv },
-                                        onDelete = { serverPendingDelete = srv },
-                                    )
-                                }
-                            }
-                        }
-
-                        // 4 Auth Method Tabs
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            val tabs = listOf(
-                                AuthMethod.USERNAME_PASSWORD to strings.tabUserPass,
-                                AuthMethod.ACTIVATION_CODE_12 to strings.tabCode12,
-                                AuthMethod.M3U_PLAYLIST to strings.tabM3u,
-                                AuthMethod.XTREAM_SERVER to strings.tabServerSettings,
-                            )
-                            items(tabs) { (method, label) ->
-                                FilterChip(
-                                    selected = selectedMethod == method,
-                                    onClick = {
-                                        selectedMethod = method
-                                        onClearError()
-                                    },
-                                    label = { Text(label) },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = PlexoCrimson,
-                                        selectedLabelColor = Color.White,
-                                        containerColor = ElevatedSlate,
-                                        labelColor = TextSecondary,
-                                    ),
-                                    modifier = Modifier
-                                        .tvFocusHighlight(RoundedCornerShape(10.dp))
-                                        .testTag("auth_tab_${method.name}"),
+                                val tabs = listOf(
+                                    AuthMethod.USERNAME_PASSWORD to strings.tabUserPass,
+                                    AuthMethod.M3U_PLAYLIST to strings.tabM3u,
+                                    AuthMethod.XTREAM_SERVER to strings.tabServerSettings,
                                 )
+                                items(tabs) { (method, label) ->
+                                    FilterChip(
+                                        selected = selectedMethod == method,
+                                        onClick = {
+                                            selectedMethod = method
+                                            onClearError()
+                                        },
+                                        label = { Text(label) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = PlexoCrimson,
+                                            selectedLabelColor = Color.White,
+                                            containerColor = ElevatedSlate.copy(alpha = 0.9f),
+                                            labelColor = TextSecondary,
+                                        ),
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .tvFocusHighlight(RoundedCornerShape(10.dp))
+                                            .testTag("auth_tab_${method.name}"),
+                                    )
+                                }
                             }
-                        }
 
-                        Spacer(modifier = Modifier.height(12.dp))
+                            Spacer(modifier = Modifier.height(10.dp))
 
-                        // Netflix-style Glass/Midnight Sign-In Card
-                        Card(
-                            colors = CardDefaults.cardColors(containerColor = MidnightSurface.copy(alpha = 0.96f)),
-                            border = BorderStroke(1.dp, BorderSubtle),
-                            shape = MaterialTheme.shapes.large,
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            // Translucent Midnight Glass Sign-In Form Box
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = MidnightSurface.copy(alpha = 0.88f)),
+                                border = BorderStroke(1.dp, BorderSubtle.copy(alpha = 0.85f)),
+                                shape = MaterialTheme.shapes.large,
                             ) {
-                                when (selectedMethod) {
-                                    AuthMethod.USERNAME_PASSWORD -> {
-                                        TvOkTextField(
-                                            value = username,
-                                            onValueChange = {
-                                                username = it
-                                                onClearError()
-                                            },
-                                            label = strings.usernameHint,
-                                            strings = strings,
-                                            leadingIcon = Icons.Default.Person,
-                                            useOpenVirtualKeyboard = false,
-                                            testTag = "username_input",
-                                        )
-                                        TvOkTextField(
-                                            value = password,
-                                            onValueChange = {
-                                                password = it
-                                                onClearError()
-                                            },
-                                            label = strings.passwordHint,
-                                            strings = strings,
-                                            leadingIcon = Icons.Default.Lock,
-                                            isPassword = true,
-                                            useOpenVirtualKeyboard = false,
-                                            testTag = "password_input",
-                                        )
-                                    }
+                                Column(
+                                    modifier = Modifier.padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    when (selectedMethod) {
+                                        AuthMethod.USERNAME_PASSWORD,
+                                        AuthMethod.ACTIVATION_CODE_12 -> {
+                                            TvOkTextField(
+                                                value = username,
+                                                onValueChange = {
+                                                    username = it
+                                                    onClearError()
+                                                },
+                                                label = strings.usernameHint,
+                                                strings = strings,
+                                                leadingIcon = Icons.Default.Person,
+                                                useOpenVirtualKeyboard = false,
+                                                testTag = "username_input",
+                                            )
+                                            TvOkTextField(
+                                                value = password,
+                                                onValueChange = {
+                                                    password = it
+                                                    onClearError()
+                                                },
+                                                label = strings.passwordHint,
+                                                strings = strings,
+                                                leadingIcon = Icons.Default.Lock,
+                                                isPassword = true,
+                                                useOpenVirtualKeyboard = false,
+                                                testTag = "password_input",
+                                            )
+                                        }
 
-                                    AuthMethod.ACTIVATION_CODE_12 -> {
-                                        // Segmented 4 x 3 digits; Server URL is completely hidden & silently linked to http://amlive.cc:80
-                                        SegmentedActivationCodeInput(
-                                            digits12 = activationCode,
-                                            onDigitsChange = {
-                                                activationCode = it
-                                                onClearError()
-                                            },
-                                            activeSegmentIndex = activeCodeSegment,
-                                            onSelectSegment = { segIdx -> activeCodeSegment = segIdx },
-                                            strings = strings,
-                                            useOpenVirtualKeyboard = false,
-                                        )
-                                    }
+                                        AuthMethod.M3U_PLAYLIST -> {
+                                            TvOkTextField(
+                                                value = serverName,
+                                                onValueChange = { serverName = it },
+                                                label = strings.serverNameHint,
+                                                strings = strings,
+                                                useOpenVirtualKeyboard = false,
+                                            )
+                                            TvOkTextField(
+                                                value = m3uUrl,
+                                                onValueChange = { typed ->
+                                                    val sanitized = typed.replace("\r", "").replace("\n", "")
+                                                    m3uUrl = sanitized
+                                                    if (sanitized.isNotBlank()) {
+                                                        pickedM3uUri = null
+                                                    }
+                                                    onClearError()
+                                                },
+                                                label = strings.m3uUrlHint,
+                                                strings = strings,
+                                                leadingIcon = Icons.Default.PlaylistPlay,
+                                                keyboardType = KeyboardType.Uri,
+                                                useOpenVirtualKeyboard = false,
+                                                testTag = "m3u_url_input",
+                                            )
+                                            OutlinedButton(
+                                                onClick = { m3uPicker.launch(arrayOf("*/*")) },
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(48.dp)
+                                                    .tvFocusHighlight(MaterialTheme.shapes.medium)
+                                                    .testTag("m3u_file_picker_button"),
+                                            ) {
+                                                Icon(Icons.Default.FolderOpen, contentDescription = null)
+                                                Spacer(modifier = Modifier.width(8.dp))
+                                                Text(
+                                                    pickedM3uUri?.lastPathSegment?.let { "M3U: $it" } ?: strings.pickM3uFile
+                                                )
+                                            }
+                                        }
 
-                                    AuthMethod.M3U_PLAYLIST -> {
-                                        TvOkTextField(
-                                            value = serverName,
-                                            onValueChange = { serverName = it },
-                                            label = strings.serverNameHint,
-                                            strings = strings,
-                                            useOpenVirtualKeyboard = false,
-                                        )
-                                        TvOkTextField(
-                                            value = m3uUrl,
-                                            onValueChange = { typed ->
-                                                val sanitized = typed.replace("\r", "").replace("\n", "")
-                                                m3uUrl = sanitized
-                                                if (sanitized.isNotBlank()) {
-                                                    pickedM3uUri = null
-                                                }
-                                                onClearError()
-                                            },
-                                            label = strings.m3uUrlHint,
-                                            strings = strings,
-                                            leadingIcon = Icons.Default.PlaylistPlay,
-                                            keyboardType = KeyboardType.Uri,
-                                            useOpenVirtualKeyboard = false,
-                                            testTag = "m3u_url_input",
-                                        )
-                                        OutlinedButton(
-                                            onClick = { m3uPicker.launch(arrayOf("*/*")) },
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(48.dp)
-                                                .tvFocusHighlight(MaterialTheme.shapes.medium)
-                                                .testTag("m3u_file_picker_button"),
-                                        ) {
-                                            Icon(Icons.Default.FolderOpen, contentDescription = null)
-                                            Spacer(modifier = Modifier.width(8.dp))
-                                            Text(
-                                                pickedM3uUri?.lastPathSegment?.let { "M3U: $it" } ?: strings.pickM3uFile
+                                        AuthMethod.XTREAM_SERVER -> {
+                                            TvOkTextField(
+                                                value = serverName,
+                                                onValueChange = { serverName = it },
+                                                label = strings.serverNameHint,
+                                                strings = strings,
+                                                useOpenVirtualKeyboard = false,
+                                            )
+                                            TvOkTextField(
+                                                value = serverUrl,
+                                                onValueChange = {
+                                                    serverUrl = it
+                                                    onClearError()
+                                                },
+                                                label = strings.serverUrlHint,
+                                                strings = strings,
+                                                leadingIcon = Icons.Default.Dns,
+                                                keyboardType = KeyboardType.Uri,
+                                                useOpenVirtualKeyboard = false,
+                                            )
+                                            TvOkTextField(
+                                                value = username,
+                                                onValueChange = {
+                                                    username = it
+                                                    onClearError()
+                                                },
+                                                label = strings.usernameHint,
+                                                strings = strings,
+                                                leadingIcon = Icons.Default.Person,
+                                                useOpenVirtualKeyboard = false,
+                                            )
+                                            TvOkTextField(
+                                                value = password,
+                                                onValueChange = {
+                                                    password = it
+                                                    onClearError()
+                                                },
+                                                label = strings.passwordHint,
+                                                strings = strings,
+                                                leadingIcon = Icons.Default.Lock,
+                                                isPassword = true,
+                                                useOpenVirtualKeyboard = false,
                                             )
                                         }
                                     }
 
-                                    AuthMethod.XTREAM_SERVER -> {
-                                        TvOkTextField(
-                                            value = serverName,
-                                            onValueChange = { serverName = it },
-                                            label = strings.serverNameHint,
-                                            strings = strings,
-                                            useOpenVirtualKeyboard = false,
-                                        )
-                                        TvOkTextField(
-                                            value = serverUrl,
-                                            onValueChange = {
-                                                serverUrl = it
-                                                onClearError()
-                                            },
-                                            label = strings.serverUrlHint,
-                                            strings = strings,
-                                            leadingIcon = Icons.Default.Dns,
-                                            keyboardType = KeyboardType.Uri,
-                                            useOpenVirtualKeyboard = false,
-                                        )
-                                        TvOkTextField(
-                                            value = username,
-                                            onValueChange = {
-                                                username = it
-                                                onClearError()
-                                            },
-                                            label = strings.usernameHint,
-                                            strings = strings,
-                                            leadingIcon = Icons.Default.Person,
-                                            useOpenVirtualKeyboard = false,
-                                        )
-                                        TvOkTextField(
-                                            value = password,
-                                            onValueChange = {
-                                                password = it
-                                                onClearError()
-                                            },
-                                            label = strings.passwordHint,
-                                            strings = strings,
-                                            leadingIcon = Icons.Default.Lock,
-                                            isPassword = true,
-                                            useOpenVirtualKeyboard = false,
-                                        )
+                                    if (!authError.isNullOrBlank()) {
+                                        Surface(
+                                            color = ErrorRose.copy(alpha = 0.14f),
+                                            border = BorderStroke(1.dp, ErrorRose.copy(alpha = 0.5f)),
+                                            shape = RoundedCornerShape(10.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("auth_error_banner"),
+                                        ) {
+                                            Text(
+                                                text = authError,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = ErrorRose,
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                            )
+                                        }
                                     }
-                                }
 
-                                if (!authError.isNullOrBlank()) {
-                                    Surface(
-                                        color = ErrorRose.copy(alpha = 0.14f),
-                                        border = BorderStroke(1.dp, ErrorRose.copy(alpha = 0.5f)),
-                                        shape = RoundedCornerShape(10.dp),
-                                        modifier = Modifier.fillMaxWidth().testTag("auth_error_banner"),
+                                    Button(
+                                        onClick = submitCurrentForm,
+                                        enabled = !isConnecting,
+                                        colors = ButtonDefaults.buttonColors(containerColor = PlexoCrimson),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(50.dp)
+                                            .tvFocusHighlight(RoundedCornerShape(25.dp))
+                                            .testTag("connect_server_button"),
                                     ) {
-                                        Text(
-                                            text = authError,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = ErrorRose,
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                        )
+                                        if (isConnecting) {
+                                            CircularProgressIndicator(
+                                                color = Color.White,
+                                                modifier = Modifier.size(22.dp),
+                                                strokeWidth = 2.dp,
+                                            )
+                                        } else {
+                                            Text(strings.connectButton, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                                        }
                                     }
                                 }
+                            }
 
-                                Button(
-                                    onClick = submitCurrentForm,
+                            Spacer(modifier = Modifier.height(12.dp))
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                OutlinedButton(
+                                    onClick = onOpenQrPairing,
                                     enabled = !isConnecting,
-                                    colors = ButtonDefaults.buttonColors(containerColor = PlexoCrimson),
+                                    border = BorderStroke(1.dp, ElectricSky.copy(alpha = 0.75f)),
                                     modifier = Modifier
-                                        .fillMaxWidth()
+                                        .weight(1f)
                                         .height(50.dp)
                                         .tvFocusHighlight(RoundedCornerShape(25.dp))
-                                        .testTag("connect_server_button"),
+                                        .testTag("login_qr_pairing_button"),
                                 ) {
-                                    if (isConnecting) {
-                                        CircularProgressIndicator(
-                                            color = Color.White,
-                                            modifier = Modifier.size(22.dp),
-                                            strokeWidth = 2.dp,
-                                        )
-                                    } else {
-                                        Text(strings.connectButton, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                                    }
+                                    Icon(Icons.Default.QrCode2, contentDescription = null, tint = ElectricSky, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = strings.qrLoginButton,
+                                        color = ElectricSky,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                 }
-                            }
-                        }
 
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            OutlinedButton(
-                                onClick = onOpenQrPairing,
-                                enabled = !isConnecting,
-                                border = BorderStroke(1.dp, ElectricSky.copy(alpha = 0.75f)),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(50.dp)
-                                    .tvFocusHighlight(RoundedCornerShape(25.dp))
-                                    .testTag("login_qr_pairing_button"),
-                            ) {
-                                Icon(Icons.Default.QrCode2, contentDescription = null, tint = ElectricSky, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = strings.qrLoginButton,
-                                    color = ElectricSky,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-
-                            OutlinedButton(
-                                onClick = onConnectDemo,
-                                enabled = !isConnecting,
-                                border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.7f)),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(50.dp)
-                                    .tvFocusHighlight(RoundedCornerShape(25.dp))
-                                    .testTag("demo_showcase_button"),
-                            ) {
-                                Icon(Icons.Default.PlayArrow, contentDescription = null, tint = RoyalGold, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = strings.demoButton,
-                                    color = RoyalGold,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                                OutlinedButton(
+                                    onClick = onConnectDemo,
+                                    enabled = !isConnecting,
+                                    border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.7f)),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(50.dp)
+                                        .tvFocusHighlight(RoundedCornerShape(25.dp))
+                                        .testTag("demo_showcase_button"),
+                                ) {
+                                    Icon(Icons.Default.PlayArrow, contentDescription = null, tint = RoyalGold, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = strings.demoButton,
+                                        color = RoyalGold,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                         }
                     }
                 }
 
-                Box(
-                    modifier = Modifier
-                        .widthIn(max = 600.dp)
-                        .fillMaxWidth(),
-                ) {
-                    formSection(Modifier.fillMaxWidth())
+                val savedServersVerticalSection: @Composable (Modifier) -> Unit = { mod ->
+                    CompositionLocalProvider(LocalLayoutDirection provides innerLayoutDirection) {
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = MidnightSurface.copy(alpha = 0.84f)),
+                            border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.35f)),
+                            shape = MaterialTheme.shapes.large,
+                            modifier = mod.testTag("saved_servers_vertical_panel"),
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Text(
+                                    text = strings.savedServersTitle,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = RoyalGold,
+                                    fontWeight = FontWeight.ExtraBold,
+                                )
+                                if (savedServers.isEmpty()) {
+                                    Surface(
+                                        color = ElevatedSlate.copy(alpha = 0.6f),
+                                        border = BorderStroke(1.dp, BorderSubtle),
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(14.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        ) {
+                                            Icon(Icons.Default.Dns, contentDescription = null, tint = ElectricSky, modifier = Modifier.size(22.dp))
+                                            Text(
+                                                text = if (strings.isArabic) {
+                                                    "ستظهر السيرفرات التي تتصل بها هنا مرتبة تحت بعضها لسرعة الدخول في أي وقت."
+                                                } else {
+                                                    "Connected servers will stack vertically here for instant one-tap sign in."
+                                                },
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = TextSecondary,
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    // Vertical stack one below another
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        savedServers.forEach { srv ->
+                                            SavedServerStatusCard(
+                                                server = srv,
+                                                strings = strings,
+                                                onSelect = { onUseSavedServer(srv.id) },
+                                                onEdit = { serverPendingEdit = srv },
+                                                onDelete = { serverPendingDelete = srv },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (useSplitLayout) {
+                    // Force physical LTR so Left = Login Boxes, Right = Vertical Saved Servers regardless of app language
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(18.dp),
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            loginInputsSection(Modifier.weight(1.15f))
+                            savedServersVerticalSection(Modifier.weight(0.85f))
+                        }
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .widthIn(max = 560.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        loginInputsSection(Modifier.fillMaxWidth())
+                        savedServersVerticalSection(Modifier.fillMaxWidth())
+                    }
                 }
             }
 
-            Spacer(modifier = Modifier.height(36.dp))
+            Spacer(modifier = Modifier.height(32.dp))
         }
     }
 
@@ -789,19 +849,24 @@ private fun SavedServerStatusCard(
     }
 
     Card(
-        colors = CardDefaults.cardColors(containerColor = ElevatedSlate),
+        colors = CardDefaults.cardColors(containerColor = ElevatedSlate.copy(alpha = 0.92f)),
         border = BorderStroke(1.5.dp, statusColor.copy(alpha = 0.78f)),
         shape = RoundedCornerShape(14.dp),
-        modifier = Modifier.testTag("saved_server_${server.id}"),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("saved_server_${server.id}"),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             // Focusable primary connect target
             Row(
                 modifier = Modifier
+                    .weight(1f)
                     .tvFocusHighlight(RoundedCornerShape(10.dp))
                     .clip(RoundedCornerShape(10.dp))
                     .clickable(onClick = onSelect)
@@ -825,6 +890,8 @@ private fun SavedServerStatusCard(
                             color = TextPrimary,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
                         )
                         Surface(
                             color = statusColor.copy(alpha = 0.18f),
@@ -849,6 +916,8 @@ private fun SavedServerStatusCard(
                         text = subtitleText,
                         style = MaterialTheme.typography.labelSmall,
                         color = TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }

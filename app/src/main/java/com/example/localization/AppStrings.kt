@@ -316,6 +316,23 @@ class PlexoStrings(
     val sportsQuickLiveBtn: String = if (isArabic) "📺 القنوات الرياضية" else "📺 Arabic & Foreign Sports TV"
     val sportsQuickMoviesBtn: String = if (isArabic) "🎬 أفلام رياضية" else "🎬 Sports Movies"
     val sportsQuickSeriesBtn: String = if (isArabic) "🎞️ مسلسلات رياضية" else "🎞️ Sports Series"
+    val latestAdditionsShowcaseTitle: String = if (isArabic) "🆕 أحدث الإضافات من السيرفر" else "🆕 Latest Server Additions"
+    val previousAdditionDesc: String = if (isArabic) "الإضافة السابقة" else "Previous Addition"
+    val nextAdditionDesc: String = if (isArabic) "الإضافة التالية" else "Next Addition"
+    val imdbArabicBadge: String = if (isArabic) "IMDb بالعربية" else "IMDb Info"
+    val followTeamAction: String = if (isArabic) "متابعة" else "Follow"
+    val followingTeamAction: String = if (isArabic) "تتابعه ✓" else "Following ✓"
+    val followedTeamsTitle: String = if (isArabic) "⭐ الفرق التي تتابعها" else "⭐ Followed Teams"
+    val teamStatsTab: String = if (isArabic) "📊 الإحصائيات" else "📊 Stats"
+    val teamUpcomingTab: String = if (isArabic) "📅 المباريات القادمة" else "📅 Upcoming"
+    val teamResultsTab: String = if (isArabic) "🏁 النتائج" else "🏁 Results"
+    val teamNoUpcoming: String = if (isArabic) "لا توجد مباريات قادمة مجدولة حالياً." else "No upcoming matches scheduled right now."
+    val teamNoResults: String = if (isArabic) "لا توجد نتائج مسجلة حالياً." else "No recent results recorded right now."
+    val teamNoStats: String = if (isArabic) "الإحصائيات غير متوفرة حالياً." else "Team stats are currently unavailable."
+    val arabAndWorldSportsTag: String = if (isArabic) "عربي وعالمي" else "Arab & World"
+    val searchingServerTitle: String = if (isArabic) "🔍 جاري البحث في السيرفر..." else "🔍 Searching server..."
+    val searchingServerSubtitle: String = if (isArabic) "يتم فحص الأفلام والمسلسلات والباقات حتى ظهور النتائج" else "Scanning server titles, cast & bouquets until results appear"
+    val noSearchResultsFound: String = if (isArabic) "لا توجد نتائج مطابقة لبحثك في السيرفر." else "No matching titles found on the server."
 
     override fun equals(other: Any?): Boolean =
         this === other || (other is PlexoStrings && other.isArabic == isArabic)
