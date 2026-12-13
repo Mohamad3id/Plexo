@@ -30,12 +30,62 @@ jobs:
 
       - name: Restore Debug Keystore for Signing
         run: |
-          if [ -f debug.keystore.base64 ]; then
+          if [ -n "${{ secrets.PLEXO_DEBUG_KEYSTORE_B64 }}" ]; then
+            printf '%s' "${{ secrets.PLEXO_DEBUG_KEYSTORE_B64 }}" | tr -d '\r\n ' | base64 -d > debug.keystore
+          elif [ -f debug.keystore.base64 ]; then
             tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore
           elif [ ! -f debug.keystore ]; then
-            keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+            cat <<'KEYEOF' | tr -d '\r\n ' | base64 -d > debug.keystore
+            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
+            hQ8EFEzmp0aUXtUYf3kO2UuN/DbEgXhnAgInEA==
+          KEYEOF
           fi
-          keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -E "Owner:|SHA1:|SHA256:" || true
+          keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -E "Owner:|SHA1:|SHA256:"
 
       - name: Compute Release Version Metadata
         id: ver
@@ -86,6 +136,16 @@ jobs:
             -PplexoTargetAbis=x86_64
           cp app/build/outputs/apk/debug/app-debug.apk Plexo-x86_64.apk
           ls -lh Plexo-*.apk
+
+          APKSIGNER=$(find "$ANDROID_SDK_ROOT/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1)
+          if [ -n "$APKSIGNER" ]; then
+            for apk in Plexo-*.apk; do
+              "$APKSIGNER" verify --print-certs "$apk"
+              if [ -z "${{ secrets.PLEXO_DEBUG_KEYSTORE_B64 }}" ]; then
+                "$APKSIGNER" verify --print-certs "$apk" | grep -qi "562514ea650982993f043ba81d620e6bb9651511a59a41692f3fbf027569dc1e"
+              fi
+            done
+          fi
 
       - name: Prepare Version Manifest
         run: |
