@@ -355,6 +355,8 @@ class PlexoStrings(
     val sportsOpenAllSportsChannels: String = if (isArabic) "📺 فتح جميع القنوات الرياضية" else "📺 Open All Sports Channels"
     val topToolsToggleShowLabel: String = if (isArabic) "⚡ أدوات ومعلومات الشاشة" else "⚡ Quick Tools & Info"
     val topToolsToggleHideLabel: String = if (isArabic) "🔼 إخفاء الأزرار" else "🔼 Hide Tools"
+    val topBarMenuOpenDesc: String = if (isArabic) "فتح أزرار الشريط العلوي" else "Open top bar buttons"
+    val topBarMenuCloseDesc: String = if (isArabic) "إغلاق أزرار الشريط العلوي" else "Close top bar buttons"
     val editModeListAction: String = if (isArabic) "📋 تعديل القائمة" else "📋 Edit List"
     val editModeListDialogTitle: String = if (isArabic) "📋 تعديل قائمة: {0}" else "📋 Edit List: {0}"
     val customModePickChannelsTab: String = if (isArabic) "📡 قنوات فردية" else "📡 Channels"

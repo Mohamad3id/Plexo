@@ -3,9 +3,14 @@ package com.example.ui.components
 import android.app.UiModeManager
 import android.content.Context
 import android.content.res.Configuration
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -14,7 +19,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -33,12 +41,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PlayArrow
@@ -299,9 +310,9 @@ fun ThemeArtworkBadge(
 }
 
 @Composable
-private fun CompactTopBarIconAction(
+private fun TopBarMenuActionPill(
     icon: ImageVector,
-    contentDescription: String,
+    label: String,
     tint: Color,
     iconStyle: ThemeIconStyle,
     badgeCount: Int = 0,
@@ -309,48 +320,122 @@ private fun CompactTopBarIconAction(
     onClick: () -> Unit,
 ) {
     val themeSpec = LocalPlexoPalette.current
-    val containerShape = when (iconStyle) {
-        ThemeIconStyle.FILLED_CIRCLE -> CircleShape
-        ThemeIconStyle.OUTLINED_FRAME -> RoundedCornerShape(11.dp)
-        ThemeIconStyle.PILL_BADGE -> RoundedCornerShape(14.dp)
-        ThemeIconStyle.SHARP_TILE -> RoundedCornerShape(5.dp)
-    }
-
-    IconButton(
+    val pillShape = MaterialTheme.shapes.medium
+    Surface(
         onClick = onClick,
+        color = ElevatedSlate.copy(alpha = 0.92f),
+        border = BorderStroke(1.dp, tint.copy(alpha = 0.38f)),
+        shape = pillShape,
         modifier = Modifier
-            .size(48.dp)
-            .tvFocusHighlight(containerShape)
+            .heightIn(min = 48.dp)
+            .tvFocusHighlight(pillShape, borderColor = tint)
             .testTag(testTag),
     ) {
-        if (badgeCount > 0) {
-            BadgedBox(
-                badge = {
-                    Badge(containerColor = PlexoCrimson) {
-                        Text(badgeCount.toString(), color = Color.White)
-                    }
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (badgeCount > 0) {
+                BadgedBox(
+                    badge = {
+                        Badge(containerColor = PlexoCrimson) {
+                            Text(badgeCount.toString(), color = Color.White)
+                        }
+                    },
+                ) {
+                    ThemeArtworkBadge(
+                        icon = icon,
+                        contentDescription = label,
+                        tint = tint,
+                        iconStyle = iconStyle,
+                        secondaryTint = themeSpec.secondary,
+                        badgeSize = 32.dp,
+                        iconSize = 17.dp,
+                    )
                 }
-            ) {
+            } else {
                 ThemeArtworkBadge(
                     icon = icon,
-                    contentDescription = contentDescription,
+                    contentDescription = label,
                     tint = tint,
                     iconStyle = iconStyle,
                     secondaryTint = themeSpec.secondary,
+                    badgeSize = 32.dp,
+                    iconSize = 17.dp,
                 )
             }
-        } else {
-            ThemeArtworkBadge(
-                icon = icon,
-                contentDescription = contentDescription,
-                tint = tint,
-                iconStyle = iconStyle,
-                secondaryTint = themeSpec.secondary,
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = TextPrimary,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
 }
 
+@Composable
+private fun CenteredTopNavTabStrip(
+    navTabs: List<TopNavTabItem>,
+    modifier: Modifier = Modifier,
+) {
+    val navScrollState = rememberScrollState()
+    val currentDir = LocalLayoutDirection.current
+    LaunchedEffect(currentDir, navTabs.size) {
+        navScrollState.scrollTo(0)
+    }
+    Box(
+        modifier = modifier,
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            modifier = Modifier.horizontalScroll(navScrollState),
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            navTabs.forEach { tab ->
+                Surface(
+                    onClick = tab.onClick,
+                    color = if (tab.selected) PlexoCrimson else ElevatedSlate.copy(alpha = 0.88f),
+                    border = BorderStroke(
+                        width = if (tab.selected) 1.4.dp else 1.dp,
+                        color = if (tab.selected) RoyalGold.copy(alpha = 0.9f) else BorderSubtle,
+                    ),
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .tvFocusHighlight(MaterialTheme.shapes.medium)
+                        .testTag(tab.testTag),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = tab.icon,
+                            contentDescription = tab.label,
+                            tint = if (tab.selected) Color.White else RoyalGold,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = tab.label,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (tab.selected) Color.White else TextPrimary,
+                            fontWeight = if (tab.selected) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PlexoTopBar(
     strings: PlexoStrings,
@@ -377,6 +462,11 @@ fun PlexoTopBar(
         ThemeIconStyle.OUTLINED_FRAME -> RoundedCornerShape(12.dp)
         else -> CircleShape
     }
+    var actionsExpanded by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = actionsExpanded) {
+        actionsExpanded = false
+    }
 
     Column(
         modifier = Modifier
@@ -385,240 +475,334 @@ fun PlexoTopBar(
                 Brush.horizontalGradient(
                     listOf(
                         themeSpec.brandGlowTop.copy(alpha = 0.14f),
-                        MidnightSurface.copy(alpha = 0.92f),
-                        MidnightSurface.copy(alpha = 0.92f),
+                        MidnightSurface.copy(alpha = 0.94f),
+                        themeSpec.brandGlowTop.copy(alpha = 0.10f),
                     )
                 )
             ),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Surface(
-                    shape = MaterialTheme.shapes.small,
-                    color = ObsidianBlack,
-                    border = BorderStroke(1.2.dp, Brush.linearGradient(listOf(PlexoCrimson, RoyalGold))),
-                    modifier = Modifier.size(32.dp),
-                ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.plexo_app_icon_fg),
-                        contentDescription = "Plexo",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = "PLEXO",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = PlexoCrimson,
-                    fontWeight = FontWeight.ExtraBold,
-                    maxLines = 1,
-                )
-                Spacer(modifier = Modifier.width(4.dp))
-                Surface(
-                    color = PlexoCrimson.copy(alpha = 0.2f),
-                    border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.55f)),
-                    shape = MaterialTheme.shapes.small,
-                ) {
-                    Text(
-                        text = themeSpec.badgeLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = RoyalGold,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
-                    )
-                }
-            }
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val hasNavTabs = showNavTabs && navTabs.isNotEmpty()
+            val canCenterInlineNav = hasNavTabs && maxWidth >= 740.dp
+            val showStackedCenteredNav = hasNavTabs && !canCenterInlineNav
 
-        if (showNavTabs && navTabs.isNotEmpty()) {
-            val navScrollState = rememberScrollState()
-            val currentDir = LocalLayoutDirection.current
-            LaunchedEffect(currentDir, showNavTabs) {
-                navScrollState.scrollTo(0)
-            }
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = 8.dp)
-                    .horizontalScroll(navScrollState),
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                navTabs.forEach { tab ->
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                ) {
+                    // Brand badge on Start
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.align(Alignment.CenterStart),
+                    ) {
+                        Surface(
+                            shape = MaterialTheme.shapes.small,
+                            color = ObsidianBlack,
+                            border = BorderStroke(1.2.dp, Brush.linearGradient(listOf(PlexoCrimson, RoyalGold))),
+                            modifier = Modifier.size(30.dp),
+                        ) {
+                            Image(
+                                painter = painterResource(id = R.drawable.plexo_app_icon_fg),
+                                contentDescription = "Plexo",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "PLEXO",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = PlexoCrimson,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Surface(
+                            color = PlexoCrimson.copy(alpha = 0.2f),
+                            border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.55f)),
+                            shape = MaterialTheme.shapes.small,
+                        ) {
+                            Text(
+                                text = themeSpec.badgeLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = RoyalGold,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                            )
+                        }
+                    }
+
+                    // Centered Home / Live / Movies / Series / Favorites tabs on wide screens & TVs
+                    if (canCenterInlineNav) {
+                        CenteredTopNavTabStrip(
+                            navTabs = navTabs,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 136.dp)
+                                .align(Alignment.Center),
+                        )
+                    }
+
+                    // Single open/close toggle button holding all top-bar utility actions
+                    val toggleShape = when (iconStyle) {
+                        ThemeIconStyle.FILLED_CIRCLE -> CircleShape
+                        ThemeIconStyle.SHARP_TILE -> RoundedCornerShape(6.dp)
+                        else -> RoundedCornerShape(14.dp)
+                    }
                     Surface(
-                        onClick = tab.onClick,
-                        color = if (tab.selected) PlexoCrimson else ElevatedSlate.copy(alpha = 0.85f),
+                        onClick = { actionsExpanded = !actionsExpanded },
+                        color = if (actionsExpanded) PlexoCrimson else ElevatedSlate.copy(alpha = 0.92f),
                         border = BorderStroke(
-                            width = 1.dp,
-                            color = if (tab.selected) RoyalGold.copy(alpha = 0.85f) else BorderSubtle,
+                            width = 1.2.dp,
+                            color = if (actionsExpanded) RoyalGold else themeSpec.secondary.copy(alpha = 0.65f),
                         ),
-                        shape = MaterialTheme.shapes.medium,
+                        shape = toggleShape,
                         modifier = Modifier
-                            .tvFocusHighlight(MaterialTheme.shapes.medium)
-                            .testTag(tab.testTag),
+                            .align(Alignment.CenterEnd)
+                            .heightIn(min = 48.dp)
+                            .tvFocusHighlight(toggleShape, borderColor = RoyalGold)
+                            .testTag("topbar_actions_toggle_button"),
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
+                            if (unreadNotifications > 0 && !actionsExpanded) {
+                                BadgedBox(
+                                    badge = {
+                                        Badge(containerColor = PlexoCrimson) {
+                                            Text(unreadNotifications.toString(), color = Color.White)
+                                        }
+                                    },
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Apps,
+                                        contentDescription = strings.topBarMenuOpenDesc,
+                                        tint = RoyalGold,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            } else {
+                                Icon(
+                                    imageVector = if (actionsExpanded) Icons.Default.Close else Icons.Default.Apps,
+                                    contentDescription = if (actionsExpanded) strings.topBarMenuCloseDesc else strings.topBarMenuOpenDesc,
+                                    tint = if (actionsExpanded) Color.White else RoyalGold,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
                             Icon(
-                                imageVector = tab.icon,
-                                contentDescription = tab.label,
-                                tint = if (tab.selected) Color.White else RoyalGold,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Spacer(modifier = Modifier.width(5.dp))
-                            Text(
-                                text = tab.label,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (tab.selected) Color.White else TextPrimary,
-                                fontWeight = if (tab.selected) FontWeight.Bold else FontWeight.Medium,
-                                maxLines = 1,
+                                imageVector = if (actionsExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                                contentDescription = null,
+                                tint = if (actionsExpanded) Color.White else TextSecondary,
+                                modifier = Modifier.size(18.dp),
                             )
                         }
                     }
                 }
+
+                // Centered top navigation strip on narrower portrait screens (< 740dp)
+                if (showStackedCenteredNav) {
+                    CenteredTopNavTabStrip(
+                        navTabs = navTabs,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
             }
         }
 
-        Row(
-            modifier = Modifier
-                .then(if (!showNavTabs || navTabs.isEmpty()) Modifier.weight(1f) else Modifier)
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.End),
-            verticalAlignment = Alignment.CenterVertically,
+        // Collapsible drawer containing all top-bar buttons when opened
+        AnimatedVisibility(
+            visible = actionsExpanded,
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut(),
         ) {
-            CompactTopBarIconAction(
-                icon = Icons.Default.Search,
-                contentDescription = strings.navSearch,
-                tint = TextPrimary,
-                iconStyle = iconStyle,
-                testTag = "nav_search",
-                onClick = onOpenSearch,
-            )
-
-            if (onVoiceSearch != null) {
-                CompactTopBarIconAction(
-                    icon = Icons.Default.Mic,
-                    contentDescription = strings.voiceSearchLabel,
-                    tint = PlexoCrimson,
-                    iconStyle = iconStyle,
-                    testTag = "topbar_voice_search_button",
-                    onClick = onVoiceSearch,
-                )
-            }
-
-            CompactTopBarIconAction(
-                icon = Icons.Default.QrCode2,
-                contentDescription = strings.qrPairingTitle,
-                tint = TextPrimary,
-                iconStyle = iconStyle,
-                testTag = "topbar_qr_button",
-                onClick = onOpenQrPairing,
-            )
-
-            CompactTopBarIconAction(
-                icon = Icons.Default.Share,
-                contentDescription = strings.shareLinkAction,
-                tint = LiveEmerald,
-                iconStyle = iconStyle,
-                testTag = "topbar_share_qr_button",
-                onClick = onOpenShareAppQr,
-            )
-
-            if (onOpenScreenCast != null) {
-                CompactTopBarIconAction(
-                    icon = Icons.Default.Cast,
-                    contentDescription = strings.screenCastTitle,
-                    tint = ElectricSky,
-                    iconStyle = iconStyle,
-                    testTag = "topbar_cast_tv_button",
-                    onClick = onOpenScreenCast,
-                )
-            }
-
-            CompactTopBarIconAction(
-                icon = Icons.Default.Download,
-                contentDescription = strings.navDownloads,
-                tint = ElectricSky,
-                iconStyle = iconStyle,
-                testTag = "topbar_downloads_button",
-                onClick = onOpenDownloads,
-            )
-
-            CompactTopBarIconAction(
-                icon = Icons.Default.Notifications,
-                contentDescription = strings.notificationsTitle,
-                tint = TextPrimary,
-                iconStyle = iconStyle,
-                badgeCount = unreadNotifications,
-                testTag = "notifications_button",
-                onClick = onOpenNotifications,
-            )
-
-            CompactTopBarIconAction(
-                icon = Icons.Default.SwapHoriz,
-                contentDescription = strings.switchServerQuickLabel,
-                tint = RoyalGold,
-                iconStyle = iconStyle,
-                testTag = "topbar_switch_server_button",
-                onClick = onSwitchServer,
-            )
-
-            CompactTopBarIconAction(
-                icon = Icons.Default.Settings,
-                contentDescription = strings.appSettingsTitle,
-                tint = RoyalGold,
-                iconStyle = iconStyle,
-                testTag = "app_settings_button",
-                onClick = onOpenSettings,
-            )
-
-            CompactTopBarIconAction(
-                icon = Icons.Default.PowerSettingsNew,
-                contentDescription = strings.exitAppButton,
-                tint = ErrorRose,
-                iconStyle = iconStyle,
-                testTag = "topbar_exit_app_button",
-                onClick = onExitApp,
-            )
-
-            Spacer(modifier = Modifier.width(2.dp))
-
-            IconButton(
-                onClick = onOpenProfileSwitcher,
+            Surface(
+                color = MidnightSurface.copy(alpha = 0.97f),
+                border = BorderStroke(1.2.dp, themeSpec.secondary.copy(alpha = 0.45f)),
+                shape = MaterialTheme.shapes.large,
                 modifier = Modifier
-                    .size(48.dp)
-                    .tvFocusHighlight(avatarShape)
-                    .testTag("profile_switcher_pill"),
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                    .testTag("topbar_actions_panel"),
             ) {
-                Surface(
-                    color = ElevatedSlate,
-                    border = BorderStroke(1.4.dp, themeSpec.secondary.copy(alpha = 0.7f)),
-                    shape = avatarShape,
-                    modifier = Modifier.size(36.dp),
+                FlowRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Box(
-                            modifier = Modifier
-                                .size(28.dp)
-                                .clip(avatarShape)
-                                .background(Color(activeProfile?.avatarColorHex ?: 0xFFFF2E55)),
-                            contentAlignment = Alignment.Center,
+                    Surface(
+                        onClick = {
+                            actionsExpanded = false
+                            onOpenProfileSwitcher()
+                        },
+                        color = ElevatedSlate.copy(alpha = 0.92f),
+                        border = BorderStroke(1.2.dp, themeSpec.secondary.copy(alpha = 0.65f)),
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .tvFocusHighlight(MaterialTheme.shapes.medium, borderColor = themeSpec.secondary)
+                            .testTag("profile_switcher_pill"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Text(activeProfile?.avatarEmoji ?: "🎬", style = MaterialTheme.typography.labelMedium)
+                            Box(
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(avatarShape)
+                                    .background(Color(activeProfile?.avatarColorHex ?: 0xFFFF2E55)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(activeProfile?.avatarEmoji ?: "🎬", style = MaterialTheme.typography.labelMedium)
+                            }
+                            Text(
+                                text = activeProfile?.name?.takeIf { it.isNotBlank() } ?: strings.navProfile,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = TextPrimary,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
+
+                    TopBarMenuActionPill(
+                        icon = Icons.Default.Search,
+                        label = strings.navSearch,
+                        tint = TextPrimary,
+                        iconStyle = iconStyle,
+                        testTag = "nav_search",
+                        onClick = {
+                            actionsExpanded = false
+                            onOpenSearch()
+                        },
+                    )
+
+                    if (onVoiceSearch != null) {
+                        TopBarMenuActionPill(
+                            icon = Icons.Default.Mic,
+                            label = strings.voiceSearchLabel,
+                            tint = PlexoCrimson,
+                            iconStyle = iconStyle,
+                            testTag = "topbar_voice_search_button",
+                            onClick = {
+                                actionsExpanded = false
+                                onVoiceSearch()
+                            },
+                        )
+                    }
+
+                    TopBarMenuActionPill(
+                        icon = Icons.Default.QrCode2,
+                        label = strings.qrShowTab,
+                        tint = TextPrimary,
+                        iconStyle = iconStyle,
+                        testTag = "topbar_qr_button",
+                        onClick = {
+                            actionsExpanded = false
+                            onOpenQrPairing()
+                        },
+                    )
+
+                    TopBarMenuActionPill(
+                        icon = Icons.Default.Share,
+                        label = strings.shareLinkAction,
+                        tint = LiveEmerald,
+                        iconStyle = iconStyle,
+                        testTag = "topbar_share_qr_button",
+                        onClick = {
+                            actionsExpanded = false
+                            onOpenShareAppQr()
+                        },
+                    )
+
+                    if (onOpenScreenCast != null) {
+                        TopBarMenuActionPill(
+                            icon = Icons.Default.Cast,
+                            label = if (strings.isArabic) "بث للشاشة" else "Cast TV",
+                            tint = ElectricSky,
+                            iconStyle = iconStyle,
+                            testTag = "topbar_cast_tv_button",
+                            onClick = {
+                                actionsExpanded = false
+                                onOpenScreenCast()
+                            },
+                        )
+                    }
+
+                    TopBarMenuActionPill(
+                        icon = Icons.Default.Download,
+                        label = strings.navDownloads,
+                        tint = ElectricSky,
+                        iconStyle = iconStyle,
+                        testTag = "topbar_downloads_button",
+                        onClick = {
+                            actionsExpanded = false
+                            onOpenDownloads()
+                        },
+                    )
+
+                    TopBarMenuActionPill(
+                        icon = Icons.Default.Notifications,
+                        label = if (strings.isArabic) "الإشعارات" else "Alerts",
+                        tint = TextPrimary,
+                        iconStyle = iconStyle,
+                        badgeCount = unreadNotifications,
+                        testTag = "notifications_button",
+                        onClick = {
+                            actionsExpanded = false
+                            onOpenNotifications()
+                        },
+                    )
+
+                    TopBarMenuActionPill(
+                        icon = Icons.Default.SwapHoriz,
+                        label = strings.switchServerQuickLabel,
+                        tint = RoyalGold,
+                        iconStyle = iconStyle,
+                        testTag = "topbar_switch_server_button",
+                        onClick = {
+                            actionsExpanded = false
+                            onSwitchServer()
+                        },
+                    )
+
+                    TopBarMenuActionPill(
+                        icon = Icons.Default.Settings,
+                        label = strings.appSettingsTitle,
+                        tint = RoyalGold,
+                        iconStyle = iconStyle,
+                        testTag = "app_settings_button",
+                        onClick = {
+                            actionsExpanded = false
+                            onOpenSettings()
+                        },
+                    )
+
+                    TopBarMenuActionPill(
+                        icon = Icons.Default.PowerSettingsNew,
+                        label = strings.exitAppButton,
+                        tint = ErrorRose,
+                        iconStyle = iconStyle,
+                        testTag = "topbar_exit_app_button",
+                        onClick = {
+                            actionsExpanded = false
+                            onExitApp()
+                        },
+                    )
                 }
             }
         }
-        }
+
         Box(
             modifier = Modifier
                 .fillMaxWidth()

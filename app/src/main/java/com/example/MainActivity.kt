@@ -1249,9 +1249,7 @@ fun PlexoRootApp(
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                 val activeThemeSpec = LocalPlexoPalette.current
                 val navPlacement = activeThemeSpec.navPlacement
-                val isWideScreen = isTvDevice || maxWidth >= 600.dp
-                val showInlineTopNavTabs = navPlacement == ThemeNavPlacement.TOP_PILL && isWideScreen
-                val showCompactTopNavStrip = navPlacement == ThemeNavPlacement.TOP_PILL && !isWideScreen
+                val showTopNavTabs = navPlacement == ThemeNavPlacement.TOP_PILL
                 val showBottomFloatNav = navPlacement == ThemeNavPlacement.BOTTOM_FLOAT_BAR
                 val showSideRailNav = navPlacement == ThemeNavPlacement.SIDE_RAIL
 
@@ -1325,7 +1323,7 @@ fun PlexoRootApp(
                             activeProfile = activeProfile,
                             unreadNotifications = unreadCount,
                             navTabs = topNavItems,
-                            showNavTabs = showInlineTopNavTabs,
+                            showNavTabs = showTopNavTabs,
                             onOpenSearch = {
                                 if (showSearchScreen) {
                                     closeSmartSearch()
@@ -1350,58 +1348,6 @@ fun PlexoRootApp(
                             onSwitchServer = performLogout,
                             onExitApp = performExitApp,
                         )
-
-                        if (showCompactTopNavStrip) {
-                            val compactNavScrollState = rememberScrollState()
-                            LaunchedEffect(layoutDirection, showCompactTopNavStrip) {
-                                compactNavScrollState.scrollTo(0)
-                            }
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(MidnightSurface.copy(alpha = 0.7f))
-                                    .horizontalScroll(compactNavScrollState)
-                                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                topNavItems.forEach { tab ->
-                                    Surface(
-                                        onClick = tab.onClick,
-                                        color = if (tab.selected) PlexoCrimson else ElevatedSlate,
-                                        border = BorderStroke(
-                                            1.dp,
-                                            if (tab.selected) RoyalGold else BorderSubtle,
-                                        ),
-                                        shape = MaterialTheme.shapes.large,
-                                        modifier = Modifier
-                                            .heightIn(min = 48.dp)
-                                            .tvFocusHighlight(MaterialTheme.shapes.large)
-                                            .testTag(tab.testTag),
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        ) {
-                                            Icon(
-                                                imageVector = tab.icon,
-                                                contentDescription = tab.label,
-                                                tint = if (tab.selected) Color.White else RoyalGold,
-                                                modifier = Modifier.size(16.dp),
-                                            )
-                                            Text(
-                                                text = tab.label,
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = if (tab.selected) Color.White else TextPrimary,
-                                                fontWeight = if (tab.selected) FontWeight.Bold else FontWeight.Medium,
-                                                maxLines = 1,
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
 
                         Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
                             if (showSideRailNav) {
