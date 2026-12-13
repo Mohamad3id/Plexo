@@ -70,6 +70,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -121,6 +122,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @OptIn(UnstableApi::class)
@@ -202,6 +204,8 @@ fun LiveTvScreen(
             ?: initialChannelId?.let { id -> channels.firstOrNull { it.id == id }?.categoryName?.trim() }
     }
 
+    val liveScrollScope = rememberCoroutineScope()
+    var bouquetSwitchNonce by remember { mutableIntStateOf(0) }
     var selectedCategory by remember(strings.allLabel, savedChannelFallbackCat) {
         val validCat = savedChannelFallbackCat?.takeIf { cat -> bouquetEntries.any { it.first == cat } }
         mutableStateOf(validCat ?: strings.allLabel)
@@ -281,10 +285,23 @@ fun LiveTvScreen(
             cursorState?.hasInitializedScroll = true
         }
     }
+    LaunchedEffect(bouquetSwitchNonce, filtered) {
+        if (bouquetSwitchNonce > 0) {
+            runCatching { channelListState.scrollToItem(0) }
+        }
+    }
 
     var isPreviewMuted by remember { mutableStateOf(false) }
 
-    val isUltra4k = playerEngine == PlayerEngineMode.ULTRA_4K
+    val isUltra4k = PlexoPlayerFactory.resolveOptimalEngine(
+        preferredEngine = playerEngine,
+        qualityLabel = currentChannel?.qualityLabel.orEmpty(),
+        title = currentChannel?.title.orEmpty(),
+        categoryName = currentChannel?.categoryName.orEmpty(),
+        streamUrl = currentChannel?.streamUrl.orEmpty(),
+        isLive = true,
+        isOffline = false,
+    ) == PlayerEngineMode.ULTRA_4K
     var isTransitioningToFullscreen by remember { mutableStateOf(false) }
     // Lightweight dedicated Live Preview Player (released immediately before fullscreen or on dispose)
     val previewController = remember(context, isUltra4k) {
@@ -642,6 +659,18 @@ fun LiveTvScreen(
                                             onRequestUnlockCategory(key)
                                         } else {
                                             selectedCategory = key
+                                            val firstInBouquet = when (key) {
+                                                favFilterKey -> visibleChannels.firstOrNull { it.id in favoriteIds }
+                                                strings.allLabel -> visibleChannels.firstOrNull()
+                                                else -> channels.firstOrNull { it.categoryName.trim() == key }
+                                            }
+                                            if (firstInBouquet != null && firstInBouquet.id != previewChannelId) {
+                                                previewChannelId = firstInBouquet.id
+                                            }
+                                            bouquetSwitchNonce++
+                                            liveScrollScope.launch {
+                                                runCatching { channelListState.scrollToItem(0) }
+                                            }
                                         }
                                     },
                                     color = if (selected) PlexoCrimson.copy(alpha = 0.72f) else MidnightSurface.copy(alpha = 0.40f),

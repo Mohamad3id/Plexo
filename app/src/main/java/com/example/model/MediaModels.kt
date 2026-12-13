@@ -50,6 +50,7 @@ enum class OriginRegion {
 }
 
 enum class PlayerEngineMode {
+    AUTO,
     ULTRA_4K,
     EXOPLAYER,
     VLC,
@@ -147,6 +148,7 @@ data class PlaybackConfig(
     val nextEpisodeUrl: String? = null,
     val nextEpisodeId: String? = null,
     val isTrailerPreview: Boolean = false,
+    val qualityLabel: String = "",
 )
 
 data class EpgProgram(
@@ -345,6 +347,8 @@ data class WorldSportsEvent(
     val leagueSlug: String = "",
     val isArabEvent: Boolean = false,
     val isCompleted: Boolean = false,
+    val isTodayEvent: Boolean = false,
+    val broadcastNetworks: List<String> = emptyList(),
 )
 
 enum class PlexoAppTheme {

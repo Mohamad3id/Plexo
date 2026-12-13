@@ -4,6 +4,7 @@ import android.app.ActivityManager
 import android.content.Context
 import android.net.Uri
 import com.example.data.network.MediaGroupingUtils
+import com.example.model.PlayerEngineMode
 import java.util.Locale
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
@@ -181,8 +182,8 @@ object PlexoPlayerFactory {
                     isMidRam -> 70_000
                     else -> 45_000
                 },
-                playbackBufferMs = 750,
-                rebufferBufferMs = 1_800,
+                playbackBufferMs = 550,
+                rebufferBufferMs = 1_500,
                 backBufferMs = if (isLowRam) 6_000 else 12_000,
                 targetBufferBytes = when {
                     isHighRam -> 48 * 1024 * 1024
@@ -190,7 +191,7 @@ object PlexoPlayerFactory {
                     else -> 16 * 1024 * 1024
                 },
                 maxRetryCount = 8,
-                liveTargetOffsetMs = 3_000L,
+                liveTargetOffsetMs = 2_200L,
                 connectTimeoutSec = 20L,
                 readTimeoutSec = 55L,
                 maxRequests = if (isHighRam) 32 else 20,
@@ -205,34 +206,76 @@ object PlexoPlayerFactory {
         } else {
             PlayerTuningSpec(
                 ultra4kMode = false,
-                minBufferMs = if (isLowRam) 10_000 else 16_000,
+                minBufferMs = if (isLowRam) 8_000 else 12_000,
                 maxBufferMs = when {
-                    isHighRam -> 75_000
-                    isMidRam -> 55_000
-                    else -> 35_000
+                    isHighRam -> 55_000
+                    isMidRam -> 42_000
+                    else -> 28_000
                 },
-                playbackBufferMs = 1_200,
-                rebufferBufferMs = 2_800,
-                backBufferMs = 5_000,
+                playbackBufferMs = 650,
+                rebufferBufferMs = 1_600,
+                backBufferMs = 4_000,
                 targetBufferBytes = when {
-                    isHighRam -> 28 * 1024 * 1024
-                    isMidRam -> 18 * 1024 * 1024
-                    else -> 12 * 1024 * 1024
+                    isHighRam -> 24 * 1024 * 1024
+                    isMidRam -> 16 * 1024 * 1024
+                    else -> 10 * 1024 * 1024
                 },
                 maxRetryCount = 4,
-                liveTargetOffsetMs = 4_000L,
-                connectTimeoutSec = 18L,
-                readTimeoutSec = 45L,
-                maxRequests = 16,
-                maxRequestsPerHost = 6,
+                liveTargetOffsetMs = 2_500L,
+                connectTimeoutSec = 14L,
+                readTimeoutSec = 35L,
+                maxRequests = 18,
+                maxRequestsPerHost = 8,
                 preferredVideoMimeTypes = listOf(
+                    MimeTypes.VIDEO_H264,
                     MimeTypes.VIDEO_H265,
                     MimeTypes.VIDEO_AV1,
-                    MimeTypes.VIDEO_H264,
                     MimeTypes.VIDEO_VP9,
                 ),
             )
         }
+    }
+
+    fun resolveOptimalEngine(
+        preferredEngine: PlayerEngineMode,
+        qualityLabel: String,
+        title: String,
+        categoryName: String,
+        streamUrl: String,
+        isLive: Boolean,
+        isOffline: Boolean = false,
+    ): PlayerEngineMode {
+        if (preferredEngine != PlayerEngineMode.AUTO) return preferredEngine
+
+        val lowerUrl = streamUrl.trim().lowercase(java.util.Locale.ROOT)
+        val combinedMeta = "$qualityLabel $title $categoryName $lowerUrl".lowercase(java.util.Locale.ROOT)
+
+        // Legacy/exotic protocols & containers where LibVLC demuxing/codecs outperform Media3
+        val legacyVlcSchemes = listOf("rtmp://", "rtmps://", "rtsp://", "mms://", "udp://", "rtp://")
+        val legacyVlcExts = listOf(".avi", ".flv", ".wmv", ".rmvb", ".divx", ".vob", ".mpg", ".mpeg", ".m2ts", ".asf")
+        if (legacyVlcSchemes.any { lowerUrl.startsWith(it) } ||
+            legacyVlcExts.any { lowerUrl.substringBefore('?').endsWith(it) }
+        ) {
+            return PlayerEngineMode.VLC
+        }
+
+        // Ultra-high resolution / HDR / HEVC / AV1 streams -> Ultra 4K Hardware Pipeline
+        val ultraTokens = listOf(
+            "8k", "4320", "4k", "2160", "uhd", "ultra hd", "ultrahd",
+            "hdr10", "hdr+", "dolby vision", "dovi", "hevc", "h265", "h.265", "x265", "av1"
+        )
+        val isUltraResolution = ultraTokens.any { token ->
+            when (token) {
+                "4k", "8k", "av1" -> Regex("(^|[^a-z0-9])$token([^a-z0-9]|$)").containsMatchIn(combinedMeta)
+                else -> combinedMeta.contains(token)
+            }
+        }
+        if (isUltraResolution) {
+            return PlayerEngineMode.ULTRA_4K
+        }
+
+        // Standard FHD 1080p, HD 720p, SD, and Live IPTV HLS/TS -> Fast-Start ExoPlayer
+        return PlayerEngineMode.EXOPLAYER
     }
 
     fun create(context: Context, ultra4kMode: Boolean = false): ExoPlayer =

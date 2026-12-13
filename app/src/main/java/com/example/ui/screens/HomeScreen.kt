@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -87,6 +88,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -96,8 +98,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.example.data.local.ServerConnectionEntity
 import com.example.data.local.WatchHistoryEntity
+import com.example.data.network.WorldSportsService
 import com.example.data.translation.LocalMetadataTranslator
 import com.example.localization.PlexoStrings
 import com.example.model.AppUpdateInfo
@@ -166,6 +170,9 @@ fun HomeScreen(
     weatherInfo: WeatherInfo? = null,
     appUpdateInfo: AppUpdateInfo? = null,
     onRefreshWeather: () -> Unit = {},
+    isRefreshingServer: Boolean = false,
+    refreshServerMessage: String? = null,
+    onRefreshServerCatalog: () -> Unit = {},
     onOpenAppUpdateDialog: () -> Unit = {},
     onSelectMedia: (String) -> Unit,
     onPlayNow: (MediaItem) -> Unit,
@@ -216,7 +223,17 @@ fun HomeScreen(
     val pickedMoviesRowState = cursorState?.pickedMoviesRowState ?: rememberLazyListState()
     val pickedSeriesRowState = cursorState?.pickedSeriesRowState ?: rememberLazyListState()
     val favRowState = cursorState?.favRowState ?: rememberLazyListState()
-    var selectedSportCategory by remember { mutableStateOf(SportCategory.ALL) }
+    var localSportCategory by remember { mutableStateOf(cursorState?.selectedSportCategory ?: SportCategory.ALL) }
+    val selectedSportCategory = cursorState?.selectedSportCategory ?: localSportCategory
+    val setSportCategory: (SportCategory) -> Unit = { next ->
+        if (cursorState != null) cursorState.selectedSportCategory = next else localSportCategory = next
+    }
+    var localSportsWindow by remember { mutableIntStateOf(cursorState?.selectedSportsWindow ?: 0) }
+    val selectedSportsWindow = cursorState?.selectedSportsWindow ?: localSportsWindow
+    val setSportsWindow: (Int) -> Unit = { next ->
+        if (cursorState != null) cursorState.selectedSportsWindow = next else localSportsWindow = next
+    }
+    var selectedBroadcastEvent by remember { mutableStateOf<WorldSportsEvent?>(null) }
 
     val savedHomeFocusKey = cursorState?.lastFocusedKey ?: lastFocusedKey
     val rememberHomeFocus: (String) -> Unit = { key ->
@@ -227,13 +244,14 @@ fun HomeScreen(
         when {
             isSportsMode -> "sport_cat_all"
             featuredPool.isNotEmpty() -> "hero_watch_button"
-            else -> "home_speed_test_chip"
+            else -> "home_refresh_server_chip"
         }
     } else null
     val (activeRestoreKey, restoreFocusRequester) = rememberOneShotFocusRestorer(
-        sessionKey = "${effectiveKidsMode}_${profileMode.name}_${featuredPool.isNotEmpty()}",
+        sessionKey = "${effectiveKidsMode}_${profileMode.name}",
         savedFocusKey = savedHomeFocusKey,
         defaultFocusKey = defaultHomeFocus,
+        isReady = catalog.isNotEmpty() || featuredPool.isNotEmpty() || isSportsMode,
     )
 
     LazyColumn(
@@ -311,12 +329,16 @@ fun HomeScreen(
                         }
                         Spacer(modifier = Modifier.width(8.dp))
                         OutlinedButton(
-                            onClick = onSwitchWatchingMode,
+                            onClick = {
+                                rememberHomeFocus("home_switch_mode_button")
+                                onSwitchWatchingMode()
+                            },
                             border = BorderStroke(1.dp, accent.copy(alpha = 0.7f)),
                             shape = RoundedCornerShape(12.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
+                                .rememberPageFocus("home_switch_mode_button", activeRestoreKey, restoreFocusRequester, rememberHomeFocus)
                                 .tvFocusHighlight(RoundedCornerShape(12.dp))
                                 .testTag("home_switch_mode_button"),
                         ) {
@@ -421,6 +443,67 @@ fun HomeScreen(
                     }
                 }
 
+                // Refresh Server Catalog Chip
+                item(key = "status_refresh_server") {
+                    Surface(
+                        onClick = {
+                            rememberHomeFocus("home_refresh_server_chip")
+                            if (!isRefreshingServer) {
+                                onRefreshServerCatalog()
+                            }
+                        },
+                        color = MidnightSurface,
+                        border = BorderStroke(1.dp, LiveEmerald.copy(alpha = 0.55f)),
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .rememberPageFocus("home_refresh_server_chip", activeRestoreKey, restoreFocusRequester, rememberHomeFocus)
+                            .tvFocusHighlight(MaterialTheme.shapes.medium)
+                            .testTag("home_refresh_server_chip"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            if (isRefreshingServer) {
+                                CircularProgressIndicator(
+                                    color = LiveEmerald,
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.2.dp,
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Default.Refresh,
+                                    contentDescription = strings.homeRefreshServerAction,
+                                    tint = LiveEmerald,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                            Column {
+                                Text(
+                                    text = strings.homeRefreshServerAction,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = TextPrimary,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                )
+                                Text(
+                                    text = when {
+                                        isRefreshingServer -> strings.homeRefreshingServerSubtitle
+                                        !refreshServerMessage.isNullOrBlank() -> refreshServerMessage
+                                        else -> strings.homeRefreshServerSubtitle
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = LiveEmerald,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+
                 // Switch Watching Mode ("من يشاهد الآن؟")
                 item(key = "status_switch_mode") {
                     HomeInfoChip(
@@ -486,12 +569,16 @@ fun HomeScreen(
                 ) {
                     item(key = "sports_jump_live") {
                         Button(
-                            onClick = onSeeAllLive,
+                            onClick = {
+                                rememberHomeFocus("sports_quick_live_btn")
+                                onSeeAllLive()
+                            },
                             colors = ButtonDefaults.buttonColors(containerColor = ElectricSky.copy(alpha = 0.2f), contentColor = TextPrimary),
                             border = BorderStroke(1.dp, ElectricSky.copy(alpha = 0.7f)),
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
+                                .rememberPageFocus("sports_quick_live_btn", activeRestoreKey, restoreFocusRequester, rememberHomeFocus)
                                 .tvFocusHighlight(RoundedCornerShape(14.dp))
                                 .testTag("sports_quick_live_btn"),
                         ) {
@@ -502,12 +589,16 @@ fun HomeScreen(
                     }
                     item(key = "sports_jump_movies") {
                         Button(
-                            onClick = onSeeAllMovies,
+                            onClick = {
+                                rememberHomeFocus("sports_quick_movies_btn")
+                                onSeeAllMovies()
+                            },
                             colors = ButtonDefaults.buttonColors(containerColor = LiveEmerald.copy(alpha = 0.18f), contentColor = TextPrimary),
                             border = BorderStroke(1.dp, LiveEmerald.copy(alpha = 0.7f)),
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
+                                .rememberPageFocus("sports_quick_movies_btn", activeRestoreKey, restoreFocusRequester, rememberHomeFocus)
                                 .tvFocusHighlight(RoundedCornerShape(14.dp))
                                 .testTag("sports_quick_movies_btn"),
                         ) {
@@ -518,12 +609,16 @@ fun HomeScreen(
                     }
                     item(key = "sports_jump_series") {
                         Button(
-                            onClick = onSeeAllSeries,
+                            onClick = {
+                                rememberHomeFocus("sports_quick_series_btn")
+                                onSeeAllSeries()
+                            },
                             colors = ButtonDefaults.buttonColors(containerColor = RoyalGold.copy(alpha = 0.18f), contentColor = TextPrimary),
                             border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.7f)),
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
+                                .rememberPageFocus("sports_quick_series_btn", activeRestoreKey, restoreFocusRequester, rememberHomeFocus)
                                 .tvFocusHighlight(RoundedCornerShape(14.dp))
                                 .testTag("sports_quick_series_btn"),
                         ) {
@@ -536,9 +631,18 @@ fun HomeScreen(
             }
 
             item(key = "world_sports_hub") {
-                val filteredSports = remember(worldSportsEvents, selectedSportCategory) {
+                val categoryScopedEvents = remember(worldSportsEvents, selectedSportCategory) {
                     if (selectedSportCategory == SportCategory.ALL) worldSportsEvents
                     else worldSportsEvents.filter { it.category == selectedSportCategory }
+                }
+                val filteredSports = remember(categoryScopedEvents, selectedSportsWindow) {
+                    val base = when (selectedSportsWindow) {
+                        1 -> categoryScopedEvents.filter { it.isTodayEvent || it.isLiveNow }
+                        2 -> categoryScopedEvents.filter { !it.isCompleted }
+                        3 -> categoryScopedEvents.filter { it.isCompleted }
+                        else -> categoryScopedEvents
+                    }
+                    if (base.isEmpty() && selectedSportsWindow != 0) categoryScopedEvents else base
                 }
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MidnightSurface.copy(alpha = 0.94f)),
@@ -597,11 +701,15 @@ fun HomeScreen(
                                 }
                             }
                             IconButton(
-                                onClick = onRefreshWorldSports,
+                                onClick = {
+                                    rememberHomeFocus("world_sports_refresh_button")
+                                    onRefreshWorldSports()
+                                },
                                 modifier = Modifier
                                     .size(48.dp)
                                     .clip(CircleShape)
                                     .background(ElevatedSlate)
+                                    .rememberPageFocus("world_sports_refresh_button", activeRestoreKey, restoreFocusRequester, rememberHomeFocus)
                                     .tvFocusHighlight(CircleShape)
                                     .testTag("world_sports_refresh_button"),
                             ) {
@@ -623,13 +731,18 @@ fun HomeScreen(
                                     modifier = Modifier.testTag("followed_teams_strip"),
                                 ) {
                                     items(followedTeams, key = { "${it.leagueSlug}_${it.teamId}_${it.teamName}" }) { team ->
+                                        val teamChipKey = "followed_team_chip_${team.teamId}_${team.leagueSlug}"
                                         Surface(
-                                            onClick = { onOpenTeamDetails(team) },
+                                            onClick = {
+                                                rememberHomeFocus(teamChipKey)
+                                                onOpenTeamDetails(team)
+                                            },
                                             color = ElevatedSlate,
                                             border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.65f)),
                                             shape = RoundedCornerShape(14.dp),
                                             modifier = Modifier
                                                 .heightIn(min = 48.dp)
+                                                .rememberPageFocus(teamChipKey, activeRestoreKey, restoreFocusRequester, rememberHomeFocus)
                                                 .tvFocusHighlight(RoundedCornerShape(14.dp))
                                                 .testTag("followed_team_chip_${team.teamId}"),
                                         ) {
@@ -638,7 +751,11 @@ fun HomeScreen(
                                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                                             ) {
-                                                TeamLogoBadge(logoUrl = team.logoUrl, size = 24.dp)
+                                                TeamLogoBadge(
+                                                    logoUrl = team.logoUrl,
+                                                    teamName = team.displayName(strings.isArabic),
+                                                    size = 26.dp,
+                                                )
                                                 Text(
                                                     text = team.displayName(strings.isArabic),
                                                     style = MaterialTheme.typography.labelLarge,
@@ -678,7 +795,7 @@ fun HomeScreen(
                                 Surface(
                                     onClick = {
                                         rememberHomeFocus(catTag)
-                                        selectedSportCategory = sportCat
+                                        setSportCategory(sportCat)
                                     },
                                     color = if (catSelected) ElectricSky else ElevatedSlate,
                                     border = BorderStroke(1.dp, if (catSelected) RoyalGold else BorderSubtle),
@@ -697,6 +814,50 @@ fun HomeScreen(
                                             text = catLabel,
                                             style = MaterialTheme.typography.labelLarge,
                                             color = if (catSelected) ObsidianBlack else TextPrimary,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Schedule Window Filter Strip (All / Today / Upcoming / Results)
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.testTag("world_sports_window_strip"),
+                        ) {
+                            val windows = listOf(
+                                0 to strings.sportsWindowAll,
+                                1 to strings.sportsWindowToday,
+                                2 to strings.sportsWindowUpcoming,
+                                3 to strings.sportsWindowResults,
+                            )
+                            items(windows, key = { it.first }) { (winIdx, winLabel) ->
+                                val isWinSelected = selectedSportsWindow == winIdx
+                                val winTag = "sport_window_$winIdx"
+                                Surface(
+                                    onClick = {
+                                        rememberHomeFocus(winTag)
+                                        setSportsWindow(winIdx)
+                                    },
+                                    color = if (isWinSelected) LiveEmerald else MidnightSurface,
+                                    border = BorderStroke(1.dp, if (isWinSelected) RoyalGold else BorderSubtle),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .rememberPageFocus(winTag, activeRestoreKey, restoreFocusRequester, rememberHomeFocus)
+                                        .tvFocusHighlight(RoundedCornerShape(10.dp))
+                                        .testTag(winTag),
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    ) {
+                                        Text(
+                                            text = winLabel,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = if (isWinSelected) ObsidianBlack else TextPrimary,
                                             fontWeight = FontWeight.Bold,
                                             maxLines = 1,
                                         )
@@ -740,7 +901,9 @@ fun HomeScreen(
                                     Spacer(modifier = Modifier.width(8.dp))
                                     OutlinedButton(
                                         onClick = onRefreshWorldSports,
-                                        modifier = Modifier.heightIn(min = 48.dp),
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .tvFocusHighlight(RoundedCornerShape(12.dp)),
                                     ) {
                                         Text(strings.sportsRetryAction, color = ElectricSky)
                                     }
@@ -764,7 +927,9 @@ fun HomeScreen(
                                     Spacer(modifier = Modifier.width(8.dp))
                                     OutlinedButton(
                                         onClick = onRefreshWorldSports,
-                                        modifier = Modifier.heightIn(min = 48.dp),
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .tvFocusHighlight(RoundedCornerShape(12.dp)),
                                     ) {
                                         Text(strings.sportsRetryAction, color = ElectricSky)
                                     }
@@ -772,7 +937,9 @@ fun HomeScreen(
                             }
 
                             else -> {
-                                val followedIdsSet = remember(followedTeams) { followedTeams.map { "${it.leagueSlug}_${it.teamId}" }.toSet() }
+                                val followedIdsSet = remember(followedTeams) {
+                                    followedTeams.map { "${it.leagueSlug}_${it.teamId}" }.toSet()
+                                }
                                 LazyRow(
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     modifier = Modifier.testTag("world_sports_events_row"),
@@ -781,6 +948,7 @@ fun HomeScreen(
                                         val statusColor = when {
                                             event.isLiveNow -> PlexoCrimson
                                             event.isCompleted -> LiveEmerald
+                                            event.isTodayEvent -> ElectricSky
                                             else -> RoyalGold
                                         }
                                         val catEmoji = when (event.category) {
@@ -792,9 +960,9 @@ fun HomeScreen(
                                             SportCategory.COMBAT -> "🥊"
                                         }
                                         val hasMatchupTeams = event.homeTeamName.isNotBlank() && event.awayTeamName.isNotBlank()
-                                        val homeFollowTeam = if (event.homeTeamId.isNotBlank()) {
+                                        val homeFollowTeam = if (event.homeTeamName.isNotBlank()) {
                                             FollowedTeam(
-                                                teamId = event.homeTeamId,
+                                                teamId = event.homeTeamId.ifBlank { "name_${event.homeTeamName.lowercase(Locale.ROOT)}" },
                                                 teamName = event.homeTeamName,
                                                 teamNameAr = event.homeTeamName,
                                                 logoUrl = event.homeTeamLogo,
@@ -803,9 +971,9 @@ fun HomeScreen(
                                                 leagueName = event.leagueName,
                                             )
                                         } else null
-                                        val awayFollowTeam = if (event.awayTeamId.isNotBlank()) {
+                                        val awayFollowTeam = if (event.awayTeamName.isNotBlank()) {
                                             FollowedTeam(
-                                                teamId = event.awayTeamId,
+                                                teamId = event.awayTeamId.ifBlank { "name_${event.awayTeamName.lowercase(Locale.ROOT)}" },
                                                 teamName = event.awayTeamName,
                                                 teamNameAr = event.awayTeamName,
                                                 logoUrl = event.awayTeamLogo,
@@ -815,6 +983,7 @@ fun HomeScreen(
                                             )
                                         } else null
 
+                                        // Non-clickable Card container so D-pad lands directly on teams, follow buttons & details!
                                         Card(
                                             colors = CardDefaults.cardColors(containerColor = ElevatedSlate),
                                             border = BorderStroke(
@@ -823,9 +992,7 @@ fun HomeScreen(
                                             ),
                                             shape = RoundedCornerShape(16.dp),
                                             modifier = Modifier
-                                                .width(302.dp)
-                                                .tvFocusHighlight(RoundedCornerShape(16.dp))
-                                                .clickable { onSeeAllLive() }
+                                                .width(316.dp)
                                                 .testTag("sports_event_card_${event.id}"),
                                         ) {
                                             Column(
@@ -853,7 +1020,11 @@ fun HomeScreen(
                                                     ) {
                                                         Text(
                                                             text = event.statusBadge.ifBlank {
-                                                                if (event.isLiveNow) strings.sportsLiveNowBadge else strings.sportsScheduledBadge
+                                                                when {
+                                                                    event.isLiveNow -> strings.sportsLiveNowBadge
+                                                                    event.isTodayEvent -> strings.sportsTodayBadge
+                                                                    else -> strings.sportsScheduledBadge
+                                                                }
                                                             },
                                                             style = MaterialTheme.typography.labelSmall,
                                                             color = statusColor,
@@ -864,32 +1035,50 @@ fun HomeScreen(
                                                 }
 
                                                 if (hasMatchupTeams) {
+                                                    val homeBtnKey = "sport_team_home_${event.id}"
+                                                    val awayBtnKey = "sport_team_away_${event.id}"
                                                     Row(
                                                         modifier = Modifier.fillMaxWidth(),
                                                         verticalAlignment = Alignment.CenterVertically,
                                                         horizontalArrangement = Arrangement.SpaceBetween,
                                                     ) {
-                                                        // Home Club
-                                                        Column(
-                                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                                        // Home Club (Directly D-pad focusable for Stats, Schedule & Results)
+                                                        Surface(
+                                                            onClick = {
+                                                                rememberHomeFocus(homeBtnKey)
+                                                                homeFollowTeam?.let(onOpenTeamDetails)
+                                                            },
+                                                            enabled = homeFollowTeam != null,
+                                                            color = MidnightSurface.copy(alpha = 0.55f),
+                                                            border = BorderStroke(1.dp, BorderSubtle.copy(alpha = 0.6f)),
+                                                            shape = RoundedCornerShape(12.dp),
                                                             modifier = Modifier
                                                                 .weight(1f)
-                                                                .clip(RoundedCornerShape(10.dp))
-                                                                .clickable(enabled = homeFollowTeam != null) {
-                                                                    homeFollowTeam?.let(onOpenTeamDetails)
-                                                                }
-                                                                .padding(4.dp),
+                                                                .heightIn(min = 76.dp)
+                                                                .rememberPageFocus(homeBtnKey, activeRestoreKey, restoreFocusRequester, rememberHomeFocus)
+                                                                .tvFocusHighlight(RoundedCornerShape(12.dp), borderColor = RoyalGold)
+                                                                .testTag(homeBtnKey),
                                                         ) {
-                                                            TeamLogoBadge(logoUrl = event.homeTeamLogo, size = 34.dp)
-                                                            Spacer(modifier = Modifier.height(4.dp))
-                                                            Text(
-                                                                text = event.homeTeamName,
-                                                                style = MaterialTheme.typography.labelMedium,
-                                                                color = TextPrimary,
-                                                                fontWeight = FontWeight.Bold,
-                                                                maxLines = 1,
-                                                                overflow = TextOverflow.Ellipsis,
-                                                            )
+                                                            Column(
+                                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                                verticalArrangement = Arrangement.Center,
+                                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
+                                                            ) {
+                                                                TeamLogoBadge(
+                                                                    logoUrl = event.homeTeamLogo,
+                                                                    teamName = event.homeTeamName,
+                                                                    size = 38.dp,
+                                                                )
+                                                                Spacer(modifier = Modifier.height(4.dp))
+                                                                Text(
+                                                                    text = event.homeTeamName,
+                                                                    style = MaterialTheme.typography.labelMedium,
+                                                                    color = TextPrimary,
+                                                                    fontWeight = FontWeight.Bold,
+                                                                    maxLines = 1,
+                                                                    overflow = TextOverflow.Ellipsis,
+                                                                )
+                                                            }
                                                         }
 
                                                         // Center Score / VS
@@ -906,31 +1095,47 @@ fun HomeScreen(
                                                             )
                                                         }
 
-                                                        // Away Club
-                                                        Column(
-                                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                                        // Away Club (Directly D-pad focusable for Stats, Schedule & Results)
+                                                        Surface(
+                                                            onClick = {
+                                                                rememberHomeFocus(awayBtnKey)
+                                                                awayFollowTeam?.let(onOpenTeamDetails)
+                                                            },
+                                                            enabled = awayFollowTeam != null,
+                                                            color = MidnightSurface.copy(alpha = 0.55f),
+                                                            border = BorderStroke(1.dp, BorderSubtle.copy(alpha = 0.6f)),
+                                                            shape = RoundedCornerShape(12.dp),
                                                             modifier = Modifier
                                                                 .weight(1f)
-                                                                .clip(RoundedCornerShape(10.dp))
-                                                                .clickable(enabled = awayFollowTeam != null) {
-                                                                    awayFollowTeam?.let(onOpenTeamDetails)
-                                                                }
-                                                                .padding(4.dp),
+                                                                .heightIn(min = 76.dp)
+                                                                .rememberPageFocus(awayBtnKey, activeRestoreKey, restoreFocusRequester, rememberHomeFocus)
+                                                                .tvFocusHighlight(RoundedCornerShape(12.dp), borderColor = RoyalGold)
+                                                                .testTag(awayBtnKey),
                                                         ) {
-                                                            TeamLogoBadge(logoUrl = event.awayTeamLogo, size = 34.dp)
-                                                            Spacer(modifier = Modifier.height(4.dp))
-                                                            Text(
-                                                                text = event.awayTeamName,
-                                                                style = MaterialTheme.typography.labelMedium,
-                                                                color = TextPrimary,
-                                                                fontWeight = FontWeight.Bold,
-                                                                maxLines = 1,
-                                                                overflow = TextOverflow.Ellipsis,
-                                                            )
+                                                            Column(
+                                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                                verticalArrangement = Arrangement.Center,
+                                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
+                                                            ) {
+                                                                TeamLogoBadge(
+                                                                    logoUrl = event.awayTeamLogo,
+                                                                    teamName = event.awayTeamName,
+                                                                    size = 38.dp,
+                                                                )
+                                                                Spacer(modifier = Modifier.height(4.dp))
+                                                                Text(
+                                                                    text = event.awayTeamName,
+                                                                    style = MaterialTheme.typography.labelMedium,
+                                                                    color = TextPrimary,
+                                                                    fontWeight = FontWeight.Bold,
+                                                                    maxLines = 1,
+                                                                    overflow = TextOverflow.Ellipsis,
+                                                                )
+                                                            }
                                                         }
                                                     }
 
-                                                    // Follow & Team Stats Actions
+                                                    // Follow Actions + Explicit Stats & Results Trigger
                                                     if (homeFollowTeam != null || awayFollowTeam != null) {
                                                         Row(
                                                             modifier = Modifier.fillMaxWidth(),
@@ -938,15 +1143,21 @@ fun HomeScreen(
                                                         ) {
                                                             homeFollowTeam?.let { ht ->
                                                                 val isFollowed = "${ht.leagueSlug}_${ht.teamId}" in followedIdsSet
+                                                                val followHomeKey = "sport_follow_home_${event.id}"
                                                                 Surface(
-                                                                    onClick = { onToggleFollowTeam(ht) },
+                                                                    onClick = {
+                                                                        rememberHomeFocus(followHomeKey)
+                                                                        onToggleFollowTeam(ht)
+                                                                    },
                                                                     color = if (isFollowed) RoyalGold.copy(alpha = 0.22f) else MidnightSurface,
                                                                     border = BorderStroke(1.dp, if (isFollowed) RoyalGold else BorderSubtle),
                                                                     shape = RoundedCornerShape(10.dp),
                                                                     modifier = Modifier
                                                                         .weight(1f)
                                                                         .heightIn(min = 48.dp)
-                                                                        .tvFocusHighlight(RoundedCornerShape(10.dp)),
+                                                                        .rememberPageFocus(followHomeKey, activeRestoreKey, restoreFocusRequester, rememberHomeFocus)
+                                                                        .tvFocusHighlight(RoundedCornerShape(10.dp))
+                                                                        .testTag(followHomeKey),
                                                                 ) {
                                                                     Row(
                                                                         verticalAlignment = Alignment.CenterVertically,
@@ -972,15 +1183,21 @@ fun HomeScreen(
                                                             }
                                                             awayFollowTeam?.let { at ->
                                                                 val isFollowed = "${at.leagueSlug}_${at.teamId}" in followedIdsSet
+                                                                val followAwayKey = "sport_follow_away_${event.id}"
                                                                 Surface(
-                                                                    onClick = { onToggleFollowTeam(at) },
+                                                                    onClick = {
+                                                                        rememberHomeFocus(followAwayKey)
+                                                                        onToggleFollowTeam(at)
+                                                                    },
                                                                     color = if (isFollowed) RoyalGold.copy(alpha = 0.22f) else MidnightSurface,
                                                                     border = BorderStroke(1.dp, if (isFollowed) RoyalGold else BorderSubtle),
                                                                     shape = RoundedCornerShape(10.dp),
                                                                     modifier = Modifier
                                                                         .weight(1f)
                                                                         .heightIn(min = 48.dp)
-                                                                        .tvFocusHighlight(RoundedCornerShape(10.dp)),
+                                                                        .rememberPageFocus(followAwayKey, activeRestoreKey, restoreFocusRequester, rememberHomeFocus)
+                                                                        .tvFocusHighlight(RoundedCornerShape(10.dp))
+                                                                        .testTag(followAwayKey),
                                                                 ) {
                                                                     Row(
                                                                         verticalAlignment = Alignment.CenterVertically,
@@ -1005,6 +1222,39 @@ fun HomeScreen(
                                                                 }
                                                             }
                                                         }
+
+                                                        val primaryTeam = homeFollowTeam ?: awayFollowTeam
+                                                        if (primaryTeam != null) {
+                                                            val detailsBtnKey = "sport_details_${event.id}"
+                                                            Surface(
+                                                                onClick = {
+                                                                    rememberHomeFocus(detailsBtnKey)
+                                                                    onOpenTeamDetails(primaryTeam)
+                                                                },
+                                                                color = ElectricSky.copy(alpha = 0.14f),
+                                                                border = BorderStroke(1.dp, ElectricSky.copy(alpha = 0.65f)),
+                                                                shape = RoundedCornerShape(10.dp),
+                                                                modifier = Modifier
+                                                                    .fillMaxWidth()
+                                                                    .heightIn(min = 48.dp)
+                                                                    .rememberPageFocus(detailsBtnKey, activeRestoreKey, restoreFocusRequester, rememberHomeFocus)
+                                                                    .tvFocusHighlight(RoundedCornerShape(10.dp))
+                                                                    .testTag(detailsBtnKey),
+                                                            ) {
+                                                                Box(
+                                                                    contentAlignment = Alignment.Center,
+                                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                                                ) {
+                                                                    Text(
+                                                                        text = strings.sportsOpenTeamStatsHint,
+                                                                        style = MaterialTheme.typography.labelMedium,
+                                                                        color = ElectricSky,
+                                                                        fontWeight = FontWeight.Bold,
+                                                                        maxLines = 1,
+                                                                    )
+                                                                }
+                                                            }
+                                                        }
                                                     }
                                                 } else {
                                                     Text(
@@ -1025,6 +1275,55 @@ fun HomeScreen(
                                                             overflow = TextOverflow.Ellipsis,
                                                         )
                                                     }
+                                                }
+
+                                                val watchBroadcastKey = "sport_broadcast_channels_${event.id}"
+                                                Surface(
+                                                    onClick = {
+                                                        rememberHomeFocus(watchBroadcastKey)
+                                                        selectedBroadcastEvent = event
+                                                    },
+                                                    color = LiveEmerald.copy(alpha = 0.16f),
+                                                    border = BorderStroke(1.2.dp, LiveEmerald.copy(alpha = 0.78f)),
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .heightIn(min = 48.dp)
+                                                        .rememberPageFocus(watchBroadcastKey, activeRestoreKey, restoreFocusRequester, rememberHomeFocus)
+                                                        .tvFocusHighlight(RoundedCornerShape(10.dp), borderColor = RoyalGold)
+                                                        .testTag(watchBroadcastKey),
+                                                ) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.Center,
+                                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.LiveTv,
+                                                            contentDescription = null,
+                                                            tint = LiveEmerald,
+                                                            modifier = Modifier.size(18.dp),
+                                                        )
+                                                        Spacer(modifier = Modifier.width(6.dp))
+                                                        Text(
+                                                            text = strings.sportsWatchBroadcastAction,
+                                                            style = MaterialTheme.typography.labelLarge,
+                                                            color = LiveEmerald,
+                                                            fontWeight = FontWeight.ExtraBold,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                        )
+                                                    }
+                                                }
+
+                                                if (event.broadcastNetworks.isNotEmpty()) {
+                                                    Text(
+                                                        text = event.broadcastNetworks.take(3).joinToString(" • "),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = RoyalGold,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
                                                 }
 
                                                 val meta = listOfNotNull(
@@ -1064,18 +1363,12 @@ fun HomeScreen(
                 }
                 val isHeroWatched = hero.id in watchedIds
                 Card(
-                    onClick = {
-                        rememberHomeFocus("hero_card")
-                        onSelectMedia(hero.id)
-                    },
                     shape = MaterialTheme.shapes.extraLarge,
                     border = BorderStroke(1.2.dp, themeSpec.primary.copy(alpha = 0.55f)),
                     colors = CardDefaults.cardColors(containerColor = MidnightSurface),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 6.dp)
-                        .rememberPageFocus("hero_card", activeRestoreKey, restoreFocusRequester, rememberHomeFocus)
-                        .tvFocusHighlight(MaterialTheme.shapes.extraLarge, borderColor = themeSpec.secondary)
                         .testTag("home_featured_hero_card"),
                 ) {
                     Box(
@@ -1179,43 +1472,62 @@ fun HomeScreen(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        IconButton(
+                                        Surface(
                                             onClick = {
                                                 rememberHomeFocus("hero_prev_button")
                                                 updateHeroIndex((safeIndex - 1 + featuredPool.size) % featuredPool.size)
                                             },
+                                            color = ObsidianBlack.copy(alpha = 0.78f),
+                                            border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.55f)),
+                                            shape = CircleShape,
                                             modifier = Modifier
                                                 .size(48.dp)
-                                                .clip(CircleShape)
-                                                .background(ObsidianBlack.copy(alpha = 0.68f))
                                                 .rememberPageFocus("hero_prev_button", activeRestoreKey, restoreFocusRequester, rememberHomeFocus)
                                                 .tvFocusHighlight(CircleShape)
                                                 .testTag("hero_prev_button"),
                                         ) {
-                                            Icon(
-                                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                                                contentDescription = strings.previousAdditionDesc,
-                                                tint = Color.White,
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                                                    contentDescription = strings.previousAdditionDesc,
+                                                    tint = Color.White,
+                                                )
+                                            }
+                                        }
+                                        Surface(
+                                            color = ObsidianBlack.copy(alpha = 0.72f),
+                                            shape = RoundedCornerShape(10.dp),
+                                            border = BorderStroke(1.dp, BorderSubtle.copy(alpha = 0.5f)),
+                                        ) {
+                                            Text(
+                                                text = "${safeIndex + 1} / ${featuredPool.size}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = TextPrimary,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                             )
                                         }
-                                        IconButton(
+                                        Surface(
                                             onClick = {
                                                 rememberHomeFocus("hero_next_button")
                                                 updateHeroIndex((safeIndex + 1) % featuredPool.size)
                                             },
+                                            color = ObsidianBlack.copy(alpha = 0.78f),
+                                            border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.55f)),
+                                            shape = CircleShape,
                                             modifier = Modifier
                                                 .size(48.dp)
-                                                .clip(CircleShape)
-                                                .background(ObsidianBlack.copy(alpha = 0.68f))
                                                 .rememberPageFocus("hero_next_button", activeRestoreKey, restoreFocusRequester, rememberHomeFocus)
                                                 .tvFocusHighlight(CircleShape)
                                                 .testTag("hero_next_button"),
                                         ) {
-                                            Icon(
-                                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                                contentDescription = strings.nextAdditionDesc,
-                                                tint = Color.White,
-                                            )
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                                    contentDescription = strings.nextAdditionDesc,
+                                                    tint = Color.White,
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -1280,7 +1592,8 @@ fun HomeScreen(
                                     modifier = Modifier
                                         .height(48.dp)
                                         .rememberPageFocus("hero_info_button", activeRestoreKey, restoreFocusRequester, rememberHomeFocus)
-                                        .tvFocusHighlight(MaterialTheme.shapes.medium),
+                                        .tvFocusHighlight(MaterialTheme.shapes.medium)
+                                        .testTag("hero_info_button"),
                                 ) {
                                     Icon(Icons.Default.Info, contentDescription = strings.moreInfoLabel, tint = TextPrimary, modifier = Modifier.size(18.dp))
                                 }
@@ -1505,37 +1818,348 @@ fun HomeScreen(
             onDismiss = onCloseTeamDetails,
         )
     }
+
+    selectedBroadcastEvent?.let { event ->
+        val matchedChannels = remember(event.id, catalog, strings.isArabic) {
+            WorldSportsService.findBroadcastChannelsForEvent(
+                event = event,
+                catalog = catalog,
+                isArabic = strings.isArabic,
+            )
+        }
+        SportsEventBroadcastersDialog(
+            strings = strings,
+            event = event,
+            matchedChannels = matchedChannels,
+            onWatchChannel = { ch ->
+                selectedBroadcastEvent = null
+                onPlayNow(ch)
+            },
+            onOpenAllSportsChannels = {
+                selectedBroadcastEvent = null
+                onSeeAllLive()
+            },
+            onDismiss = { selectedBroadcastEvent = null },
+        )
+    }
+}
+
+@Composable
+private fun SportsEventBroadcastersDialog(
+    strings: PlexoStrings,
+    event: WorldSportsEvent,
+    matchedChannels: List<MediaItem>,
+    onWatchChannel: (MediaItem) -> Unit,
+    onOpenAllSportsChannels: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val firstActionFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(event.id) {
+        delay(60L)
+        runCatching { firstActionFocusRequester.requestFocus() }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(
+            color = MidnightSurface,
+            border = BorderStroke(1.5.dp, LiveEmerald.copy(alpha = 0.72f)),
+            shape = RoundedCornerShape(22.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 24.dp)
+                .heightIn(max = 660.dp)
+                .testTag("sports_event_broadcasters_dialog"),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (event.homeTeamName.isNotBlank() && event.awayTeamName.isNotBlank()) {
+                        TeamLogoBadge(logoUrl = event.homeTeamLogo, teamName = event.homeTeamName, size = 38.dp)
+                        TeamLogoBadge(logoUrl = event.awayTeamLogo, teamName = event.awayTeamName, size = 38.dp)
+                    } else {
+                        Icon(
+                            imageVector = Icons.Default.LiveTv,
+                            contentDescription = null,
+                            tint = LiveEmerald,
+                            modifier = Modifier.size(32.dp),
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = strings.sportsBroadcastDialogTitle,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = LiveEmerald,
+                            fontWeight = FontWeight.ExtraBold,
+                        )
+                        Text(
+                            text = event.title,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = TextPrimary,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        val infoLine = listOfNotNull(
+                            event.leagueName.takeIf { it.isNotBlank() },
+                            event.statusBadge.takeIf { it.isNotBlank() },
+                        ).joinToString(" • ")
+                        if (infoLine.isNotBlank()) {
+                            Text(
+                                text = infoLine,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(ElevatedSlate)
+                            .tvFocusHighlight(CircleShape)
+                            .testTag("broadcast_dialog_close_button"),
+                    ) {
+                        Icon(Icons.Default.Close, contentDescription = strings.backLabel, tint = TextPrimary)
+                    }
+                }
+
+                if (event.broadcastNetworks.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = strings.sportsKnownBroadcastersLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = RoyalGold,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            event.broadcastNetworks.take(8).forEach { network ->
+                                Surface(
+                                    color = ElevatedSlate,
+                                    border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.45f)),
+                                    shape = RoundedCornerShape(8.dp),
+                                ) {
+                                    Text(
+                                        text = network,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = TextPrimary,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Text(
+                    text = strings.sportsServerChannelsReadyLabel,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = ElectricSky,
+                    fontWeight = FontWeight.Bold,
+                )
+
+                if (matchedChannels.isEmpty()) {
+                    Text(
+                        text = strings.sportsNoMatchedChannelsMsg,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary,
+                    )
+                    Button(
+                        onClick = onOpenAllSportsChannels,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = LiveEmerald,
+                            contentColor = ObsidianBlack,
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .focusRequester(firstActionFocusRequester)
+                            .tvFocusHighlight(RoundedCornerShape(12.dp), borderColor = RoyalGold)
+                            .testTag("broadcast_open_all_sports_btn"),
+                    ) {
+                        Text(strings.sportsOpenAllSportsChannels, fontWeight = FontWeight.ExtraBold)
+                    }
+                } else {
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f, fill = false)
+                            .testTag("broadcast_matched_channels_list"),
+                    ) {
+                        itemsIndexed(matchedChannels, key = { idx, ch -> "bc_${ch.id}_$idx" }) { idx, ch ->
+                            Surface(
+                                onClick = { onWatchChannel(ch) },
+                                color = ElevatedSlate,
+                                border = BorderStroke(1.dp, LiveEmerald.copy(alpha = 0.45f)),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 56.dp)
+                                    .let { mod -> if (idx == 0) mod.focusRequester(firstActionFocusRequester) else mod }
+                                    .tvFocusHighlight(RoundedCornerShape(14.dp), borderColor = RoyalGold)
+                                    .testTag("broadcast_channel_item_${ch.id}"),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                ) {
+                                    Surface(
+                                        color = ObsidianBlack.copy(alpha = 0.7f),
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.size(40.dp),
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                                            if (ch.posterUrl.isNotBlank()) {
+                                                AsyncImage(
+                                                    model = ch.posterUrl,
+                                                    contentDescription = ch.title,
+                                                    contentScale = ContentScale.Fit,
+                                                    modifier = Modifier
+                                                        .fillMaxSize()
+                                                        .padding(4.dp),
+                                                )
+                                            } else {
+                                                Icon(
+                                                    imageVector = Icons.Default.LiveTv,
+                                                    contentDescription = ch.title,
+                                                    tint = LiveEmerald,
+                                                    modifier = Modifier.size(22.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = ch.title,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = TextPrimary,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        val chSub = listOfNotNull(
+                                            ch.categoryName.takeIf { it.isNotBlank() },
+                                            ch.qualityLabel.takeIf { it.isNotBlank() },
+                                        ).joinToString(" • ")
+                                        if (chSub.isNotBlank()) {
+                                            Text(
+                                                text = chSub,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = TextSecondary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                    Surface(
+                                        color = LiveEmerald,
+                                        shape = RoundedCornerShape(10.dp),
+                                    ) {
+                                        Text(
+                                            text = strings.sportsWatchChannelNow,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = ObsidianBlack,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = onOpenAllSportsChannels,
+                        border = BorderStroke(1.dp, ElectricSky.copy(alpha = 0.6f)),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .tvFocusHighlight(RoundedCornerShape(12.dp))
+                            .testTag("broadcast_open_all_sports_secondary_btn"),
+                    ) {
+                        Text(strings.sportsOpenAllSportsChannels, color = ElectricSky, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
 private fun TeamLogoBadge(
     logoUrl: String,
     size: androidx.compose.ui.unit.Dp,
+    teamName: String = "",
     modifier: Modifier = Modifier,
 ) {
-    Box(
-        modifier = modifier
-            .size(size)
-            .clip(CircleShape)
-            .background(MidnightSurface.copy(alpha = 0.85f)),
-        contentAlignment = Alignment.Center,
+    val context = LocalContext.current
+    var loadFailed by remember(logoUrl) { mutableStateOf(false) }
+    val showImage = logoUrl.isNotBlank() && !loadFailed
+
+    Surface(
+        color = Color.White.copy(alpha = 0.92f),
+        border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.55f)),
+        shape = CircleShape,
+        modifier = modifier.size(size),
     ) {
-        if (logoUrl.isNotBlank()) {
-            AsyncImage(
-                model = logoUrl,
-                contentDescription = null,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(2.dp),
-            )
-        } else {
-            Icon(
-                imageVector = Icons.Default.SportsSoccer,
-                contentDescription = null,
-                tint = RoyalGold,
-                modifier = Modifier.size(size * 0.65f),
-            )
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (showImage) {
+                val request = remember(logoUrl, context) {
+                    ImageRequest.Builder(context)
+                        .data(logoUrl)
+                        .size(128, 128)
+                        .crossfade(false)
+                        .build()
+                }
+                AsyncImage(
+                    model = request,
+                    contentDescription = teamName.ifBlank { null },
+                    contentScale = ContentScale.Fit,
+                    onError = { loadFailed = true },
+                    onSuccess = { loadFailed = false },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(3.dp),
+                )
+            } else if (teamName.isNotBlank()) {
+                val initial = teamName.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "⚽"
+                Text(
+                    text = initial,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = ObsidianBlack,
+                    fontWeight = FontWeight.ExtraBold,
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Default.SportsSoccer,
+                    contentDescription = null,
+                    tint = ObsidianBlack,
+                    modifier = Modifier.size(size * 0.62f),
+                )
+            }
         }
     }
 }
@@ -1549,6 +2173,11 @@ private fun TeamDetailsModalDialog(
     onDismiss: () -> Unit,
 ) {
     var activeTab by remember(details.team.teamId) { mutableIntStateOf(0) }
+    val followFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(details.team.teamId) {
+        delay(60L)
+        runCatching { followFocusRequester.requestFocus() }
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -1575,7 +2204,11 @@ private fun TeamDetailsModalDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    TeamLogoBadge(logoUrl = details.team.logoUrl, size = 54.dp)
+                    TeamLogoBadge(
+                        logoUrl = details.team.logoUrl,
+                        teamName = details.team.displayName(strings.isArabic),
+                        size = 54.dp,
+                    )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = details.team.displayName(strings.isArabic),
@@ -1606,6 +2239,7 @@ private fun TeamDetailsModalDialog(
                             .size(48.dp)
                             .clip(CircleShape)
                             .background(ElevatedSlate)
+                            .tvFocusHighlight(CircleShape)
                             .testTag("team_details_close_button"),
                     ) {
                         Icon(Icons.Default.Close, contentDescription = strings.backLabel, tint = TextPrimary)
@@ -1622,6 +2256,8 @@ private fun TeamDetailsModalDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
+                        .focusRequester(followFocusRequester)
+                        .tvFocusHighlight(RoundedCornerShape(12.dp))
                         .testTag("team_details_follow_button"),
                 ) {
                     Icon(
@@ -1654,6 +2290,7 @@ private fun TeamDetailsModalDialog(
                             modifier = Modifier
                                 .weight(1f)
                                 .heightIn(min = 48.dp)
+                                .tvFocusHighlight(RoundedCornerShape(12.dp))
                                 .testTag("team_details_tab_$idx"),
                         ) {
                             Box(
@@ -1803,7 +2440,11 @@ private fun TeamScheduleRow(item: TeamScheduleItem) {
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.weight(1f),
                 ) {
-                    TeamLogoBadge(logoUrl = item.homeTeamLogo, size = 24.dp)
+                    TeamLogoBadge(
+                        logoUrl = item.homeTeamLogo,
+                        teamName = item.homeTeamName.ifBlank { item.title },
+                        size = 26.dp,
+                    )
                     Text(
                         text = item.homeTeamName.ifBlank { item.title },
                         style = MaterialTheme.typography.bodySmall,
@@ -1836,7 +2477,11 @@ private fun TeamScheduleRow(item: TeamScheduleItem) {
                         overflow = TextOverflow.Ellipsis,
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    TeamLogoBadge(logoUrl = item.awayTeamLogo, size = 24.dp)
+                    TeamLogoBadge(
+                        logoUrl = item.awayTeamLogo,
+                        teamName = item.awayTeamName,
+                        size = 26.dp,
+                    )
                 }
             }
         }

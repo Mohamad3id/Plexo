@@ -660,13 +660,15 @@ fun PlexoRootApp(
             }
             RemoteColorAction.SWITCH_PLAYER_ENGINE -> {
                 val nextEngine = when (playerEngine) {
+                    PlayerEngineMode.AUTO -> PlayerEngineMode.ULTRA_4K
                     PlayerEngineMode.ULTRA_4K -> PlayerEngineMode.EXOPLAYER
                     PlayerEngineMode.EXOPLAYER -> PlayerEngineMode.SYSTEM
                     PlayerEngineMode.SYSTEM -> PlayerEngineMode.VLC
-                    PlayerEngineMode.VLC -> PlayerEngineMode.ULTRA_4K
+                    PlayerEngineMode.VLC -> PlayerEngineMode.AUTO
                 }
                 viewModel.setPlayerEngine(nextEngine)
                 val label = when (nextEngine) {
+                    PlayerEngineMode.AUTO -> strings.autoPlayerLabel
                     PlayerEngineMode.ULTRA_4K -> strings.ultra4kPlayerLabel
                     PlayerEngineMode.EXOPLAYER -> strings.exoPlayerLabel
                     PlayerEngineMode.SYSTEM -> strings.systemPlayerLabel
@@ -1512,6 +1514,9 @@ fun PlexoRootApp(
                                         weatherInfo = weatherInfo,
                                         appUpdateInfo = appUpdateInfo,
                                         onRefreshWeather = viewModel::refreshWeatherInfo,
+                                        isRefreshingServer = isRefreshingCatalog,
+                                        refreshServerMessage = refreshMessage,
+                                        onRefreshServerCatalog = viewModel::refreshServerCatalog,
                                         onOpenAppUpdateDialog = viewModel::openAppUpdateDialog,
                                         onSelectMedia = { id ->
                                             viewModel.openMediaDetail(id)

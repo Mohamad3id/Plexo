@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -27,9 +28,12 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.SpaceBar
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -100,6 +104,7 @@ fun TvOkTextField(
     modifier: Modifier = Modifier,
 ) {
     var isEditingDirect by remember { mutableStateOf(false) }
+    var isPasswordVisible by remember { mutableStateOf(false) }
     var focusPulseNonce by remember { mutableIntStateOf(0) }
     val innerFocus = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -185,7 +190,7 @@ fun TvOkTextField(
                             fontWeight = FontWeight.Medium,
                         ),
                         cursorBrush = SolidColor(RoyalGold),
-                        visualTransformation = if (isPassword) PasswordVisualTransformation() else VisualTransformation.None,
+                        visualTransformation = if (isPassword && !isPasswordVisible) PasswordVisualTransformation() else VisualTransformation.None,
                         keyboardOptions = KeyboardOptions(
                             keyboardType = keyboardType,
                             imeAction = ImeAction.Done,
@@ -214,7 +219,7 @@ fun TvOkTextField(
                 } else {
                     val displayText = when {
                         value.isEmpty() -> strings.pressOkToTypeHint
-                        isPassword -> "•".repeat(value.length.coerceAtMost(24))
+                        isPassword && !isPasswordVisible -> "•".repeat(value.length.coerceAtMost(24))
                         else -> value
                     }
                     Text(
@@ -224,6 +229,25 @@ fun TvOkTextField(
                         fontWeight = if (value.isEmpty()) FontWeight.Normal else FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            if (isPassword) {
+                IconButton(
+                    onClick = { isPasswordVisible = !isPasswordVisible },
+                    modifier = Modifier
+                        .size(48.dp)
+                        .tvFocusHighlight(CircleShape)
+                        .then(
+                            if (testTag.isNotBlank()) Modifier.testTag("${testTag}_toggle_visibility")
+                            else Modifier
+                        ),
+                ) {
+                    Icon(
+                        imageVector = if (isPasswordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                        contentDescription = if (isPasswordVisible) strings.hidePasswordDesc else strings.showPasswordDesc,
+                        tint = if (isPasswordVisible) RoyalGold else TextSecondary,
                     )
                 }
             }

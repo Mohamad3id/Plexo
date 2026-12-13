@@ -197,7 +197,7 @@ fun PlayerScreen(
     config: PlaybackConfig,
     initialPreset: PicturePreset,
     initialSpeed: Float,
-    playerEngine: PlayerEngineMode = PlayerEngineMode.ULTRA_4K,
+    playerEngine: PlayerEngineMode = PlayerEngineMode.AUTO,
     liveChannels: List<MediaItem> = emptyList(),
     epgMap: Map<String, ChannelEpgSummary> = emptyMap(),
     subtitleStyle: SubtitleStyleConfig = SubtitleStyleConfig(),
@@ -223,7 +223,33 @@ fun PlayerScreen(
     val context = LocalContext.current
     val view = LocalView.current
     val isTvDevice = rememberIsTvDevice()
-    val isUltra4kEngine = playerEngine == PlayerEngineMode.ULTRA_4K
+    var autoSwitchedToVlc by remember(config.mediaId, config.streamUrl) { mutableStateOf(false) }
+    val baseResolvedEngine = remember(
+        playerEngine,
+        config.mediaId,
+        config.streamUrl,
+        config.qualityLabel,
+        config.title,
+        config.subtitle,
+        config.isLive,
+        config.isOffline,
+    ) {
+        PlexoPlayerFactory.resolveOptimalEngine(
+            preferredEngine = playerEngine,
+            qualityLabel = config.qualityLabel,
+            title = config.title,
+            categoryName = config.subtitle,
+            streamUrl = config.streamUrl,
+            isLive = config.isLive,
+            isOffline = config.isOffline,
+        )
+    }
+    val effectiveEngine = if (playerEngine == PlayerEngineMode.AUTO && autoSwitchedToVlc) {
+        PlayerEngineMode.VLC
+    } else {
+        baseResolvedEngine
+    }
+    val isUltra4kEngine = effectiveEngine == PlayerEngineMode.ULTRA_4K
     val playerController = remember(isUltra4kEngine) {
         PlexoPlayerFactory.createController(context, ultra4kMode = isUltra4kEngine)
     }
@@ -258,11 +284,10 @@ fun PlayerScreen(
             isOffline = config.isOffline,
         )
     }
-    var attemptIndex by remember(config.streamUrl, playerEngine) { mutableIntStateOf(0) }
-    var retryNonce by remember(config.streamUrl, playerEngine) { mutableIntStateOf(0) }
-    var liveReconnectCount by remember(config.streamUrl, playerEngine) { mutableIntStateOf(0) }
-    var lastHttpCode by remember(config.streamUrl, playerEngine) { mutableStateOf<Int?>(null) }
-    var autoSwitchedToVlc by remember(config.mediaId, config.streamUrl) { mutableStateOf(false) }
+    var attemptIndex by remember(config.streamUrl, effectiveEngine) { mutableIntStateOf(0) }
+    var retryNonce by remember(config.streamUrl, effectiveEngine) { mutableIntStateOf(0) }
+    var liveReconnectCount by remember(config.streamUrl, effectiveEngine) { mutableIntStateOf(0) }
+    var lastHttpCode by remember(config.streamUrl, effectiveEngine) { mutableStateOf<Int?>(null) }
 
     var audioTracks by remember { mutableStateOf<List<TrackOption>>(emptyList()) }
     var subtitleTracks by remember { mutableStateOf<List<TrackOption>>(emptyList()) }
@@ -277,8 +302,8 @@ fun PlayerScreen(
     var contrastBoost by remember { mutableFloatStateOf(initialPreset.contrast) }
     var saturationBoost by remember { mutableFloatStateOf(initialPreset.saturation) }
 
-    LaunchedEffect(playerEngine) {
-        if (playerEngine == PlayerEngineMode.ULTRA_4K && picturePreset == PicturePreset.STANDARD) {
+    LaunchedEffect(effectiveEngine) {
+        if (effectiveEngine == PlayerEngineMode.ULTRA_4K && picturePreset == PicturePreset.STANDARD) {
             picturePreset = PicturePreset.ULTRA_HDR
             brightnessBoost = PicturePreset.ULTRA_HDR.brightness
             contrastBoost = PicturePreset.ULTRA_HDR.contrast
@@ -367,7 +392,7 @@ fun PlayerScreen(
     val latestOnClose by rememberUpdatedState(onClose)
     val latestOnPlayNextEpisode by rememberUpdatedState(onPlayNextEpisode)
     val latestNextDismissed by rememberUpdatedState(nextEpisodeDismissed)
-    val latestEngine by rememberUpdatedState(playerEngine)
+    val latestEngine by rememberUpdatedState(effectiveEngine)
     val latestSpeed by rememberUpdatedState(playbackSpeed)
 
     val handleNonLivePlaybackEnded: () -> Unit = {
@@ -378,18 +403,19 @@ fun PlayerScreen(
 
     val togglePlayPauseAction: () -> Unit = {
         interactionSeq++
-        when (playerEngine) {
+        when (effectiveEngine) {
             PlayerEngineMode.ULTRA_4K, PlayerEngineMode.EXOPLAYER -> if (player.isPlaying) player.pause() else player.play()
             PlayerEngineMode.SYSTEM -> { systemHandle.togglePlayPause() }
             PlayerEngineMode.VLC -> if (isPlaying) vlcHandle?.pause() else vlcHandle?.play()
+            PlayerEngineMode.AUTO -> if (player.isPlaying) player.pause() else player.play()
         }
     }
 
     val seekToAction: (Long) -> Unit = { targetMs ->
         interactionSeq++
         val safeTarget = computeSeekTargetMs(targetMs, 0L, durationMs)
-        when (playerEngine) {
-            PlayerEngineMode.ULTRA_4K, PlayerEngineMode.EXOPLAYER -> player.seekTo(safeTarget)
+        when (effectiveEngine) {
+            PlayerEngineMode.ULTRA_4K, PlayerEngineMode.EXOPLAYER, PlayerEngineMode.AUTO -> player.seekTo(safeTarget)
             PlayerEngineMode.SYSTEM -> systemHandle.seekTo(safeTarget)
             PlayerEngineMode.VLC -> vlcHandle?.seekTo(safeTarget)
         }
@@ -408,8 +434,8 @@ fun PlayerScreen(
     val applySpeedAction: (Float) -> Unit = { speed ->
         val safeSpeed = speed.coerceIn(0.25f, 2.5f)
         playbackSpeed = safeSpeed
-        when (playerEngine) {
-            PlayerEngineMode.ULTRA_4K, PlayerEngineMode.EXOPLAYER -> PlexoPlayerFactory.applyPlaybackSpeed(player, safeSpeed)
+        when (effectiveEngine) {
+            PlayerEngineMode.ULTRA_4K, PlayerEngineMode.EXOPLAYER, PlayerEngineMode.AUTO -> PlexoPlayerFactory.applyPlaybackSpeed(player, safeSpeed)
             PlayerEngineMode.SYSTEM -> systemHandle.setSpeed(safeSpeed)
             PlayerEngineMode.VLC -> vlcHandle?.setRate(safeSpeed)
         }
@@ -418,8 +444,8 @@ fun PlayerScreen(
     val applyVolumeAction: (Float) -> Unit = { vol ->
         val safeVol = vol.coerceIn(0f, 1f)
         audioVolume = safeVol
-        when (playerEngine) {
-            PlayerEngineMode.ULTRA_4K, PlayerEngineMode.EXOPLAYER -> player.volume = safeVol
+        when (effectiveEngine) {
+            PlayerEngineMode.ULTRA_4K, PlayerEngineMode.EXOPLAYER, PlayerEngineMode.AUTO -> player.volume = safeVol
             PlayerEngineMode.SYSTEM -> systemHandle.setMuted(safeVol <= 0.01f)
             PlayerEngineMode.VLC -> vlcHandle?.setVolumeFraction(safeVol)
         }
@@ -465,14 +491,14 @@ fun PlayerScreen(
     }
 
     // Prepare active engine cleanly when engine, URL, or attempt changes
-    LaunchedEffect(playerEngine, config.streamUrl, attemptIndex, retryNonce) {
+    LaunchedEffect(effectiveEngine, config.streamUrl, attemptIndex, retryNonce) {
         val attempt = playbackAttempts.getOrNull(attemptIndex) ?: return@LaunchedEffect
         val resumeMs = if (attemptIndex == 0 && !config.isLive) {
             maxOf(config.resumePositionMs, currentPosMs)
         } else 0L
 
-        when (playerEngine) {
-            PlayerEngineMode.ULTRA_4K, PlayerEngineMode.EXOPLAYER -> {
+        when (effectiveEngine) {
+            PlayerEngineMode.ULTRA_4K, PlayerEngineMode.EXOPLAYER, PlayerEngineMode.AUTO -> {
                 systemHandle.pause()
                 playerError = null
                 isBuffering = true
@@ -596,8 +622,8 @@ fun PlayerScreen(
         }
     }
 
-    LaunchedEffect(playerEngine, systemHandle) {
-        if (playerEngine == PlayerEngineMode.SYSTEM) {
+    LaunchedEffect(effectiveEngine, systemHandle) {
+        if (effectiveEngine == PlayerEngineMode.SYSTEM) {
             systemHandle.runPositionLoop()
         }
     }
@@ -701,7 +727,9 @@ fun PlayerScreen(
                     autoSwitchedToVlc = true
                     isBuffering = true
                     playerError = null
-                    onSwitchPlayerEngine(PlayerEngineMode.VLC)
+                    if (playerEngine != PlayerEngineMode.AUTO) {
+                        onSwitchPlayerEngine(PlayerEngineMode.VLC)
+                    }
                 } else if (latestConfig.isLive && liveReconnectCount < 3 && isNetworkOrHttpFailure) {
                     liveReconnectCount++
                     isBuffering = true
@@ -727,12 +755,12 @@ fun PlayerScreen(
     }
 
     // Periodic progress, telemetry & anti-stutter watchdog across all playback engines
-    LaunchedEffect(player, config, playerEngine) {
+    LaunchedEffect(player, config, effectiveEngine) {
         var tick = 0
         var stalledBufferingTicks = 0
         var lastObservedPosMs = -1L
         while (true) {
-            if (playerEngine.usesMedia3()) {
+            if (effectiveEngine.usesMedia3()) {
                 currentPosMs = player.currentPosition.coerceAtLeast(0L)
                 durationMs = player.duration.coerceAtLeast(0L)
                 telemetry = PlexoPlayerFactory.readTelemetry(player)
@@ -1012,7 +1040,7 @@ fun PlayerScreen(
         }
         val pvAppliedCache = remember { arrayOfNulls<Any>(1) }
 
-        if (playerEngine.usesMedia3()) {
+        if (effectiveEngine.usesMedia3()) {
             AndroidView(
                 factory = { ctx ->
                     PlayerView(ctx).apply {
@@ -1047,7 +1075,7 @@ fun PlayerScreen(
                 },
                 modifier = Modifier.fillMaxSize(),
             )
-        } else if (playerEngine == PlayerEngineMode.SYSTEM) {
+        } else if (effectiveEngine == PlayerEngineMode.SYSTEM) {
             SystemVideoSurface(
                 handle = systemHandle,
                 resizeMode = resizeMode,
@@ -1184,7 +1212,7 @@ fun PlayerScreen(
                             PlayerEngineMode.EXOPLAYER,
                             PlayerEngineMode.SYSTEM,
                             PlayerEngineMode.VLC,
-                        ).filter { it != playerEngine }
+                        ).filter { it != effectiveEngine }
                         fallbackEngines.forEach { altEngine ->
                             FilterChip(
                                 selected = false,
@@ -1196,6 +1224,7 @@ fun PlayerScreen(
                                 label = {
                                     Text(
                                         when (altEngine) {
+                                            PlayerEngineMode.AUTO -> strings.autoPlayerLabel
                                             PlayerEngineMode.ULTRA_4K -> strings.ultra4kPlayerLabel
                                             PlayerEngineMode.EXOPLAYER -> if (strings.isArabic) "تشغيل عبر ExoPlayer" else "Try ExoPlayer"
                                             PlayerEngineMode.SYSTEM -> strings.systemPlayerLabel
@@ -1820,13 +1849,19 @@ fun PlayerScreen(
                                 )
                             }
                             item {
+                                val resolvedChipName = when (effectiveEngine) {
+                                    PlayerEngineMode.ULTRA_4K -> "Ultra 4K"
+                                    PlayerEngineMode.EXOPLAYER -> "ExoPlayer"
+                                    PlayerEngineMode.SYSTEM -> if (strings.isArabic) "مشغل الجهاز" else "System"
+                                    PlayerEngineMode.VLC -> "VLC"
+                                    PlayerEngineMode.AUTO -> "Auto"
+                                }
                                 PlayerControlChip(
                                     icon = Icons.Default.PlayArrow,
-                                    label = when (playerEngine) {
-                                        PlayerEngineMode.ULTRA_4K -> "Ultra 4K"
-                                        PlayerEngineMode.EXOPLAYER -> "ExoPlayer"
-                                        PlayerEngineMode.SYSTEM -> if (strings.isArabic) "مشغل الجهاز" else "System"
-                                        PlayerEngineMode.VLC -> "VLC"
+                                    label = if (playerEngine == PlayerEngineMode.AUTO) {
+                                        "${strings.autoEngineBadgePrefix} • $resolvedChipName"
+                                    } else {
+                                        resolvedChipName
                                     },
                                     testTag = "player_chip_engine",
                                     onClick = { activeSheet = PlayerSheetType.ENGINE },
@@ -2350,8 +2385,8 @@ fun PlayerScreen(
                                                 FilterChip(
                                                     selected = track.isSelected,
                                                     onClick = {
-                                                        when (playerEngine) {
-                                                            PlayerEngineMode.ULTRA_4K, PlayerEngineMode.EXOPLAYER -> PlexoPlayerFactory.selectTrack(player, C.TRACK_TYPE_AUDIO, track)
+                                                        when (effectiveEngine) {
+                                                            PlayerEngineMode.ULTRA_4K, PlayerEngineMode.EXOPLAYER, PlayerEngineMode.AUTO -> PlexoPlayerFactory.selectTrack(player, C.TRACK_TYPE_AUDIO, track)
                                                             PlayerEngineMode.SYSTEM -> systemHandle.selectTrack(track.trackIndex)
                                                             PlayerEngineMode.VLC -> vlcHandle?.selectAudioTrack(track.trackIndex)
                                                         }
@@ -2377,8 +2412,8 @@ fun PlayerScreen(
                                         FilterChip(
                                             selected = subtitleTracks.none { it.isSelected },
                                             onClick = {
-                                                when (playerEngine) {
-                                                    PlayerEngineMode.ULTRA_4K, PlayerEngineMode.EXOPLAYER -> PlexoPlayerFactory.selectTrack(player, C.TRACK_TYPE_TEXT, null)
+                                                when (effectiveEngine) {
+                                                    PlayerEngineMode.ULTRA_4K, PlayerEngineMode.EXOPLAYER, PlayerEngineMode.AUTO -> PlexoPlayerFactory.selectTrack(player, C.TRACK_TYPE_TEXT, null)
                                                     PlayerEngineMode.SYSTEM -> systemHandle.disableSubtitles()
                                                     PlayerEngineMode.VLC -> vlcHandle?.selectSubtitleTrack(-1)
                                                 }
@@ -2403,8 +2438,8 @@ fun PlayerScreen(
                                             FilterChip(
                                                 selected = track.isSelected,
                                                 onClick = {
-                                                    when (playerEngine) {
-                                                        PlayerEngineMode.ULTRA_4K, PlayerEngineMode.EXOPLAYER -> PlexoPlayerFactory.selectTrack(player, C.TRACK_TYPE_TEXT, track)
+                                                    when (effectiveEngine) {
+                                                        PlayerEngineMode.ULTRA_4K, PlayerEngineMode.EXOPLAYER, PlayerEngineMode.AUTO -> PlexoPlayerFactory.selectTrack(player, C.TRACK_TYPE_TEXT, track)
                                                         PlayerEngineMode.SYSTEM -> systemHandle.selectTrack(track.trackIndex)
                                                         PlayerEngineMode.VLC -> vlcHandle?.selectSubtitleTrack(track.trackIndex)
                                                     }
@@ -2555,7 +2590,26 @@ fun PlayerScreen(
 
                                     PlayerSheetType.ENGINE -> {
                                         Text(strings.playerEngineLabel, style = MaterialTheme.typography.titleLarge, color = TextPrimary, fontWeight = FontWeight.Bold)
+                                        val resolvedName = when (effectiveEngine) {
+                                            PlayerEngineMode.ULTRA_4K -> "Ultra 4K"
+                                            PlayerEngineMode.EXOPLAYER -> "ExoPlayer"
+                                            PlayerEngineMode.SYSTEM -> strings.systemPlayerLabel
+                                            PlayerEngineMode.VLC -> "VLC"
+                                            PlayerEngineMode.AUTO -> "Auto"
+                                        }
+                                        if (playerEngine == PlayerEngineMode.AUTO) {
+                                            Text(
+                                                text = if (strings.isArabic) {
+                                                    "تم اختيار المشغل الأنسب والأسرع تلقائياً: $resolvedName"
+                                                } else {
+                                                    "Active auto-selected engine: $resolvedName"
+                                                },
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = RoyalGold,
+                                            )
+                                        }
                                         listOf(
+                                            PlayerEngineMode.AUTO to strings.autoPlayerLabel,
                                             PlayerEngineMode.ULTRA_4K to strings.ultra4kPlayerLabel,
                                             PlayerEngineMode.EXOPLAYER to strings.exoPlayerLabel,
                                             PlayerEngineMode.SYSTEM to strings.systemPlayerLabel,
@@ -2565,6 +2619,7 @@ fun PlayerScreen(
                                             FilterChip(
                                                 selected = selected,
                                                 onClick = {
+                                                    autoSwitchedToVlc = false
                                                     onSwitchPlayerEngine(mode)
                                                     activeSheet = null
                                                 },
@@ -2713,8 +2768,8 @@ fun PlayerScreen(
                                                     FilterChip(
                                                         selected = track.isSelected,
                                                         onClick = {
-                                                            when (playerEngine) {
-                                                                PlayerEngineMode.ULTRA_4K, PlayerEngineMode.EXOPLAYER -> PlexoPlayerFactory.selectTrack(player, C.TRACK_TYPE_AUDIO, track)
+                                                            when (effectiveEngine) {
+                                                                PlayerEngineMode.ULTRA_4K, PlayerEngineMode.EXOPLAYER, PlayerEngineMode.AUTO -> PlexoPlayerFactory.selectTrack(player, C.TRACK_TYPE_AUDIO, track)
                                                                 PlayerEngineMode.SYSTEM -> systemHandle.selectTrack(track.trackIndex)
                                                                 PlayerEngineMode.VLC -> vlcHandle?.selectAudioTrack(track.trackIndex)
                                                             }
@@ -2744,8 +2799,8 @@ fun PlayerScreen(
                                             FilterChip(
                                                 selected = subtitleTracks.none { it.isSelected },
                                                 onClick = {
-                                                    when (playerEngine) {
-                                                        PlayerEngineMode.ULTRA_4K, PlayerEngineMode.EXOPLAYER -> PlexoPlayerFactory.selectTrack(player, C.TRACK_TYPE_TEXT, null)
+                                                    when (effectiveEngine) {
+                                                        PlayerEngineMode.ULTRA_4K, PlayerEngineMode.EXOPLAYER, PlayerEngineMode.AUTO -> PlexoPlayerFactory.selectTrack(player, C.TRACK_TYPE_TEXT, null)
                                                         PlayerEngineMode.SYSTEM -> systemHandle.disableSubtitles()
                                                         PlayerEngineMode.VLC -> vlcHandle?.selectSubtitleTrack(-1)
                                                     }
@@ -2763,8 +2818,8 @@ fun PlayerScreen(
                                                 FilterChip(
                                                     selected = track.isSelected,
                                                     onClick = {
-                                                        when (playerEngine) {
-                                                            PlayerEngineMode.ULTRA_4K, PlayerEngineMode.EXOPLAYER -> PlexoPlayerFactory.selectTrack(player, C.TRACK_TYPE_TEXT, track)
+                                                        when (effectiveEngine) {
+                                                            PlayerEngineMode.ULTRA_4K, PlayerEngineMode.EXOPLAYER, PlayerEngineMode.AUTO -> PlexoPlayerFactory.selectTrack(player, C.TRACK_TYPE_TEXT, track)
                                                             PlayerEngineMode.SYSTEM -> systemHandle.selectTrack(track.trackIndex)
                                                             PlayerEngineMode.VLC -> vlcHandle?.selectSubtitleTrack(track.trackIndex)
                                                         }

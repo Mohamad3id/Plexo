@@ -341,7 +341,8 @@ class ExampleUnitTest {
         assertEquals(WeatherCondition.RAIN, WeatherLocationService.mapWmoCode(61))
         assertEquals(WeatherCondition.SNOW, WeatherLocationService.mapWmoCode(73))
         assertEquals(WeatherCondition.STORM, WeatherLocationService.mapWmoCode(95))
-        assertEquals(PlayerEngineMode.ULTRA_4K, PlayerEngineMode.entries.first())
+        assertEquals(PlayerEngineMode.AUTO, PlayerEngineMode.entries.first())
+        assertTrue(PlayerEngineMode.ULTRA_4K in PlayerEngineMode.entries)
         assertTrue(PlayerEngineMode.EXOPLAYER in PlayerEngineMode.entries)
         assertTrue(PlayerEngineMode.SYSTEM in PlayerEngineMode.entries)
         assertTrue(PlayerEngineMode.VLC in PlayerEngineMode.entries)
@@ -1458,5 +1459,264 @@ class ExampleUnitTest {
         assertTrue(arStrings.searchingServerTitle.contains("جاري البحث في السيرفر"))
         assertTrue(arStrings.latestAdditionsShowcaseTitle.contains("أحدث الإضافات"))
         assertTrue(enStrings.searchingServerTitle.contains("Searching server"))
+        assertTrue(arStrings.homeRefreshServerAction.contains("تحديث"))
+        assertTrue(arStrings.showPasswordDesc.isNotBlank())
+    }
+
+    @Test
+    fun kidsAndSportsModes_areStrictlyMutuallyExclusive() {
+        val sampleCatalog = listOf(
+            sampleItem("k1", "beIN Junior HD", "beIN Kids", MediaType.LIVE, listOf("Kids")),
+            sampleItem("k2", "beIN Jeem TV", "قناة جيم للأطفال", MediaType.LIVE, listOf("Kids")),
+            sampleItem("k3", "SF12 Anime Adventure", "أفلام أنيمي و كارتون", MediaType.MOVIE, listOf("Anime")),
+            sampleItem("s1", "beIN Sports Premium 1", "beIN Sports 4K", MediaType.LIVE, listOf("Sports")),
+            sampleItem("s2", "SSC Sports 1", "الدوري السعودي", MediaType.LIVE, listOf("Football")),
+            sampleItem("s3", "Formula 1 Racing Doc", "Sports & Matches", MediaType.MOVIE, listOf("Sport")),
+        )
+
+        val kidsProfile = UserProfileEntity(
+            id = 2L,
+            serverId = 1L,
+            name = "Kids",
+            avatarEmoji = "🧸",
+            avatarColorHex = 0xFF00C853L,
+            isKidsMode = true,
+            profileMode = PlexoProfileMode.KIDS.name,
+        )
+        val sportsProfile = UserProfileEntity(
+            id = 3L,
+            serverId = 1L,
+            name = "Sports",
+            avatarEmoji = "⚽",
+            avatarColorHex = 0xFF2196F3L,
+            isKidsMode = false,
+            profileMode = PlexoProfileMode.SPORTS.name,
+        )
+
+        val kidsFiltered = CategoryOrderHelper.filterForProfile(sampleCatalog, kidsProfile).map { it.id }
+        val sportsFiltered = CategoryOrderHelper.filterForProfile(sampleCatalog, sportsProfile).map { it.id }
+
+        assertEquals(listOf("k1", "k2", "k3"), kidsFiltered)
+        assertEquals(listOf("s1", "s2", "s3"), sportsFiltered)
+        assertTrue(kidsFiltered.intersect(sportsFiltered.toSet()).isEmpty())
+    }
+
+    @Test
+    fun worldSports_deduplicatesFeeds_prefersPngOrCdnLogos_andMarksTodayVsUpcoming() {
+        val nowMs = 1777658400000L // 2026-05-01T18:00:00Z
+        val feedEng = """
+            {
+              "leagues": [{"name": "English Premier League", "slug": "eng.1"}],
+              "events": [{
+                "id": "704123",
+                "name": "Arsenal at Liverpool",
+                "date": "2026-05-01T19:30Z",
+                "competitions": [{
+                  "status": {"type": {"state": "pre", "shortDetail": "19:30"}},
+                  "competitors": [
+                    {
+                      "homeAway": "home",
+                      "team": {
+                        "id": "364",
+                        "shortDisplayName": "Liverpool",
+                        "logos": [
+                          {"href": "http://cdn.example.invalid/lfc.svg", "rel": ["default"]},
+                          {"href": "http://cdn.example.invalid/lfc.png", "rel": ["full", "default"]}
+                        ]
+                      }
+                    },
+                    {
+                      "homeAway": "away",
+                      "team": {
+                        "id": "359",
+                        "shortDisplayName": "Arsenal"
+                      }
+                    }
+                  ]
+                }]
+              }]
+            }
+        """.trimIndent()
+
+        val feedAllDuplicateAndFuture = """
+            {
+              "leagues": [{"name": "All Soccer", "slug": "all"}],
+              "events": [
+                {
+                  "id": "704123",
+                  "name": "Arsenal at Liverpool",
+                  "date": "2026-05-01T19:30Z",
+                  "competitions": [{
+                    "status": {"type": {"state": "pre", "shortDetail": "19:30"}},
+                    "competitors": [
+                      {"homeAway": "home", "team": {"id": "364", "shortDisplayName": "Liverpool"}},
+                      {"homeAway": "away", "team": {"id": "359", "shortDisplayName": "Arsenal"}}
+                    ]
+                  }]
+                },
+                {
+                  "id": "704999",
+                  "name": "Real Madrid at Barcelona",
+                  "date": "2026-05-04T20:00Z",
+                  "competitions": [{
+                    "status": {"type": {"state": "pre", "shortDetail": "20:00"}},
+                    "competitors": [
+                      {"homeAway": "home", "team": {"id": "83", "shortDisplayName": "Barcelona"}},
+                      {"homeAway": "away", "team": {"id": "86", "shortDisplayName": "Real Madrid"}}
+                    ]
+                  }]
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val parsedEng = WorldSportsService.parseEspnScoreboardJson(
+            rawJson = feedEng,
+            category = SportCategory.FOOTBALL,
+            isArabic = true,
+            sportSlugOverride = "soccer",
+            leagueSlugOverride = "eng.1",
+            nowMs = nowMs,
+        )
+        val parsedAll = WorldSportsService.parseEspnScoreboardJson(
+            rawJson = feedAllDuplicateAndFuture,
+            category = SportCategory.FOOTBALL,
+            isArabic = true,
+            sportSlugOverride = "soccer",
+            leagueSlugOverride = "all",
+            nowMs = nowMs,
+        )
+
+        val deduped = WorldSportsService.deduplicateAndSortEvents(parsedEng + parsedAll)
+        assertEquals(2, deduped.size)
+
+        val todayMatch = deduped.first()
+        assertTrue(todayMatch.isTodayEvent)
+        assertTrue(todayMatch.statusBadge.contains("اليوم"))
+        assertEquals("https://cdn.example.invalid/lfc.png", todayMatch.homeTeamLogo)
+        assertEquals("https://a.espncdn.com/i/teamlogos/soccer/500/359.png", todayMatch.awayTeamLogo)
+
+        val futureMatch = deduped.last()
+        assertFalse(futureMatch.isTodayEvent)
+        assertTrue(futureMatch.statusBadge.contains("قادمة"))
+    }
+
+    @Test
+    fun autoPlayerEngine_picksBestAndFastestEngineByResolutionAndFormat() {
+        assertEquals(
+            PlayerEngineMode.ULTRA_4K,
+            PlexoPlayerFactory.resolveOptimalEngine(
+                preferredEngine = PlayerEngineMode.AUTO,
+                qualityLabel = "4K UHD",
+                title = "Dune Part Two",
+                categoryName = "4K Movies",
+                streamUrl = "http://panel.example/movie/123.mkv",
+                isLive = false,
+            ),
+        )
+        assertEquals(
+            PlayerEngineMode.ULTRA_4K,
+            PlexoPlayerFactory.resolveOptimalEngine(
+                preferredEngine = PlayerEngineMode.AUTO,
+                qualityLabel = "",
+                title = "beIN Sports 4K HEVC",
+                categoryName = "Sports",
+                streamUrl = "http://panel.example/live/99.ts",
+                isLive = true,
+            ),
+        )
+        assertEquals(
+            PlayerEngineMode.EXOPLAYER,
+            PlexoPlayerFactory.resolveOptimalEngine(
+                preferredEngine = PlayerEngineMode.AUTO,
+                qualityLabel = "FHD 1080p",
+                title = "SSC Sports 1 HD",
+                categoryName = "Saudi Sports",
+                streamUrl = "http://panel.example/live/101.m3u8",
+                isLive = true,
+            ),
+        )
+        assertEquals(
+            PlayerEngineMode.VLC,
+            PlexoPlayerFactory.resolveOptimalEngine(
+                preferredEngine = PlayerEngineMode.AUTO,
+                qualityLabel = "HD 720p",
+                title = "Classic Stream",
+                categoryName = "Archive",
+                streamUrl = "rtmp://stream.example/live/ch5",
+                isLive = true,
+            ),
+        )
+        assertEquals(
+            PlayerEngineMode.SYSTEM,
+            PlexoPlayerFactory.resolveOptimalEngine(
+                preferredEngine = PlayerEngineMode.SYSTEM,
+                qualityLabel = "4K UHD",
+                title = "Movie",
+                categoryName = "Movies",
+                streamUrl = "http://panel.example/movie/123.mp4",
+                isLive = false,
+            ),
+        )
+
+        val fastSpec = PlexoPlayerFactory.buildTuningSpec(ultra4kMode = false)
+        val ultraSpec = PlexoPlayerFactory.buildTuningSpec(ultra4kMode = true)
+        assertTrue(fastSpec.targetBufferBytes < ultraSpec.targetBufferBytes)
+        assertTrue(ultraSpec.playbackBufferMs <= fastSpec.playbackBufferMs)
+    }
+
+    @Test
+    fun worldSports_parsesBroadcastNetworksAndRanksDirectPlayableChannels() {
+        val sampleJson = """
+            {
+              "leagues": [{"name": "UEFA Champions League", "slug": "uefa.champions"}],
+              "events": [{
+                "id": "901234",
+                "name": "Real Madrid vs Barcelona",
+                "date": "2026-05-05T19:00Z",
+                "competitions": [{
+                  "status": {"type": {"state": "in", "shortDetail": "64'"}},
+                  "broadcasts": [{"names": ["beIN Sports Premium", "ESPN"]}],
+                  "geoBroadcasts": [{"media": {"shortName": "TNT Sports"}}],
+                  "competitors": [
+                    {"homeAway": "home", "score": "2", "team": {"id": "86", "shortDisplayName": "Real Madrid"}},
+                    {"homeAway": "away", "score": "1", "team": {"id": "83", "shortDisplayName": "Barcelona"}}
+                  ]
+                }]
+              }]
+            }
+        """.trimIndent()
+
+        val events = WorldSportsService.parseEspnScoreboardJson(
+            rawJson = sampleJson,
+            category = SportCategory.FOOTBALL,
+            isArabic = true,
+            sportSlugOverride = "soccer",
+            leagueSlugOverride = "uefa.champions",
+        )
+        assertEquals(1, events.size)
+        val match = events.first()
+        assertTrue("beIN Sports Premium" in match.broadcastNetworks)
+        assertTrue("ESPN" in match.broadcastNetworks)
+        assertTrue("TNT Sports" in match.broadcastNetworks)
+
+        val catalog = listOf(
+            sampleItem("ch_kids", "Spacetoon HD", "Kids", MediaType.LIVE, listOf("Kids")),
+            sampleItem("ch_news", "Al Jazeera HD", "News", MediaType.LIVE, listOf("News")),
+            sampleItem("ch_espn", "ESPN USA HD", "USA Sports", MediaType.LIVE, listOf("Sports")),
+            sampleItem("ch_bein_ar", "beIN Sports Premium 1 4K العربية", "باقة بي ان سبورت الرياضية", MediaType.LIVE, listOf("Sports")),
+            sampleItem("ch_vod", "Football Documentary", "Sports Movies", MediaType.MOVIE, listOf("Sport")),
+        )
+
+        val matched = WorldSportsService.findBroadcastChannelsForEvent(
+            event = match,
+            catalog = catalog,
+            isArabic = true,
+        )
+        assertTrue(matched.isNotEmpty())
+        assertEquals("ch_bein_ar", matched.first().id)
+        assertTrue(matched.any { it.id == "ch_espn" })
+        assertFalse(matched.any { it.id == "ch_kids" })
+        assertFalse(matched.any { it.id == "ch_vod" })
     }
 }

@@ -135,7 +135,7 @@ class PlexoViewModel @JvmOverloads constructor(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     val playerEngine: StateFlow<PlayerEngineMode> = repository.prefs.playerEngine
-        .stateIn(viewModelScope, SharingStarted.Eagerly, PlayerEngineMode.ULTRA_4K)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, PlayerEngineMode.AUTO)
 
     val remoteShortcuts: StateFlow<RemoteColorShortcutsConfig> = repository.prefs.remoteShortcuts
         .stateIn(viewModelScope, SharingStarted.Eagerly, RemoteColorShortcutsConfig())
@@ -1088,6 +1088,12 @@ class PlexoViewModel @JvmOverloads constructor(
             PlexoPlayerFactory.sanitizePlayableUrl(it, isLive = false)
         }?.takeIf { it.isNotBlank() }
 
+        val resolvedQualityLabel = listOfNotNull(
+            episodeItem?.qualityLabel?.takeIf { it.isNotBlank() },
+            mediaItem.qualityLabel.takeIf { it.isNotBlank() },
+            overrideSubtitle.takeIf { it.isNotBlank() },
+        ).joinToString(" • ")
+
         _activePlayback.value = PlaybackConfig(
             mediaId = targetMediaId,
             title = episodeItem?.let { "${mediaItem.title} • ${it.title}" } ?: mediaItem.title,
@@ -1102,6 +1108,7 @@ class PlexoViewModel @JvmOverloads constructor(
             nextEpisodeTitle = nextEpisode?.title,
             nextEpisodeUrl = sanitizedNextUrl,
             nextEpisodeId = nextEpisode?.id,
+            qualityLabel = resolvedQualityLabel,
         )
     }
 
@@ -1149,6 +1156,7 @@ class PlexoViewModel @JvmOverloads constructor(
             resumePositionMs = 0L,
             mediaType = MediaType.MOVIE,
             isOffline = true,
+            qualityLabel = download.qualityLabel,
         )
     }
 
@@ -1163,6 +1171,7 @@ class PlexoViewModel @JvmOverloads constructor(
             }
             return
         }
+        val catalogItem = catalog.value.firstOrNull { it.id == entry.mediaId }
         _activePlayback.value = PlaybackConfig(
             mediaId = entry.mediaId,
             title = entry.title,
@@ -1173,6 +1182,7 @@ class PlexoViewModel @JvmOverloads constructor(
             resumePositionMs = entry.positionMs,
             mediaType = MediaType.entries.firstOrNull { it.name == entry.mediaType } ?: MediaType.MOVIE,
             isOffline = false,
+            qualityLabel = catalogItem?.qualityLabel.orEmpty(),
         )
     }
 

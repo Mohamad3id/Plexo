@@ -1063,6 +1063,7 @@ fun AppSettingsScreen(
                         }
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             listOf(
+                                PlayerEngineMode.AUTO to strings.autoPlayerLabel,
                                 PlayerEngineMode.ULTRA_4K to strings.ultra4kPlayerLabel,
                                 PlayerEngineMode.EXOPLAYER to strings.exoPlayerLabel,
                                 PlayerEngineMode.SYSTEM to strings.systemPlayerLabel,

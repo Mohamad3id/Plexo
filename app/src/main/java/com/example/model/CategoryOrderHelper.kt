@@ -30,7 +30,7 @@ object CategoryOrderHelper {
     private val kidsAnimeStrongKeywords = listOf(
         "أطفال", "اطفال", "طفل", "انيمي", "أنيمي", "انمي", "أنمي",
         "انميشن", "أنميشن", "كارتون", "كرتون", "رسوم متحركة", "رسوم", "ديزني", "بيكسار", "سبيستون", "سبيس تون",
-        "براعم", "توم وجيري", "نيكلوديون", "ماجد", "كراميش", "طيور الجنة", "سمسم", "جيم", "سمسم",
+        "براعم", "توم وجيري", "نيكلوديون", "ماجد", "كراميش", "طيور الجنة", "سمسم", "تلفزيون جيم", "قناة جيم", "جيم",
         "mbc3", "mbc 3", "cn arabic", "cn arabia", "jeem", "baraem", "nick jr", "baby tv", "boomerang",
         "kids", "kid", "children", "child", "anime", "animation", "animated", "crunchyroll", "studio ghibli",
         "cartoon", "toon", "toons", "disney", "pixar", "spacetoon", "nickelodeon", "dreamworks", "illumination",
@@ -41,34 +41,36 @@ object CategoryOrderHelper {
         "أطفال", "اطفال", "انيمي", "أنيمي", "انمي", "أنمي", "انميشن", "أنميشن",
         "كارتون", "كرتون", "رسوم متحركة", "ديزني", "بيكسار", "سبيستون", "سبيس تون",
         "براعم", "طيور الجنة", "ماجد", "كراميش", "غامبول", "سبونج بوب", "ناروتو", "ون بيس",
-        "كونان", "دراغون بول", "بوكيمون", "توم وجيري",
-        "kids", "children", "anime", "animation", "animated", "cartoon", "toon",
+        "كونان", "دراغون بول", "بوكيمون", "توم وجيري", "تلفزيون جيم", "قناة جيم",
+        "kids", "children", "anime", "animation", "animated", "cartoon", "toon", "toons",
         "disney", "pixar", "spacetoon", "mbc3", "mbc 3", "jeem", "baraem",
         "spongebob", "gumball", "naruto", "one piece", "dragon ball", "pokemon",
-        "detective conan", "studio ghibli", "dreamworks", "tom and jerry", "nickelodeon",
+        "detective conan", "studio ghibli", "dreamworks", "tom and jerry", "nickelodeon", "nick jr", "crunchyroll",
     )
 
     private val kidsBlockedKeywords = listOf(
         "رعب", "horror", "جريمة", "crime", "إثارة", "اثارة", "thriller",
         "18+", "+18", "adults", "adult", "للكبار", "سياس", "أخبار", "اخبار",
-        "news", "حرب", "war", "مصارع", "wwe", "ufc", "كازينو", "casino",
+        "news", "حرب", "war", "مصارع", "wwe", "ufc", "كازينو", "casino", "xxx",
     )
 
     private val kidsConflictingCategoryKeywords = listOf(
         "أكشن", "اكشن", "action", "دراما", "drama", "عائلي", "عائلة", "family",
-        "رعب", "horror", "جريمة", "crime", "رياض", "sport", "وثائق", "doc",
+        "رعب", "horror", "جريمة", "crime", "رياض", "sport", "وثائق", "documentary",
         "وثائقي", "أخبار", "news", "سياس", "كوميدي", "comedy", "رومانسي", "romance",
     )
 
     private val sportsStrongKeywords = listOf(
         "رياض", "رياضة", "رياضي", "رياضية", "كورة", "كرة القدم", "كرة السلة", "تنس", "التنس",
-        "مصارعة", "ملاكمة", "سباق", "فورمولا", "بطولة", "الدوري", "كأس", "الكأس", "أولمبي", "اولمبي",
-        "بي ان", "بين سبورت", "السعودية الرياضية", "أبوظبي الرياضية", "ابوظبي الرياضية",
+        "مصارعة", "ملاكمة", "سباق", "فورمولا", "بطولة", "الدوري", "دوري", "كأس", "الكأس", "أولمبي", "اولمبي",
+        "بي ان سبورت", "بي إن سبورت", "بين سبورت", "بي ان ماكس", "بي ان اكسترا",
+        "السعودية الرياضية", "أبوظبي الرياضية", "ابوظبي الرياضية",
         "دبي الرياضية", "الشارقة الرياضية", "الكويت الرياضية", "عمان الرياضية", "البحرين الرياضية",
-        "أون تايم", "اون تايم", "الشبابية", "النيل للرياضة", "الملاعب", "ستاد", "المباريات",
-        "sport", "sports", "bein", "ssc", "ad sports", "abu dhabi sport", "dubai sport",
-        "alkass", "al kass", "ontime", "on time", "sharjah sport", "kuwait sport", "bahrain sport",
-        "oman sport", "sky sports", "bt sport", "tnt sports", "espn", "fox sports", "dazn",
+        "أون تايم سبورت", "اون تايم سبورت", "أون تايم", "اون تايم", "النيل للرياضة", "الملاعب", "ستاد", "المباريات",
+        "sport", "sports", "bein sport", "bein sports", "bein max", "bein xtra", "bein afcon",
+        "ssc", "ad sports", "abu dhabi sport", "dubai sport",
+        "alkass", "al kass", "ontime sport", "on time sport", "sharjah sport", "kuwait sport", "bahrain sport",
+        "oman sport", "sky sports", "bt sport", "tnt sports", "espn", "fox sports", "dazn", "starzplay sports",
         "eurosport", "nba", "nfl", "mlb", "nhl", "ufc", "wwe", "boxing", "wrestling",
         "formula", "f1", "motogp", "racing", "motorsport", "fifa", "uefa", "premier league",
         "la liga", "champions league", "serie a", "bundesliga", "football", "soccer",
@@ -77,10 +79,36 @@ object CategoryOrderHelper {
 
     private val sportsBlockedAdultKeywords = listOf("18+", "+18", "adults", "adult", "للكبار", "xxx")
 
+    // Tokens that must only match whole words/tokens so short codes like "f1", "kid", "war", "جيم" never leak across unrelated words
+    private val wordBoundaryKeywords = setOf(
+        "f1", "ssc", "nba", "nfl", "mlb", "nhl", "ufc", "wwe", "atp", "wta", "espn", "dazn",
+        "fifa", "uefa", "kid", "kids", "child", "toon", "toons", "war", "adult", "adults",
+        "news", "sport", "mbc3", "jeem", "جيم", "سباق", "دوري", "كأس",
+    )
+
+    private fun containsToken(text: String, keyword: String): Boolean {
+        if (text.isEmpty()) return false
+        if (keyword !in wordBoundaryKeywords) {
+            return text.contains(keyword, ignoreCase = true)
+        }
+        var searchFrom = 0
+        val kwLen = keyword.length
+        while (searchFrom <= text.length - kwLen) {
+            val idx = text.indexOf(keyword, startIndex = searchFrom, ignoreCase = true)
+            if (idx < 0) return false
+            val beforeOk = idx == 0 || !text[idx - 1].isLetterOrDigit()
+            val afterIdx = idx + kwLen
+            val afterOk = afterIdx >= text.length || !text[afterIdx].isLetterOrDigit()
+            if (beforeOk && afterOk) return true
+            searchFrom = idx + 1
+        }
+        return false
+    }
+
     private fun containsAnyKeyword(text: String, keywords: List<String>): Boolean {
         if (text.isEmpty()) return false
         for (i in keywords.indices) {
-            if (text.contains(keywords[i], ignoreCase = true)) return true
+            if (containsToken(text, keywords[i])) return true
         }
         return false
     }
@@ -105,6 +133,10 @@ object CategoryOrderHelper {
         if (itemContainsAnyKeyword(item, kidsBlockedKeywords)) {
             return false
         }
+        // Strictly exclude Sports items/channels from Kids & Anime mode so modes never overlap
+        if (itemContainsAnyKeyword(item, sportsStrongKeywords)) {
+            return false
+        }
 
         // Strict bouquet/category check: match Kids / Anime / Animation / Cartoon categories immediately.
         val catTrimmed = item.categoryName.trim()
@@ -125,6 +157,12 @@ object CategoryOrderHelper {
 
     fun isSportsItem(item: MediaItem): Boolean {
         if (itemContainsAnyKeyword(item, sportsBlockedAdultKeywords)) {
+            return false
+        }
+        // Strictly exclude Kids & Anime channels, cartoons, and anime so Kids content never enters Sports mode
+        if (itemContainsAnyKeyword(item, kidsAnimeStrictItemKeywords) ||
+            containsAnyKeyword(item.categoryName, kidsAnimeStrongKeywords)
+        ) {
             return false
         }
 

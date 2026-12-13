@@ -20,6 +20,7 @@ import com.example.model.CatalogQuickFilter
 import com.example.model.CatalogSortMode
 import com.example.model.MediaType
 import com.example.model.OriginRegion
+import com.example.model.SportCategory
 import kotlinx.coroutines.delay
 
 /**
@@ -39,8 +40,9 @@ fun rememberOneShotFocusRestorer(
 
     LaunchedEffect(sessionKey, entryRestoreKey, isReady) {
         if (!restored && isReady && entryRestoreKey != null) {
-            for (attempt in 0..2) {
-                delay(if (attempt == 0) 65L else 90L)
+            val retryDelays = longArrayOf(55L, 80L, 100L, 120L, 140L)
+            for (waitMs in retryDelays) {
+                delay(waitMs)
                 val focused = runCatching { restoreFocusRequester.requestFocus() }.isSuccess
                 if (focused) {
                     restored = true
@@ -70,10 +72,14 @@ class HomeCursorState {
     val pickedSeriesRowState = LazyListState()
     val favRowState = LazyListState()
     var heroIndex by mutableIntStateOf(0)
+    var selectedSportCategory by mutableStateOf(SportCategory.ALL)
+    var selectedSportsWindow by mutableIntStateOf(0)
     var lastFocusedKey by mutableStateOf<String?>(null)
 
     fun reset() {
         heroIndex = 0
+        selectedSportCategory = SportCategory.ALL
+        selectedSportsWindow = 0
         lastFocusedKey = null
     }
 }

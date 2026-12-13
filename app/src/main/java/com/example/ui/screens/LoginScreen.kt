@@ -44,6 +44,8 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -80,6 +82,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
@@ -965,6 +968,7 @@ private fun EditSavedServerDialog(
     var name by remember(server.id) { mutableStateOf(server.name) }
     var username by remember(server.id) { mutableStateOf(server.username) }
     var password by remember(server.id) { mutableStateOf(server.password) }
+    var showPassword by remember(server.id) { mutableStateOf(false) }
     val showUserPassFields = server.authMethod == AuthMethod.USERNAME_PASSWORD.name ||
         server.authMethod == AuthMethod.XTREAM_SERVER.name
 
@@ -995,7 +999,22 @@ private fun EditSavedServerDialog(
                         value = password,
                         onValueChange = { password = it },
                         label = { Text(strings.passwordHint) },
-                        visualTransformation = PasswordVisualTransformation(),
+                        visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = {
+                            IconButton(
+                                onClick = { showPassword = !showPassword },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .tvFocusHighlight(CircleShape)
+                                    .testTag("edit_server_toggle_password"),
+                            ) {
+                                Icon(
+                                    imageVector = if (showPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                    contentDescription = if (showPassword) strings.hidePasswordDesc else strings.showPasswordDesc,
+                                    tint = if (showPassword) RoyalGold else TextSecondary,
+                                )
+                            }
+                        },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )

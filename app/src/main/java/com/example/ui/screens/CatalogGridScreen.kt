@@ -58,6 +58,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -102,7 +103,9 @@ import com.example.ui.theme.RoyalGold
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.VibrantViolet
+import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
@@ -183,6 +186,8 @@ fun CatalogGridScreen(
     val categoryCounts = preparedData.second
     val categories = preparedData.third
     var hasUserPickedCategory by remember(mediaType) { mutableStateOf(false) }
+    var categorySwitchNonce by remember(mediaType) { mutableIntStateOf(0) }
+    val scrollScope = rememberCoroutineScope()
     var selectedCategory by remember(mediaType, strings.allLabel) {
         val validInitial = initialCategory?.takeIf { it.isNotBlank() && it in categories }
         mutableStateOf(validInitial ?: strings.allLabel)
@@ -280,6 +285,14 @@ fun CatalogGridScreen(
                 originFilter = originFilter,
                 genreFilter = genreFilter,
             )
+        }
+    }
+
+    LaunchedEffect(categorySwitchNonce, filtered) {
+        if (categorySwitchNonce > 0) {
+            runCatching { gridState.scrollToItem(0) }
+            runCatching { latestRowState.scrollToItem(0) }
+            runCatching { favRowState.scrollToItem(0) }
         }
     }
 
@@ -604,6 +617,12 @@ fun CatalogGridScreen(
                                     } else {
                                         hasUserPickedCategory = true
                                         selectedCategory = category
+                                        categorySwitchNonce++
+                                        scrollScope.launch {
+                                            runCatching { gridState.scrollToItem(0) }
+                                            runCatching { latestRowState.scrollToItem(0) }
+                                            runCatching { favRowState.scrollToItem(0) }
+                                        }
                                         onCategoryChanged(category)
                                     }
                                 },
