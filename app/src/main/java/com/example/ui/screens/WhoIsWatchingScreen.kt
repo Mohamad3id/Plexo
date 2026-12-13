@@ -117,6 +117,7 @@ fun WhoIsWatchingScreen(
         liveCategories: Set<String>,
         movieCategories: Set<String>,
         seriesCategories: Set<String>,
+        channelIds: Set<String>,
     ) -> Unit,
     onUpdateCustomMode: (
         profileId: Long,
@@ -126,6 +127,8 @@ fun WhoIsWatchingScreen(
         liveCategories: Set<String>,
         movieCategories: Set<String>,
         seriesCategories: Set<String>,
+        channelIds: Set<String>,
+        resetToDefault: Boolean,
     ) -> Unit,
     onDeleteProfile: (Long) -> Unit,
     onDismiss: () -> Unit,
@@ -368,47 +371,56 @@ fun WhoIsWatchingScreen(
                                     }
                                 }
 
-                                if (mode == PlexoProfileMode.CUSTOM) {
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            editingProfile = profile
+                                            showBuilderDialog = true
+                                        },
+                                        border = BorderStroke(1.dp, ElectricSky.copy(alpha = 0.6f)),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                        shape = RoundedCornerShape(999.dp),
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .tvFocusHighlight(RoundedCornerShape(999.dp))
+                                            .testTag("edit_mode_list_${profile.id}"),
                                     ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Edit,
+                                            contentDescription = strings.editModeListAction,
+                                            tint = ElectricSky,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                        Text(
+                                            text = strings.editModeListAction,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = TextPrimary,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    if (mode == PlexoProfileMode.CUSTOM && profiles.size > 1) {
                                         IconButton(
-                                            onClick = {
-                                                editingProfile = profile
-                                                showBuilderDialog = true
-                                            },
+                                            onClick = { pendingDeleteProfile = profile },
                                             modifier = Modifier
                                                 .size(48.dp)
                                                 .clip(CircleShape)
                                                 .background(ElevatedSlate)
                                                 .tvFocusHighlight(CircleShape)
-                                                .testTag("edit_custom_mode_${profile.id}"),
+                                                .testTag("delete_custom_mode_${profile.id}"),
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Default.Edit,
-                                                contentDescription = strings.editCustomModeAction,
-                                                tint = ElectricSky,
+                                                imageVector = Icons.Default.Delete,
+                                                contentDescription = if (strings.isArabic) "حذف" else "Delete",
+                                                tint = ErrorRose,
                                                 modifier = Modifier.size(18.dp),
                                             )
-                                        }
-                                        if (profiles.size > 1) {
-                                            IconButton(
-                                                onClick = { pendingDeleteProfile = profile },
-                                                modifier = Modifier
-                                                    .size(48.dp)
-                                                    .clip(CircleShape)
-                                                    .background(ElevatedSlate)
-                                                    .tvFocusHighlight(CircleShape)
-                                                    .testTag("delete_custom_mode_${profile.id}"),
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.Delete,
-                                                    contentDescription = if (strings.isArabic) "حذف" else "Delete",
-                                                    tint = ErrorRose,
-                                                    modifier = Modifier.size(18.dp),
-                                                )
-                                            }
                                         }
                                     }
                                 }
@@ -567,22 +579,36 @@ fun WhoIsWatchingScreen(
     }
 
     if (showBuilderDialog) {
+        val liveChannelsAll = remember(fullCatalog) {
+            fullCatalog.filter { it.type == MediaType.LIVE }
+        }
         CustomModeBuilderDialog(
             strings = strings,
             editingProfile = editingProfile,
             liveCategoriesAll = liveCategoriesAll,
+            liveChannelsAll = liveChannelsAll,
             movieCategoriesAll = movieCategoriesAll,
             seriesCategoriesAll = seriesCategoriesAll,
             onDismiss = {
                 showBuilderDialog = false
                 editingProfile = null
             },
-            onSave = { name, emoji, colorHex, liveSel, movieSel, seriesSel ->
+            onSave = { name, emoji, colorHex, liveSel, movieSel, seriesSel, channelIdsSel, resetToDefault ->
                 val editTarget = editingProfile
                 if (editTarget != null) {
-                    onUpdateCustomMode(editTarget.id, name, emoji, colorHex, liveSel, movieSel, seriesSel)
+                    onUpdateCustomMode(
+                        editTarget.id,
+                        name,
+                        emoji,
+                        colorHex,
+                        liveSel,
+                        movieSel,
+                        seriesSel,
+                        channelIdsSel,
+                        resetToDefault,
+                    )
                 } else {
-                    onCreateCustomMode(name, emoji, colorHex, liveSel, movieSel, seriesSel)
+                    onCreateCustomMode(name, emoji, colorHex, liveSel, movieSel, seriesSel, channelIdsSel)
                 }
                 showBuilderDialog = false
                 editingProfile = null
@@ -591,11 +617,19 @@ fun WhoIsWatchingScreen(
     }
 }
 
+private enum class ModeListEditorTab {
+    LIVE_BOUQUETS,
+    INDIVIDUAL_CHANNELS,
+    MOVIE_BOUQUETS,
+    SERIES_BOUQUETS,
+}
+
 @Composable
 private fun CustomModeBuilderDialog(
     strings: PlexoStrings,
     editingProfile: UserProfileEntity?,
     liveCategoriesAll: List<String>,
+    liveChannelsAll: List<MediaItem>,
     movieCategoriesAll: List<String>,
     seriesCategoriesAll: List<String>,
     onDismiss: () -> Unit,
@@ -606,50 +640,126 @@ private fun CustomModeBuilderDialog(
         liveCategories: Set<String>,
         movieCategories: Set<String>,
         seriesCategories: Set<String>,
+        channelIds: Set<String>,
+        resetToDefault: Boolean,
     ) -> Unit,
 ) {
+    val editingMode = remember(editingProfile) {
+        editingProfile?.let { CategoryOrderHelper.resolveProfileMode(it) } ?: PlexoProfileMode.CUSTOM
+    }
+    val isCustomMode = editingMode == PlexoProfileMode.CUSTOM
+    val modeDisplayTitle = when (editingMode) {
+        PlexoProfileMode.ORIGINAL -> strings.originalModeTitle
+        PlexoProfileMode.KIDS -> strings.kidsModeTitle
+        PlexoProfileMode.SPORTS -> strings.sportsModeTitle
+        PlexoProfileMode.CUSTOM -> editingProfile?.name?.ifBlank { strings.customModeTitle } ?: strings.customModeTitle
+    }
+
     var modeName by remember(editingProfile) { mutableStateOf(editingProfile?.name ?: "") }
     val emojis = remember { listOf("🎯", "🔥", "🎭", "🌍", "⚽", "🧸", "📺", "🎬") }
     var selectedEmoji by remember(editingProfile) { mutableStateOf(editingProfile?.avatarEmoji?.ifBlank { "🎯" } ?: "🎯") }
     val colors = remember { listOf(0xFFE50914L, 0xFF10B981L, 0xFF2563EBL, 0xFFF5B841L, 0xFFA855F7L, 0xFF06B6D4L) }
     var selectedColor by remember(editingProfile) { mutableLongStateOf(editingProfile?.avatarColorHex ?: 0xFFA855F7L) }
 
-    var selectedLive by remember(editingProfile) {
+    val hasExistingOverrides = remember(editingProfile) {
+        editingProfile != null && (
+            editingProfile.customLiveCategoriesCsv.isNotBlank() ||
+                editingProfile.customMovieCategoriesCsv.isNotBlank() ||
+                editingProfile.customSeriesCategoriesCsv.isNotBlank() ||
+                editingProfile.customChannelIdsCsv.isNotBlank()
+            )
+    }
+
+    var selectedLive by remember(editingProfile, liveCategoriesAll) {
         mutableStateOf(
-            editingProfile?.let { CategoryOrderHelper.parseCustomCategoriesCsv(it.customLiveCategoriesCsv) } ?: emptySet()
+            when {
+                editingProfile == null -> emptySet()
+                editingMode == PlexoProfileMode.ORIGINAL && !hasExistingOverrides -> liveCategoriesAll.toSet()
+                else -> CategoryOrderHelper.parseCustomCategoriesCsv(editingProfile.customLiveCategoriesCsv)
+            }
         )
     }
-    var selectedMovies by remember(editingProfile) {
+    var selectedMovies by remember(editingProfile, movieCategoriesAll) {
         mutableStateOf(
-            editingProfile?.let { CategoryOrderHelper.parseCustomCategoriesCsv(it.customMovieCategoriesCsv) } ?: emptySet()
+            when {
+                editingProfile == null -> emptySet()
+                editingMode == PlexoProfileMode.ORIGINAL && !hasExistingOverrides -> movieCategoriesAll.toSet()
+                else -> CategoryOrderHelper.parseCustomCategoriesCsv(editingProfile.customMovieCategoriesCsv)
+            }
         )
     }
-    var selectedSeries by remember(editingProfile) {
+    var selectedSeries by remember(editingProfile, seriesCategoriesAll) {
         mutableStateOf(
-            editingProfile?.let { CategoryOrderHelper.parseCustomCategoriesCsv(it.customSeriesCategoriesCsv) } ?: emptySet()
+            when {
+                editingProfile == null -> emptySet()
+                editingMode == PlexoProfileMode.ORIGINAL && !hasExistingOverrides -> seriesCategoriesAll.toSet()
+                else -> CategoryOrderHelper.parseCustomCategoriesCsv(editingProfile.customSeriesCategoriesCsv)
+            }
         )
     }
-    var activeTab by remember { mutableStateOf(MediaType.LIVE) }
+    var selectedChannels by remember(editingProfile) {
+        mutableStateOf(
+            editingProfile?.let { CategoryOrderHelper.parseCustomCategoriesCsv(it.customChannelIdsCsv) } ?: emptySet()
+        )
+    }
+
+    var activeTab by remember { mutableStateOf(ModeListEditorTab.LIVE_BOUQUETS) }
+    var channelQuery by remember { mutableStateOf("") }
     var validationError by remember { mutableStateOf<String?>(null) }
 
+    val autoIncludedLiveCategories = remember(editingMode, liveChannelsAll) {
+        when (editingMode) {
+            PlexoProfileMode.SPORTS -> liveChannelsAll
+                .asSequence()
+                .filter { CategoryOrderHelper.isSportsItem(it) && it.categoryName.isNotBlank() }
+                .map { it.categoryName.trim() }
+                .toSet()
+            PlexoProfileMode.KIDS -> liveChannelsAll
+                .asSequence()
+                .filter { CategoryOrderHelper.isKidsAndAnimeItem(it) && it.categoryName.isNotBlank() }
+                .map { it.categoryName.trim() }
+                .toSet()
+            else -> emptySet()
+        }
+    }
+
+    val filteredIndividualChannels = remember(liveChannelsAll, channelQuery, selectedChannels) {
+        val q = channelQuery.trim()
+        val matched = if (q.isEmpty()) {
+            liveChannelsAll
+        } else {
+            liveChannelsAll.filter { ch ->
+                ch.title.contains(q, ignoreCase = true) ||
+                    ch.categoryName.contains(q, ignoreCase = true) ||
+                    ch.originalTitle.contains(q, ignoreCase = true)
+            }
+        }
+        val selectedFirst = matched.sortedByDescending { it.id in selectedChannels }
+        selectedFirst.take(150)
+    }
+
     val currentCategories = when (activeTab) {
-        MediaType.LIVE -> liveCategoriesAll
-        MediaType.MOVIE -> movieCategoriesAll
-        MediaType.SERIES -> seriesCategoriesAll
+        ModeListEditorTab.LIVE_BOUQUETS -> liveCategoriesAll
+        ModeListEditorTab.MOVIE_BOUQUETS -> movieCategoriesAll
+        ModeListEditorTab.SERIES_BOUQUETS -> seriesCategoriesAll
+        ModeListEditorTab.INDIVIDUAL_CHANNELS -> emptyList()
     }
     val currentSelection = when (activeTab) {
-        MediaType.LIVE -> selectedLive
-        MediaType.MOVIE -> selectedMovies
-        MediaType.SERIES -> selectedSeries
+        ModeListEditorTab.LIVE_BOUQUETS -> selectedLive
+        ModeListEditorTab.MOVIE_BOUQUETS -> selectedMovies
+        ModeListEditorTab.SERIES_BOUQUETS -> selectedSeries
+        ModeListEditorTab.INDIVIDUAL_CHANNELS -> selectedChannels
     }
     val updateCurrentSelection: (Set<String>) -> Unit = { updated ->
         when (activeTab) {
-            MediaType.LIVE -> selectedLive = updated
-            MediaType.MOVIE -> selectedMovies = updated
-            MediaType.SERIES -> selectedSeries = updated
+            ModeListEditorTab.LIVE_BOUQUETS -> selectedLive = updated
+            ModeListEditorTab.MOVIE_BOUQUETS -> selectedMovies = updated
+            ModeListEditorTab.SERIES_BOUQUETS -> selectedSeries = updated
+            ModeListEditorTab.INDIVIDUAL_CHANNELS -> selectedChannels = updated
         }
     }
-    val totalSelected = selectedLive.size + selectedMovies.size + selectedSeries.size
+    val totalBouquetsSelected = selectedLive.size + selectedMovies.size + selectedSeries.size
+    val totalSelected = totalBouquetsSelected + selectedChannels.size
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -689,10 +799,17 @@ private fun CustomModeBuilderDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        text = if (editingProfile != null) strings.editCustomModeAction else strings.customModeTitle,
+                        text = if (editingProfile != null) {
+                            strings.editModeListDialogTitle.replace("{0}", modeDisplayTitle)
+                        } else {
+                            strings.customModeTitle
+                        },
                         style = MaterialTheme.typography.titleLarge,
                         color = TextPrimary,
                         fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
                     )
                     IconButton(
                         onClick = onDismiss,
@@ -706,86 +823,107 @@ private fun CustomModeBuilderDialog(
                     }
                 }
 
-                OutlinedTextField(
-                    value = modeName,
-                    onValueChange = {
-                        modeName = it
-                        validationError = null
-                    },
-                    label = { Text(strings.customModeNameHint) },
-                    singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = RoyalGold,
-                        unfocusedBorderColor = BorderSubtle,
-                        focusedTextColor = TextPrimary,
-                        unfocusedTextColor = TextPrimary,
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("custom_mode_name_input"),
-                )
+                if (isCustomMode) {
+                    OutlinedTextField(
+                        value = modeName,
+                        onValueChange = {
+                            modeName = it
+                            validationError = null
+                        },
+                        label = { Text(strings.customModeNameHint) },
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = RoyalGold,
+                            unfocusedBorderColor = BorderSubtle,
+                            focusedTextColor = TextPrimary,
+                            unfocusedTextColor = TextPrimary,
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("custom_mode_name_input"),
+                    )
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    emojis.forEach { emoji ->
-                        val picked = selectedEmoji == emoji
-                        Surface(
-                            onClick = { selectedEmoji = emoji },
-                            shape = CircleShape,
-                            color = if (picked) Color(selectedColor).copy(alpha = 0.3f) else ElevatedSlate,
-                            border = BorderStroke(if (picked) 2.dp else 1.dp, if (picked) RoyalGold else BorderSubtle),
-                            modifier = Modifier
-                                .size(48.dp)
-                                .tvFocusHighlight(CircleShape),
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text(emoji, style = MaterialTheme.typography.titleMedium)
-                            }
-                        }
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    colors.forEach { hex ->
-                        val picked = selectedColor == hex
-                        Surface(
-                            onClick = { selectedColor = hex },
-                            shape = CircleShape,
-                            color = Color(hex),
-                            border = BorderStroke(if (picked) 3.dp else 1.dp, if (picked) Color.White else BorderSubtle),
-                            modifier = Modifier
-                                .size(48.dp)
-                                .tvFocusHighlight(CircleShape),
-                        ) {
-                            if (picked) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        emojis.forEach { emoji ->
+                            val picked = selectedEmoji == emoji
+                            Surface(
+                                onClick = { selectedEmoji = emoji },
+                                shape = CircleShape,
+                                color = if (picked) Color(selectedColor).copy(alpha = 0.3f) else ElevatedSlate,
+                                border = BorderStroke(if (picked) 2.dp else 1.dp, if (picked) RoyalGold else BorderSubtle),
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .tvFocusHighlight(CircleShape),
+                            ) {
                                 Box(contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Default.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                                    Text(emoji, style = MaterialTheme.typography.titleMedium)
                                 }
                             }
                         }
                     }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        colors.forEach { hex ->
+                            val picked = selectedColor == hex
+                            Surface(
+                                onClick = { selectedColor = hex },
+                                shape = CircleShape,
+                                color = Color(hex),
+                                border = BorderStroke(if (picked) 3.dp else 1.dp, if (picked) Color.White else BorderSubtle),
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .tvFocusHighlight(CircleShape),
+                            ) {
+                                if (picked) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Default.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Surface(
+                        color = ElevatedSlate.copy(alpha = 0.8f),
+                        border = BorderStroke(1.dp, ElectricSky.copy(alpha = 0.45f)),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = when (editingMode) {
+                                PlexoProfileMode.SPORTS -> strings.presetModeSportsAddHint
+                                PlexoProfileMode.KIDS -> strings.presetModeKidsAddHint
+                                else -> strings.presetModeOriginalHint
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        )
+                    }
                 }
 
-                // 3 Tabs: Live, Movies, Series bouquets
+                // 4 Tabs: Live bouquets, Individual channels, Movies bouquets, Series bouquets
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     listOf(
-                        Triple(MediaType.LIVE, "${strings.customModePickLiveTab} (${selectedLive.size})", "custom_mode_tab_live"),
-                        Triple(MediaType.MOVIE, "${strings.customModePickMoviesTab} (${selectedMovies.size})", "custom_mode_tab_movies"),
-                        Triple(MediaType.SERIES, "${strings.customModePickSeriesTab} (${selectedSeries.size})", "custom_mode_tab_series"),
-                    ).forEach { (type, label, tag) ->
-                        val sel = activeTab == type
+                        Triple(ModeListEditorTab.LIVE_BOUQUETS, "${strings.customModePickLiveTab} (${selectedLive.size})", "custom_mode_tab_live"),
+                        Triple(ModeListEditorTab.INDIVIDUAL_CHANNELS, "${strings.customModePickChannelsTab} (${selectedChannels.size})", "custom_mode_tab_channels"),
+                        Triple(ModeListEditorTab.MOVIE_BOUQUETS, "${strings.customModePickMoviesTab} (${selectedMovies.size})", "custom_mode_tab_movies"),
+                        Triple(ModeListEditorTab.SERIES_BOUQUETS, "${strings.customModePickSeriesTab} (${selectedSeries.size})", "custom_mode_tab_series"),
+                    ).forEach { (tab, label, tag) ->
+                        val sel = activeTab == tab
                         Surface(
-                            onClick = { activeTab = type },
+                            onClick = { activeTab = tab },
                             color = if (sel) Color(selectedColor) else ElevatedSlate,
                             border = BorderStroke(1.dp, if (sel) RoyalGold else BorderSubtle),
                             shape = RoundedCornerShape(12.dp),
@@ -797,11 +935,11 @@ private fun CustomModeBuilderDialog(
                         ) {
                             Box(
                                 contentAlignment = Alignment.Center,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
                             ) {
                                 Text(
                                     text = label,
-                                    style = MaterialTheme.typography.labelMedium,
+                                    style = MaterialTheme.typography.labelSmall,
                                     color = if (sel) Color.White else TextPrimary,
                                     fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
                                     maxLines = 1,
@@ -812,6 +950,34 @@ private fun CustomModeBuilderDialog(
                     }
                 }
 
+                if (activeTab == ModeListEditorTab.INDIVIDUAL_CHANNELS) {
+                    OutlinedTextField(
+                        value = channelQuery,
+                        onValueChange = { channelQuery = it },
+                        label = { Text(strings.channelSearchInServerHint) },
+                        singleLine = true,
+                        trailingIcon = {
+                            if (channelQuery.isNotEmpty()) {
+                                IconButton(
+                                    onClick = { channelQuery = "" },
+                                    modifier = Modifier.size(48.dp),
+                                ) {
+                                    Icon(Icons.Default.Close, contentDescription = strings.clearFiltersLabel, tint = TextSecondary)
+                                }
+                            }
+                        },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = RoyalGold,
+                            unfocusedBorderColor = BorderSubtle,
+                            focusedTextColor = TextPrimary,
+                            unfocusedTextColor = TextPrimary,
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("mode_channel_search_input"),
+                    )
+                }
+
                 // Quick Select All / Clear All bar
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -819,20 +985,24 @@ private fun CustomModeBuilderDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        text = strings.customModeSelectedCount.replace("{0}", totalSelected.toString()),
+                        text = strings.customModeAddedCount
+                            .replace("{0}", totalBouquetsSelected.toString())
+                            .replace("{1}", selectedChannels.size.toString()),
                         style = MaterialTheme.typography.labelLarge,
                         color = RoyalGold,
                         fontWeight = FontWeight.Bold,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = {
-                                updateCurrentSelection(currentCategories.toSet())
-                                validationError = null
-                            },
-                            modifier = Modifier.heightIn(min = 48.dp),
-                        ) {
-                            Text(strings.customModeSelectAll, style = MaterialTheme.typography.labelMedium, color = LiveEmerald)
+                        if (activeTab != ModeListEditorTab.INDIVIDUAL_CHANNELS) {
+                            OutlinedButton(
+                                onClick = {
+                                    updateCurrentSelection(currentCategories.toSet())
+                                    validationError = null
+                                },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) {
+                                Text(strings.customModeSelectAll, style = MaterialTheme.typography.labelMedium, color = LiveEmerald)
+                            }
                         }
                         OutlinedButton(
                             onClick = { updateCurrentSelection(emptySet()) },
@@ -845,56 +1015,166 @@ private fun CustomModeBuilderDialog(
 
                 HorizontalDivider(color = BorderSubtle)
 
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = 190.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .testTag("custom_mode_bouquet_list"),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(vertical = 4.dp),
-                ) {
-                    gridItems(currentCategories, key = { "${activeTab.name}_$it" }) { cat ->
-                        val isChecked = cat in currentSelection
-                        val displayName = LocalMetadataTranslator.translateLabel(cat, strings.isArabic)
-                        Surface(
-                            onClick = {
-                                val next = currentSelection.toMutableSet()
-                                if (isChecked) next.remove(cat) else next.add(cat)
-                                updateCurrentSelection(next)
-                                validationError = null
-                            },
-                            color = if (isChecked) Color(selectedColor).copy(alpha = 0.18f) else ElevatedSlate,
-                            border = BorderStroke(1.dp, if (isChecked) RoyalGold.copy(alpha = 0.75f) else BorderSubtle.copy(alpha = 0.5f)),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 52.dp)
-                                .tvFocusHighlight(RoundedCornerShape(12.dp)),
-                        ) {
-                            Row(
+                if (activeTab == ModeListEditorTab.INDIVIDUAL_CHANNELS) {
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(minSize = 220.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .testTag("custom_mode_channel_list"),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(vertical = 4.dp),
+                    ) {
+                        gridItems(filteredIndividualChannels, key = { "ch_${it.id}" }) { channel ->
+                            val isChecked = channel.id in selectedChannels
+                            val autoIncluded = when (editingMode) {
+                                PlexoProfileMode.SPORTS -> CategoryOrderHelper.isSportsItem(channel)
+                                PlexoProfileMode.KIDS -> CategoryOrderHelper.isKidsAndAnimeItem(channel)
+                                else -> false
+                            }
+                            Surface(
+                                onClick = {
+                                    val next = selectedChannels.toMutableSet()
+                                    if (isChecked) next.remove(channel.id) else next.add(channel.id)
+                                    selectedChannels = next
+                                    validationError = null
+                                },
+                                color = if (isChecked || autoIncluded) Color(selectedColor).copy(alpha = 0.16f) else ElevatedSlate,
+                                border = BorderStroke(
+                                    1.dp,
+                                    when {
+                                        isChecked -> RoyalGold.copy(alpha = 0.85f)
+                                        autoIncluded -> LiveEmerald.copy(alpha = 0.55f)
+                                        else -> BorderSubtle.copy(alpha = 0.5f)
+                                    },
+                                ),
+                                shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
+                                    .heightIn(min = 56.dp)
+                                    .tvFocusHighlight(RoundedCornerShape(12.dp)),
                             ) {
-                                Checkbox(
-                                    checked = isChecked,
-                                    onCheckedChange = null,
-                                    colors = CheckboxDefaults.colors(
-                                        checkedColor = RoyalGold,
-                                        checkmarkColor = ObsidianBlack,
-                                    ),
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = displayName,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = TextPrimary,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Checkbox(
+                                        checked = isChecked || autoIncluded,
+                                        enabled = !autoIncluded,
+                                        onCheckedChange = null,
+                                        colors = CheckboxDefaults.colors(
+                                            checkedColor = if (autoIncluded) LiveEmerald else RoyalGold,
+                                            checkmarkColor = ObsidianBlack,
+                                            disabledCheckedColor = LiveEmerald.copy(alpha = 0.8f),
+                                        ),
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = channel.title,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = TextPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            if (channel.categoryName.isNotBlank()) {
+                                                Text(
+                                                    text = LocalMetadataTranslator.translateLabel(channel.categoryName, strings.isArabic),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = TextSecondary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f, fill = false),
+                                                )
+                                            }
+                                            if (autoIncluded) {
+                                                Text(
+                                                    text = strings.includedAutoBadge,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = LiveEmerald,
+                                                    fontWeight = FontWeight.Bold,
+                                                    maxLines = 1,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(minSize = 190.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .testTag("custom_mode_bouquet_list"),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(vertical = 4.dp),
+                    ) {
+                        gridItems(currentCategories, key = { "${activeTab.name}_$it" }) { cat ->
+                            val isChecked = cat in currentSelection
+                            val autoIncluded = activeTab == ModeListEditorTab.LIVE_BOUQUETS && cat.trim() in autoIncludedLiveCategories
+                            val displayName = LocalMetadataTranslator.translateLabel(cat, strings.isArabic)
+                            Surface(
+                                onClick = {
+                                    val next = currentSelection.toMutableSet()
+                                    if (isChecked) next.remove(cat) else next.add(cat)
+                                    updateCurrentSelection(next)
+                                    validationError = null
+                                },
+                                color = if (isChecked || autoIncluded) Color(selectedColor).copy(alpha = 0.18f) else ElevatedSlate,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (isChecked) RoyalGold.copy(alpha = 0.75f) else if (autoIncluded) LiveEmerald.copy(alpha = 0.5f) else BorderSubtle.copy(alpha = 0.5f),
+                                ),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 52.dp)
+                                    .tvFocusHighlight(RoundedCornerShape(12.dp)),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Checkbox(
+                                        checked = isChecked,
+                                        onCheckedChange = null,
+                                        colors = CheckboxDefaults.colors(
+                                            checkedColor = RoyalGold,
+                                            checkmarkColor = ObsidianBlack,
+                                        ),
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = displayName,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = TextPrimary,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        if (autoIncluded) {
+                                            Text(
+                                                text = strings.includedAutoBadge,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = LiveEmerald,
+                                                fontWeight = FontWeight.SemiBold,
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -920,13 +1200,48 @@ private fun CustomModeBuilderDialog(
                             .heightIn(min = 48.dp)
                             .tvFocusHighlight(RoundedCornerShape(12.dp)),
                     ) {
-                        Text(strings.cancelLabel, color = TextPrimary)
+                        Text(strings.cancelLabel, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (!isCustomMode && editingProfile != null) {
+                        OutlinedButton(
+                            onClick = {
+                                onSave(
+                                    editingProfile.name,
+                                    editingProfile.avatarEmoji,
+                                    editingProfile.avatarColorHex,
+                                    emptySet(),
+                                    emptySet(),
+                                    emptySet(),
+                                    emptySet(),
+                                    true,
+                                )
+                            },
+                            border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.6f)),
+                            modifier = Modifier
+                                .weight(1.2f)
+                                .heightIn(min = 48.dp)
+                                .tvFocusHighlight(RoundedCornerShape(12.dp))
+                                .testTag("mode_reset_default_button"),
+                        ) {
+                            Text(
+                                text = strings.resetModeListToDefault,
+                                color = RoyalGold,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                     Button(
                         onClick = {
-                            if (modeName.isBlank() || totalSelected == 0) {
+                            if (isCustomMode && (modeName.isBlank() || totalSelected == 0)) {
                                 validationError = strings.customModeNoSelectionError
                             } else {
+                                val allOriginalBouquetsIntact = editingMode == PlexoProfileMode.ORIGINAL &&
+                                    selectedLive.size >= liveCategoriesAll.size &&
+                                    selectedMovies.size >= movieCategoriesAll.size &&
+                                    selectedSeries.size >= seriesCategoriesAll.size &&
+                                    selectedChannels.isEmpty()
                                 onSave(
                                     modeName.trim(),
                                     selectedEmoji,
@@ -934,6 +1249,8 @@ private fun CustomModeBuilderDialog(
                                     selectedLive,
                                     selectedMovies,
                                     selectedSeries,
+                                    selectedChannels,
+                                    allOriginalBouquetsIntact,
                                 )
                             }
                         },
@@ -948,6 +1265,7 @@ private fun CustomModeBuilderDialog(
                             text = if (editingProfile != null) strings.customModeSaveButton else strings.customModeCreateButton,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }

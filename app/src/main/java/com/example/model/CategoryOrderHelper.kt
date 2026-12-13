@@ -61,32 +61,87 @@ object CategoryOrderHelper {
     )
 
     private val sportsStrongKeywords = listOf(
-        "رياض", "رياضة", "رياضي", "رياضية", "كورة", "كرة القدم", "كرة السلة", "تنس", "التنس",
-        "مصارعة", "ملاكمة", "سباق", "فورمولا", "بطولة", "الدوري", "دوري", "كأس", "الكأس", "أولمبي", "اولمبي",
-        "بي ان سبورت", "بي إن سبورت", "بين سبورت", "بي ان ماكس", "بي ان اكسترا",
-        "السعودية الرياضية", "أبوظبي الرياضية", "ابوظبي الرياضية",
-        "دبي الرياضية", "الشارقة الرياضية", "الكويت الرياضية", "عمان الرياضية", "البحرين الرياضية",
-        "أون تايم سبورت", "اون تايم سبورت", "أون تايم", "اون تايم", "النيل للرياضة", "الملاعب", "ستاد", "المباريات",
-        "sport", "sports", "bein sport", "bein sports", "bein max", "bein xtra", "bein afcon",
-        "ssc", "ad sports", "abu dhabi sport", "dubai sport",
-        "alkass", "al kass", "ontime sport", "on time sport", "sharjah sport", "kuwait sport", "bahrain sport",
-        "oman sport", "sky sports", "bt sport", "tnt sports", "espn", "fox sports", "dazn", "starzplay sports",
-        "eurosport", "nba", "nfl", "mlb", "nhl", "ufc", "wwe", "boxing", "wrestling",
+        // Arabic core & spelling variations (normalized with ة->ه & أ/إ/آ->ا)
+        "رياض", "رياضه", "رياضي", "رياضيه", "كوره", "كره القدم", "كره السله", "تنس", "التنس",
+        "مصارعه", "ملاكمه", "سباق", "فورمولا", "بطوله", "الدوري", "دوري", "كاس", "الكاس", "اولمبي",
+        "بي ان سبورت", "بين سبورت", "بي ان ماكس", "بين ماكس", "بي ان اكسترا", "بين اكسترا",
+        "السعوديه الرياضيه", "ابوظبي الرياضيه", "ابو ظبي الرياضيه",
+        "دبي الرياضيه", "الشارقه الرياضيه", "الكويت الرياضيه", "عمان الرياضيه", "البحرين الرياضيه",
+        "المغربيه الرياضيه", "الرابعه الرياضيه", "العراقيه الرياضيه", "الوطنيه الرياضيه",
+        "الجزائريه الرياضيه", "التونسيه الرياضيه", "الاردنيه الرياضيه", "الشبابيه",
+        "اون تايم سبورت", "اون تايم", "تايم سبورت", "النيل للرياضه", "الملاعب", "ستاد", "المباريات",
+        "تود", "ثامانيه", "ثمانيه", "شاهد سبورت", "شاهد رياضه", "اس اس سي", "دوري روشن", "الدوري السعودي",
+        "سبورت",
+        // English & international sports channels + unspaced IPTV names
+        "sport", "sports",
+        "bein sport", "beinsport", "bein sports", "beinsports", "bein max", "beinmax",
+        "bein xtra", "beinxtra", "bein extra", "bein afcon", "bein hd", "bein 4k",
+        "bein 1", "bein 2", "bein 3", "bein 4", "bein 5", "bein 6", "bein 7", "bein 8", "bein 9",
+        "bein1", "bein2", "bein3", "bein4", "bein5", "bein6", "bein7", "bein8", "bein9",
+        "ssc", "ssc sport", "ssc extra", "tod", "thmanyah", "thamanyah", "shahid sport",
+        "ad sports", "adsport", "abu dhabi sport", "dubai sport",
+        "alkass", "al kass", "ontime sport", "on time sport", "time sport",
+        "sharjah sport", "kuwait sport", "bahrain sport", "oman sport",
+        "arriadia", "al maghribia sport", "al rabiaa sport", "al iraqiya sport",
+        "sky sport", "skysport", "bt sport", "tnt sport", "espn", "fox sport", "foxsport",
+        "dazn", "starzplay sport", "eurosport", "euro sport",
+        "arena sport", "arenasport", "supersport", "super sport", "viaplay", "setanta",
+        "match tv", "match football", "match premier", "cosmote sport", "nova sport",
+        "eleven sport", "movistar sport", "m+ liga", "m+ deportes", "la liga tv", "laligatv",
+        "ziggo sport", "canal+ sport", "canal plus sport", "rmc sport", "l'equipe", "lequipe",
+        "sportklub", "sport klub", "sport1", "sport 1", "sport2", "sport 2", "sport tv", "sporttv",
+        "polsat sport", "digisport", "digi sport", "prima sport", "orange sport", "telekom sport",
+        "rts sport", "tvp sport", "cbs sport", "nbc sport", "fs1", "fs2", "tsn", "sportsnet",
+        "tudn", "tyc sport", "goltv", "gol tv", "gol play",
+        "star sport", "sony ten", "sony sport", "ten sport", "willow", "ptv sport", "a sport",
+        "geosuper", "geo super", "optus sport", "stan sport", "kayosport", "kayo sport",
+        "premier sport", "laola", "ppv",
+        "nba", "nfl", "mlb", "nhl", "ufc", "wwe", "boxing", "wrestling",
         "formula", "f1", "motogp", "racing", "motorsport", "fifa", "uefa", "premier league",
-        "la liga", "champions league", "serie a", "bundesliga", "football", "soccer",
+        "la liga", "champions league", "serie a", "bundesliga", "ligue 1", "football", "soccer",
         "basketball", "tennis", "atp", "wta", "golf", "cricket", "athletics", "stadium",
+    )
+
+    private val sportsNonSportsChannelExclusions = listOf(
+        "bein movies", "bein series", "bein drama", "bein gourmet", "bein box office", "bein lifestyle",
+        "بي ان موفيز", "بي ان سيريز", "بي ان دراما",
     )
 
     private val sportsBlockedAdultKeywords = listOf("18+", "+18", "adults", "adult", "للكبار", "xxx")
 
-    // Tokens that must only match whole words/tokens so short codes like "f1", "kid", "war", "جيم" never leak across unrelated words
+    // Tokens that must only match whole words/tokens so short codes like "f1", "kid", "war", "tod" never leak across unrelated words
     private val wordBoundaryKeywords = setOf(
         "f1", "ssc", "nba", "nfl", "mlb", "nhl", "ufc", "wwe", "atp", "wta", "espn", "dazn",
         "fifa", "uefa", "kid", "kids", "child", "toon", "toons", "war", "adult", "adults",
-        "news", "sport", "mbc3", "jeem", "جيم", "سباق", "دوري", "كأس",
+        "news", "sport", "mbc3", "jeem", "جيم", "سباق", "دوري", "كاس", "كأس",
+        "tod", "تود", "tsn", "fs1", "fs2", "ppv", "ستاد", "تنس", "سبورت", "willow",
     )
 
-    private fun containsToken(text: String, keyword: String): Boolean {
+    private fun normalizeArabicChars(input: String): String {
+        if (input.isEmpty()) return input
+        var hasArabicSpecial = false
+        for (i in input.indices) {
+            val ch = input[i]
+            if (ch == 'أ' || ch == 'إ' || ch == 'آ' || ch == 'ة' || ch == 'ى' || ch in '\u064B'..'\u065F' || ch == '\u0670') {
+                hasArabicSpecial = true
+                break
+            }
+        }
+        if (!hasArabicSpecial) return input
+        val sb = StringBuilder(input.length)
+        for (i in input.indices) {
+            when (val ch = input[i]) {
+                'أ', 'إ', 'آ' -> sb.append('ا')
+                'ة' -> sb.append('ه')
+                'ى' -> sb.append('ي')
+                in '\u064B'..'\u065F', '\u0670' -> Unit
+                else -> sb.append(ch)
+            }
+        }
+        return sb.toString()
+    }
+
+    private fun containsTokenInText(text: String, keyword: String): Boolean {
         if (text.isEmpty()) return false
         if (keyword !in wordBoundaryKeywords) {
             return text.contains(keyword, ignoreCase = true)
@@ -105,10 +160,32 @@ object CategoryOrderHelper {
         return false
     }
 
+    private fun containsToken(text: String, keyword: String): Boolean {
+        if (text.isEmpty()) return false
+        if (containsTokenInText(text, keyword)) return true
+        val normalizedText = normalizeArabicChars(text)
+        if (normalizedText !== text && containsTokenInText(normalizedText, keyword)) return true
+        val normalizedKw = normalizeArabicChars(keyword)
+        if (normalizedKw !== keyword) {
+            return containsTokenInText(normalizedText, normalizedKw)
+        }
+        return false
+    }
+
     private fun containsAnyKeyword(text: String, keywords: List<String>): Boolean {
         if (text.isEmpty()) return false
+        val normalizedText = normalizeArabicChars(text)
         for (i in keywords.indices) {
-            if (containsToken(text, keywords[i])) return true
+            val kw = keywords[i]
+            if (containsTokenInText(text, kw) ||
+                (normalizedText !== text && containsTokenInText(normalizedText, kw))
+            ) {
+                return true
+            }
+            val normKw = normalizeArabicChars(kw)
+            if (normKw !== kw && containsTokenInText(normalizedText, normKw)) {
+                return true
+            }
         }
         return false
     }
@@ -157,6 +234,9 @@ object CategoryOrderHelper {
 
     fun isSportsItem(item: MediaItem): Boolean {
         if (itemContainsAnyKeyword(item, sportsBlockedAdultKeywords)) {
+            return false
+        }
+        if (item.type == MediaType.LIVE && itemContainsAnyKeyword(item, sportsNonSportsChannelExclusions)) {
             return false
         }
         // Strictly exclude Kids & Anime channels, cartoons, and anime so Kids content never enters Sports mode
@@ -213,26 +293,42 @@ object CategoryOrderHelper {
         profile: UserProfileEntity?,
     ): List<MediaItem> {
         if (profile == null) return catalog
+        val liveSet = parseCustomCategoriesCsv(profile.customLiveCategoriesCsv)
+        val movieSet = parseCustomCategoriesCsv(profile.customMovieCategoriesCsv)
+        val seriesSet = parseCustomCategoriesCsv(profile.customSeriesCategoriesCsv)
+        val channelIdSet = parseCustomCategoriesCsv(profile.customChannelIdsCsv)
+        val hasCustomOverrides = liveSet.isNotEmpty() || movieSet.isNotEmpty() || seriesSet.isNotEmpty() || channelIdSet.isNotEmpty()
+
+        fun matchesCustomSelection(item: MediaItem): Boolean {
+            if (item.id in channelIdSet) return true
+            val cat = item.categoryName.trim()
+            return when (item.type) {
+                MediaType.LIVE -> cat in liveSet
+                MediaType.MOVIE -> cat in movieSet
+                MediaType.SERIES -> cat in seriesSet
+            }
+        }
+
         return when (resolveProfileMode(profile)) {
-            PlexoProfileMode.ORIGINAL -> catalog
-            PlexoProfileMode.KIDS -> catalog.filter { isKidsAndAnimeItem(it) }
-            PlexoProfileMode.SPORTS -> catalog.filter { isSportsItem(it) }
-            PlexoProfileMode.CUSTOM -> {
-                val liveSet = parseCustomCategoriesCsv(profile.customLiveCategoriesCsv)
-                val movieSet = parseCustomCategoriesCsv(profile.customMovieCategoriesCsv)
-                val seriesSet = parseCustomCategoriesCsv(profile.customSeriesCategoriesCsv)
-                if (liveSet.isEmpty() && movieSet.isEmpty() && seriesSet.isEmpty()) {
-                    catalog
+            PlexoProfileMode.ORIGINAL -> {
+                if (!hasCustomOverrides) catalog else catalog.filter { matchesCustomSelection(it) }
+            }
+            PlexoProfileMode.KIDS -> {
+                if (!hasCustomOverrides) {
+                    catalog.filter { isKidsAndAnimeItem(it) }
                 } else {
-                    catalog.filter { item ->
-                        val cat = item.categoryName.trim()
-                        when (item.type) {
-                            MediaType.LIVE -> cat in liveSet
-                            MediaType.MOVIE -> cat in movieSet
-                            MediaType.SERIES -> cat in seriesSet
-                        }
-                    }
+                    catalog.filter { isKidsAndAnimeItem(it) || matchesCustomSelection(it) }
                 }
+            }
+            PlexoProfileMode.SPORTS -> {
+                if (!hasCustomOverrides) {
+                    catalog.filter { isSportsItem(it) }
+                } else {
+                    catalog.filter { isSportsItem(it) || matchesCustomSelection(it) }
+                }
+            }
+            PlexoProfileMode.CUSTOM -> {
+                if (!hasCustomOverrides) catalog else catalog.filter { matchesCustomSelection(it) }
             }
         }
     }

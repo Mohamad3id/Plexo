@@ -738,10 +738,20 @@ class PlexoViewModel @JvmOverloads constructor(
 
     fun useSavedServer(serverId: Long, onConnected: () -> Unit) {
         viewModelScope.launch {
-            repository.activateSavedServer(serverId, strings.value.isArabic)
+            _isConnecting.value = true
+            _authError.value = null
+            _refreshMessage.value = null
+            _unlockedCategoriesSession.value = emptySet()
             _manualThemeOverrideInSpecialMode.value = null
-            _showModeSelector.value = true
-            onConnected()
+            val isAr = strings.value.isArabic
+            val res = repository.activateSavedServer(serverId, isAr, reloadFromServer = true)
+            _isConnecting.value = false
+            res.onSuccess {
+                _showModeSelector.value = true
+                onConnected()
+            }.onFailure { err ->
+                _authError.value = err.localizedMessage ?: if (isAr) "تعذر تحميل محتوى السيرفر" else "Failed to load selected server"
+            }
         }
     }
 
@@ -797,6 +807,7 @@ class PlexoViewModel @JvmOverloads constructor(
         liveCategories: Set<String>,
         movieCategories: Set<String>,
         seriesCategories: Set<String>,
+        channelIds: Set<String> = emptySet(),
         enterImmediately: Boolean = true,
     ) {
         val sid = activeServerId.value ?: return
@@ -814,6 +825,7 @@ class PlexoViewModel @JvmOverloads constructor(
                 liveCategories = liveCategories,
                 movieCategories = movieCategories,
                 seriesCategories = seriesCategories,
+                channelIds = channelIds,
             )
             if (enterImmediately) {
                 _showModeSelector.value = false
@@ -829,9 +841,11 @@ class PlexoViewModel @JvmOverloads constructor(
         liveCategories: Set<String>,
         movieCategories: Set<String>,
         seriesCategories: Set<String>,
+        channelIds: Set<String> = emptySet(),
+        resetToDefault: Boolean = false,
     ) {
         viewModelScope.launch {
-            repository.updateCustomModeProfile(
+            repository.updateProfileLists(
                 profileId = profileId,
                 name = name,
                 emoji = emoji,
@@ -839,6 +853,8 @@ class PlexoViewModel @JvmOverloads constructor(
                 liveCategories = liveCategories,
                 movieCategories = movieCategories,
                 seriesCategories = seriesCategories,
+                channelIds = channelIds,
+                resetToDefault = resetToDefault,
             )
         }
     }

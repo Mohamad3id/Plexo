@@ -1719,4 +1719,97 @@ class ExampleUnitTest {
         assertFalse(matched.any { it.id == "ch_kids" })
         assertFalse(matched.any { it.id == "ch_vod" })
     }
+
+    @Test
+    fun sportsMode_detectsMissedArabAndInternationalChannels_whileBlockingEntertainmentAndKids() {
+        val catalog = listOf(
+            sampleItem("sp_tod", "TOD 1 UHD", "باقة تود", MediaType.LIVE, emptyList()),
+            sampleItem("sp_thamanyah", "Thmanyah 1 HD", "قنوات ثمانية", MediaType.LIVE, emptyList()),
+            sampleItem("sp_bein_compact", "AR: beIN1 HEVC", "VIP", MediaType.LIVE, emptyList()),
+            sampleItem("sp_ar_typo", "القناة الرياضية الاولى", "الباقة العامة", MediaType.LIVE, emptyList()),
+            sampleItem("sp_ar_taa", "السعوديه الرياضيه 1", "باقة محلية", MediaType.LIVE, emptyList()),
+            sampleItem("sp_maghrib", "Arryadia المغربية الرياضية", "باقة المغرب", MediaType.LIVE, emptyList()),
+            sampleItem("sp_kass", "الكأس 2 HD", "قطر", MediaType.LIVE, emptyList()),
+            sampleItem("sp_arena", "Arena Sport 1 Premium", "EX-YU VIP", MediaType.LIVE, emptyList()),
+            sampleItem("sp_super", "SuperSport Premier League", "Africa VIP", MediaType.LIVE, emptyList()),
+            sampleItem("sp_setanta", "Setanta Sports 1", "Baltic", MediaType.LIVE, emptyList()),
+            sampleItem("sp_viaplay", "Viaplay Fotboll FHD", "Nordic", MediaType.LIVE, emptyList()),
+            sampleItem("sp_match", "Match! Football 1", "RU Channels", MediaType.LIVE, emptyList()),
+            sampleItem("ex_bein_mov", "beIN Movies Premiere 1", "beIN Entertainment", MediaType.LIVE, emptyList()),
+            sampleItem("ex_bein_drama", "beIN Drama HD", "beIN Series", MediaType.LIVE, emptyList()),
+            sampleItem("ex_kids", "Spacetoon", "Kids", MediaType.LIVE, listOf("Kids")),
+            sampleItem("ex_today", "Today News HD", "News", MediaType.LIVE, listOf("News")),
+        )
+
+        val sportsOnly = CategoryOrderHelper.filterForSportsProfile(catalog, isSportsMode = true).map { it.id }.toSet()
+        assertTrue("sp_tod" in sportsOnly)
+        assertTrue("sp_thamanyah" in sportsOnly)
+        assertTrue("sp_bein_compact" in sportsOnly)
+        assertTrue("sp_ar_typo" in sportsOnly)
+        assertTrue("sp_ar_taa" in sportsOnly)
+        assertTrue("sp_maghrib" in sportsOnly)
+        assertTrue("sp_kass" in sportsOnly)
+        assertTrue("sp_arena" in sportsOnly)
+        assertTrue("sp_super" in sportsOnly)
+        assertTrue("sp_setanta" in sportsOnly)
+        assertTrue("sp_viaplay" in sportsOnly)
+        assertTrue("sp_match" in sportsOnly)
+
+        assertFalse("ex_bein_mov" in sportsOnly)
+        assertFalse("ex_bein_drama" in sportsOnly)
+        assertFalse("ex_kids" in sportsOnly)
+        assertFalse("ex_today" in sportsOnly)
+    }
+
+    @Test
+    fun profileListEditing_supportsBouquetsAndIndividualChannels_acrossAllModes() {
+        val catalog = listOf(
+            sampleItem("c_sport", "SSC 1", "Saudi Sports", MediaType.LIVE, emptyList()),
+            sampleItem("c_news", "Al Arabiya", "News Bouquet", MediaType.LIVE, emptyList()),
+            sampleItem("c_doc_1", "Nat Geo Wild", "Documentary", MediaType.LIVE, emptyList()),
+            sampleItem("c_doc_2", "Discovery", "Documentary", MediaType.LIVE, emptyList()),
+            sampleItem("m_action", "Inception", "Action Movies", MediaType.MOVIE, emptyList()),
+            sampleItem("s_kids", "Gumball", "Cartoon", MediaType.SERIES, listOf("Kids")),
+        )
+
+        val sportsWithExtras = com.example.data.local.UserProfileEntity(
+            id = 1L,
+            serverId = 1L,
+            name = "Sports",
+            avatarColorHex = 0xFF00E676,
+            avatarEmoji = "⚽",
+            profileMode = PlexoProfileMode.SPORTS.name,
+            customLiveCategoriesCsv = "News Bouquet",
+            customChannelIdsCsv = "c_doc_1",
+        )
+        val sportsFiltered = CategoryOrderHelper.filterForProfile(catalog, sportsWithExtras).map { it.id }.toSet()
+        assertEquals(setOf("c_sport", "c_news", "c_doc_1"), sportsFiltered)
+
+        val kidsWithExtraChannel = com.example.data.local.UserProfileEntity(
+            id = 2L,
+            serverId = 1L,
+            name = "Kids",
+            avatarColorHex = 0xFF10B981,
+            avatarEmoji = "🧸",
+            isKidsMode = true,
+            profileMode = PlexoProfileMode.KIDS.name,
+            customMovieCategoriesCsv = "Action Movies",
+            customChannelIdsCsv = "c_doc_2",
+        )
+        val kidsFiltered = CategoryOrderHelper.filterForProfile(catalog, kidsWithExtraChannel).map { it.id }.toSet()
+        assertEquals(setOf("s_kids", "m_action", "c_doc_2"), kidsFiltered)
+
+        val originalCustomized = com.example.data.local.UserProfileEntity(
+            id = 3L,
+            serverId = 1L,
+            name = "Original",
+            avatarColorHex = 0xFFE50914,
+            avatarEmoji = "✨",
+            profileMode = PlexoProfileMode.ORIGINAL.name,
+            customLiveCategoriesCsv = "Saudi Sports",
+            customChannelIdsCsv = "c_news",
+        )
+        val originalFiltered = CategoryOrderHelper.filterForProfile(catalog, originalCustomized).map { it.id }.toSet()
+        assertEquals(setOf("c_sport", "c_news"), originalFiltered)
+    }
 }

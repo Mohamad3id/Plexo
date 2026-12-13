@@ -59,6 +59,7 @@ data class UserProfileEntity(
     val customLiveCategoriesCsv: String = "",
     val customMovieCategoriesCsv: String = "",
     val customSeriesCategoriesCsv: String = "",
+    val customChannelIdsCsv: String = "",
 )
 
 @Entity(

@@ -353,6 +353,18 @@ class PlexoStrings(
     val sportsWatchChannelNow: String = if (isArabic) "▶️ مشاهدة" else "▶️ Watch"
     val sportsNoMatchedChannelsMsg: String = if (isArabic) "لم يتم العثور على قناة مطابقة مباشرة في السيرفر؛ يمكنك فتح باقة القنوات الرياضية الكاملة." else "No exact channel match found on this server. Open all Sports Live TV channels below."
     val sportsOpenAllSportsChannels: String = if (isArabic) "📺 فتح جميع القنوات الرياضية" else "📺 Open All Sports Channels"
+    val topToolsToggleShowLabel: String = if (isArabic) "⚡ أدوات ومعلومات الشاشة" else "⚡ Quick Tools & Info"
+    val topToolsToggleHideLabel: String = if (isArabic) "🔼 إخفاء الأزرار" else "🔼 Hide Tools"
+    val editModeListAction: String = if (isArabic) "📋 تعديل القائمة" else "📋 Edit List"
+    val editModeListDialogTitle: String = if (isArabic) "📋 تعديل قائمة: {0}" else "📋 Edit List: {0}"
+    val customModePickChannelsTab: String = if (isArabic) "📡 قنوات فردية" else "📡 Channels"
+    val channelSearchInServerHint: String = if (isArabic) "🔍 ابحث عن قناة في السيرفر بالاسم أو الباقة..." else "🔍 Search server channels by name or bouquet..."
+    val includedAutoBadge: String = if (isArabic) "تلقائي بالوضع ✓" else "Auto Included ✓"
+    val resetModeListToDefault: String = if (isArabic) "🔄 إعادة للقائمة الافتراضية" else "🔄 Reset to Default"
+    val presetModeSportsAddHint: String = if (isArabic) "يتضمن وضع الرياضة كل القنوات الرياضية تلقائياً. أي باقات أو قنوات تحددها هنا ستُضاف أيضاً إلى وضع الرياضة." else "Sports Mode automatically includes sports channels. Any bouquets or individual channels you check here will also be added."
+    val presetModeKidsAddHint: String = if (isArabic) "يتضمن وضع الأطفال كل محتوى الأطفال والأنيمي تلقائياً. أي باقات أو قنوات تحددها هنا ستُضاف أيضاً إلى وضع الأطفال." else "Kids Mode automatically includes kids & anime items. Any bouquets or individual channels you check here will also be added."
+    val presetModeOriginalHint: String = if (isArabic) "الوضع الأصلي يعرض السيرفر بالكامل افتراضياً؛ يمكنك تحديد باقات أو قنوات معينة هنا لتخصيص هذا الوضع أو استعادة الكل لاحقاً." else "Original Mode shows the full server by default. Pick specific bouquets or channels here to filter Original Mode, or reset anytime."
+    val customModeAddedCount: String = if (isArabic) "مختار: {0} باقة • {1} قناة" else "Selected: {0} bouquets • {1} channels"
 
     override fun equals(other: Any?): Boolean =
         this === other || (other is PlexoStrings && other.isArabic == isArabic)

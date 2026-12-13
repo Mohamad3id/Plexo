@@ -209,6 +209,7 @@ class PlexoRepository(private val context: Context) {
                 customLiveCategoriesCsv = p.customLiveCategoriesCsv,
                 customMovieCategoriesCsv = p.customMovieCategoriesCsv,
                 customSeriesCategoriesCsv = p.customSeriesCategoriesCsv,
+                customChannelIdsCsv = p.customChannelIdsCsv,
             )
         }
         val code = ((100_000..999_999).random()).toString()
@@ -270,6 +271,7 @@ class PlexoRepository(private val context: Context) {
                             customLiveCategoriesCsv = sp.customLiveCategoriesCsv,
                             customMovieCategoriesCsv = sp.customMovieCategoriesCsv,
                             customSeriesCategoriesCsv = sp.customSeriesCategoriesCsv,
+                            customChannelIdsCsv = sp.customChannelIdsCsv,
                         )
                     )
                     if (firstProfileId == null) firstProfileId = pid
@@ -488,13 +490,67 @@ class PlexoRepository(private val context: Context) {
         )
     }
 
-    suspend fun activateSavedServer(serverId: Long, isArabic: Boolean = true) {
-        val srv = dao.getServerById(serverId)
-        ensureServerPresetProfiles(serverId, srv?.username.orEmpty(), isArabic)
-        prefs.setActiveServer(serverId)
-        val profiles = dao.getProfilesOnce(serverId)
-        if (profiles.isNotEmpty()) {
-            prefs.setActiveProfile(profiles.first().id)
+    suspend fun activateSavedServer(
+        serverId: Long,
+        isArabic: Boolean = true,
+        reloadFromServer: Boolean = true,
+    ): Result<Int> = withContext(Dispatchers.IO) {
+        try {
+            val srv = dao.getServerById(serverId)
+                ?: return@withContext Result.failure(
+                    IllegalStateException(if (isArabic) "السيرفر غير موجود" else "Saved server not found")
+                )
+            ensureServerPresetProfiles(serverId, srv.username, isArabic)
+            prefs.setActiveServer(serverId)
+            val profiles = dao.getProfilesOnce(serverId)
+            if (profiles.isNotEmpty()) {
+                prefs.setActiveProfile(profiles.first().id)
+            }
+
+            if (!reloadFromServer) {
+                return@withContext Result.success(dao.getMediaIdsForServer(serverId).size)
+            }
+
+            if (srv.isDemo) {
+                return@withContext syncServerCatalog(serverId, srv, null, isArabic)
+            }
+
+            val hasCachedMedia = dao.getMediaIdsForServer(serverId).isNotEmpty()
+            val firstBatchDeferred = CompletableDeferred<Unit>()
+            val gotAnyBatch = AtomicBoolean(false)
+            val syncDeferred = repositoryScope.async {
+                _isBackgroundSyncing.value = true
+                try {
+                    syncServerCatalog(
+                        serverId = serverId,
+                        server = srv,
+                        localM3uUri = null,
+                        isArabic = isArabic,
+                        isFreshConnection = false,
+                        onFastBatchReady = {
+                            gotAnyBatch.set(true)
+                            firstBatchDeferred.complete(Unit)
+                        },
+                    )
+                } finally {
+                    _isBackgroundSyncing.value = false
+                    if (!firstBatchDeferred.isCompleted) {
+                        firstBatchDeferred.complete(Unit)
+                    }
+                }
+            }
+
+            firstBatchDeferred.await()
+            if (!gotAnyBatch.get()) {
+                val finalRes = syncDeferred.await()
+                if (finalRes.isFailure && !hasCachedMedia) {
+                    return@withContext Result.failure(finalRes.exceptionOrNull()!!)
+                }
+                return@withContext if (finalRes.isSuccess) finalRes else Result.success(dao.getMediaIdsForServer(serverId).size)
+            }
+            Result.success(dao.getMediaIdsForServer(serverId).size)
+        } catch (e: Exception) {
+            Result.failure(e)
         }
     }
 
@@ -874,6 +930,7 @@ class PlexoRepository(private val context: Context) {
         liveCategories: Set<String> = emptySet(),
         movieCategories: Set<String> = emptySet(),
         seriesCategories: Set<String> = emptySet(),
+        channelIds: Set<String> = emptySet(),
     ): Long {
         val id = dao.insertProfile(
             UserProfileEntity(
@@ -886,10 +943,40 @@ class PlexoRepository(private val context: Context) {
                 customLiveCategoriesCsv = CategoryOrderHelper.encodeCustomCategoriesCsv(liveCategories),
                 customMovieCategoriesCsv = CategoryOrderHelper.encodeCustomCategoriesCsv(movieCategories),
                 customSeriesCategoriesCsv = CategoryOrderHelper.encodeCustomCategoriesCsv(seriesCategories),
+                customChannelIdsCsv = CategoryOrderHelper.encodeCustomCategoriesCsv(channelIds),
             )
         )
         prefs.setActiveProfile(id)
         return id
+    }
+
+    suspend fun updateProfileLists(
+        profileId: Long,
+        name: String,
+        emoji: String,
+        colorHex: Long,
+        liveCategories: Set<String>,
+        movieCategories: Set<String>,
+        seriesCategories: Set<String>,
+        channelIds: Set<String>,
+        resetToDefault: Boolean = false,
+    ) {
+        val current = dao.getProfileById(profileId) ?: return
+        val existingMode = CategoryOrderHelper.resolveProfileMode(current)
+        val isCustom = existingMode == PlexoProfileMode.CUSTOM
+        dao.updateProfile(
+            current.copy(
+                name = if (isCustom) name.trim().ifBlank { current.name } else current.name,
+                avatarEmoji = if (isCustom) emoji.ifBlank { current.avatarEmoji } else current.avatarEmoji,
+                avatarColorHex = if (isCustom) colorHex else current.avatarColorHex,
+                isKidsMode = existingMode == PlexoProfileMode.KIDS,
+                profileMode = existingMode.name,
+                customLiveCategoriesCsv = if (resetToDefault) "" else CategoryOrderHelper.encodeCustomCategoriesCsv(liveCategories),
+                customMovieCategoriesCsv = if (resetToDefault) "" else CategoryOrderHelper.encodeCustomCategoriesCsv(movieCategories),
+                customSeriesCategoriesCsv = if (resetToDefault) "" else CategoryOrderHelper.encodeCustomCategoriesCsv(seriesCategories),
+                customChannelIdsCsv = if (resetToDefault) "" else CategoryOrderHelper.encodeCustomCategoriesCsv(channelIds),
+            )
+        )
     }
 
     suspend fun updateCustomModeProfile(
@@ -900,19 +987,18 @@ class PlexoRepository(private val context: Context) {
         liveCategories: Set<String>,
         movieCategories: Set<String>,
         seriesCategories: Set<String>,
+        channelIds: Set<String> = emptySet(),
     ) {
-        val current = dao.getProfileById(profileId) ?: return
-        dao.updateProfile(
-            current.copy(
-                name = name.trim().ifBlank { current.name },
-                avatarEmoji = emoji.ifBlank { current.avatarEmoji },
-                avatarColorHex = colorHex,
-                isKidsMode = false,
-                profileMode = PlexoProfileMode.CUSTOM.name,
-                customLiveCategoriesCsv = CategoryOrderHelper.encodeCustomCategoriesCsv(liveCategories),
-                customMovieCategoriesCsv = CategoryOrderHelper.encodeCustomCategoriesCsv(movieCategories),
-                customSeriesCategoriesCsv = CategoryOrderHelper.encodeCustomCategoriesCsv(seriesCategories),
-            )
+        updateProfileLists(
+            profileId = profileId,
+            name = name,
+            emoji = emoji,
+            colorHex = colorHex,
+            liveCategories = liveCategories,
+            movieCategories = movieCategories,
+            seriesCategories = seriesCategories,
+            channelIds = channelIds,
+            resetToDefault = false,
         )
     }
 

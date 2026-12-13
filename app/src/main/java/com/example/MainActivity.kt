@@ -849,7 +849,7 @@ fun PlexoRootApp(
                                 viewModel.selectProfileAndEnter(target.id)
                             }
                         },
-                        onCreateCustomMode = { name, emoji, colorHex, liveCats, movieCats, seriesCats ->
+                        onCreateCustomMode = { name, emoji, colorHex, liveCats, movieCats, seriesCats, channelIds ->
                             currentTab = PlexoTab.HOME
                             viewModel.createCustomMode(
                                 name = name,
@@ -858,6 +858,7 @@ fun PlexoRootApp(
                                 liveCategories = liveCats,
                                 movieCategories = movieCats,
                                 seriesCategories = seriesCats,
+                                channelIds = channelIds,
                                 enterImmediately = true,
                             )
                         },

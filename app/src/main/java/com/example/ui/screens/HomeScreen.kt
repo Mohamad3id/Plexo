@@ -2,6 +2,7 @@
 
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -42,6 +43,8 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Grain
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Movie
@@ -234,6 +237,7 @@ fun HomeScreen(
         if (cursorState != null) cursorState.selectedSportsWindow = next else localSportsWindow = next
     }
     var selectedBroadcastEvent by remember { mutableStateOf<WorldSportsEvent?>(null) }
+    var topToolsExpanded by remember { mutableStateOf(false) }
 
     val savedHomeFocusKey = cursorState?.lastFocusedKey ?: lastFocusedKey
     val rememberHomeFocus: (String) -> Unit = { key ->
@@ -244,7 +248,7 @@ fun HomeScreen(
         when {
             isSportsMode -> "sport_cat_all"
             featuredPool.isNotEmpty() -> "hero_watch_button"
-            else -> "home_refresh_server_chip"
+            else -> "home_top_tools_toggle"
         }
     } else null
     val (activeRestoreKey, restoreFocusRequester) = rememberOneShotFocusRestorer(
@@ -355,7 +359,7 @@ fun HomeScreen(
             }
         }
 
-        // Live Clock, Location, Weather & Subscription Days Remaining Strip
+        // Single Expandable Quick Tools Button hiding Top Small Utility Chips until clicked
         item(key = "home_status_bar") {
             var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
             LaunchedEffect(Unit) {
@@ -374,186 +378,277 @@ fun HomeScreen(
                 SimpleDateFormat("EEE, dd MMM", locale).format(Date(nowMs))
             }
 
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                modifier = Modifier.testTag("home_status_bar"),
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp, bottom = 2.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                // Merged Clock, Date, Location & Weather into ONE compact chip
-                item(key = "status_clock_weather") {
-                    val weatherIcon = when (weatherInfo?.condition) {
-                        WeatherCondition.CLEAR -> Icons.Default.WbSunny
-                        WeatherCondition.CLOUDY -> Icons.Default.Cloud
-                        WeatherCondition.FOG -> Icons.Default.Cloud
-                        WeatherCondition.RAIN -> Icons.Default.Grain
-                        WeatherCondition.STORM -> Icons.Default.Thunderstorm
-                        WeatherCondition.SNOW -> Icons.Default.AcUnit
-                        null -> Icons.Default.LocationOn
-                    }
-                    val weatherLabel = when (weatherInfo?.condition) {
-                        WeatherCondition.CLEAR -> strings.weatherClearLabel
-                        WeatherCondition.CLOUDY -> strings.weatherCloudyLabel
-                        WeatherCondition.FOG -> strings.weatherFogLabel
-                        WeatherCondition.RAIN -> strings.weatherRainLabel
-                        WeatherCondition.STORM -> strings.weatherStormLabel
-                        WeatherCondition.SNOW -> strings.weatherSnowLabel
-                        null -> if (strings.isArabic) "تحديث الموقع والطقس" else "Tap to load weather"
-                    }
-                    val weatherSubtitle = if (weatherInfo != null) {
-                        "${weatherInfo.city} • ${weatherInfo.temperatureC}°C • $weatherLabel"
-                    } else {
-                        if (strings.isArabic) "الموقع والطقس" else "Location & Weather"
-                    }
-                    HomeInfoChip(
-                        icon = weatherIcon,
-                        title = "$timeStr • $dateStr",
-                        subtitle = weatherSubtitle,
-                        accent = ElectricSky,
-                        onClick = {
-                            rememberHomeFocus("home_clock_weather_chip")
-                            onRefreshWeather()
-                        },
-                        focusRequester = if (activeRestoreKey == "home_clock_weather_chip") restoreFocusRequester else null,
-                        onFocused = { rememberHomeFocus("home_clock_weather_chip") },
-                        testTag = "home_clock_weather_chip",
-                    )
-                }
-
-                // Active Server Subscription Days Remaining
-                if (activeServer != null) {
-                    item(key = "status_subscription") {
-                        val expMs = activeServer.expDateMs
-                        val (subTitle, subColor) = if (expMs <= 0L) {
-                            strings.unlimitedSubscriptionLabel to LiveEmerald
-                        } else {
-                            val diffDays = ((expMs - nowMs) / 86_400_000L).toInt()
-                            when {
-                                diffDays <= 0 -> strings.serverExpiredBadge to ErrorRose
-                                diffDays <= 7 -> "${strings.remainingDaysLabel}: $diffDays ${if (strings.isArabic) "يوم" else "days"}" to RoyalGold
-                                else -> "${strings.remainingDaysLabel}: $diffDays ${if (strings.isArabic) "يوم" else "days"}" to LiveEmerald
-                            }
-                        }
-                        HomeInfoChip(
-                            icon = Icons.Default.Verified,
-                            title = activeServer.name,
-                            subtitle = subTitle,
-                            accent = subColor,
-                            testTag = "home_subscription_chip",
-                        )
-                    }
-                }
-
-                // Refresh Server Catalog Chip
-                item(key = "status_refresh_server") {
-                    Surface(
-                        onClick = {
-                            rememberHomeFocus("home_refresh_server_chip")
-                            if (!isRefreshingServer) {
-                                onRefreshServerCatalog()
-                            }
-                        },
-                        color = MidnightSurface,
-                        border = BorderStroke(1.dp, LiveEmerald.copy(alpha = 0.55f)),
-                        shape = MaterialTheme.shapes.medium,
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .rememberPageFocus("home_refresh_server_chip", activeRestoreKey, restoreFocusRequester, rememberHomeFocus)
-                            .tvFocusHighlight(MaterialTheme.shapes.medium)
-                            .testTag("home_refresh_server_chip"),
+                Surface(
+                    onClick = {
+                        rememberHomeFocus("home_top_tools_toggle")
+                        topToolsExpanded = !topToolsExpanded
+                    },
+                    color = MidnightSurface,
+                    border = BorderStroke(
+                        1.dp,
+                        if (topToolsExpanded) RoyalGold.copy(alpha = 0.8f) else BorderSubtle.copy(alpha = 0.7f),
+                    ),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp)
+                        .heightIn(min = 48.dp)
+                        .rememberPageFocus("home_top_tools_toggle", activeRestoreKey, restoreFocusRequester, rememberHomeFocus)
+                        .tvFocusHighlight(RoundedCornerShape(14.dp))
+                        .testTag("home_top_tools_toggle"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            if (isRefreshingServer) {
-                                CircularProgressIndicator(
-                                    color = LiveEmerald,
-                                    modifier = Modifier.size(18.dp),
-                                    strokeWidth = 2.2.dp,
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Default.Refresh,
-                                    contentDescription = strings.homeRefreshServerAction,
-                                    tint = LiveEmerald,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
-                            Column {
+                        if (isRefreshingServer) {
+                            CircularProgressIndicator(
+                                color = LiveEmerald,
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Default.Tune,
+                                contentDescription = strings.topToolsToggleShowLabel,
+                                tint = RoyalGold,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f, fill = false)) {
+                            Text(
+                                text = if (topToolsExpanded) strings.topToolsToggleHideLabel else strings.topToolsToggleShowLabel,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = TextPrimary,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            val compactInfo = buildList {
+                                add(timeStr)
+                                if (weatherInfo != null) add("${weatherInfo.temperatureC}°C")
+                                if (activeServer != null) add(activeServer.name)
+                            }.joinToString(" • ")
+                            Text(
+                                text = compactInfo,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (appUpdateInfo?.isUpdateAvailable == true) {
+                            Surface(
+                                color = LiveEmerald,
+                                shape = RoundedCornerShape(999.dp),
+                            ) {
                                 Text(
-                                    text = strings.homeRefreshServerAction,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = TextPrimary,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                )
-                                Text(
-                                    text = when {
-                                        isRefreshingServer -> strings.homeRefreshingServerSubtitle
-                                        !refreshServerMessage.isNullOrBlank() -> refreshServerMessage
-                                        else -> strings.homeRefreshServerSubtitle
-                                    },
+                                    text = "v${appUpdateInfo.latestVersionName}",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = LiveEmerald,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                                    color = ObsidianBlack,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                                 )
                             }
                         }
+                        Icon(
+                            imageVector = if (topToolsExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                            contentDescription = null,
+                            tint = RoyalGold,
+                            modifier = Modifier.size(22.dp),
+                        )
                     }
                 }
 
-                // Switch Watching Mode ("من يشاهد الآن؟")
-                item(key = "status_switch_mode") {
-                    HomeInfoChip(
-                        icon = Icons.Default.SwapHoriz,
-                        title = strings.switchModeActionLabel,
-                        subtitle = strings.whoIsWatching,
-                        accent = RoyalGold,
-                        onClick = {
-                            rememberHomeFocus("home_switch_mode_chip")
-                            onSwitchWatchingMode()
-                        },
-                        focusRequester = if (activeRestoreKey == "home_switch_mode_chip") restoreFocusRequester else null,
-                        onFocused = { rememberHomeFocus("home_switch_mode_chip") },
-                        testTag = "home_switch_mode_chip",
-                    )
-                }
+                AnimatedVisibility(visible = topToolsExpanded) {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                        modifier = Modifier.testTag("home_status_bar"),
+                    ) {
+                        // Merged Clock, Date, Location & Weather into ONE compact chip
+                        item(key = "status_clock_weather") {
+                            val weatherIcon = when (weatherInfo?.condition) {
+                                WeatherCondition.CLEAR -> Icons.Default.WbSunny
+                                WeatherCondition.CLOUDY -> Icons.Default.Cloud
+                                WeatherCondition.FOG -> Icons.Default.Cloud
+                                WeatherCondition.RAIN -> Icons.Default.Grain
+                                WeatherCondition.STORM -> Icons.Default.Thunderstorm
+                                WeatherCondition.SNOW -> Icons.Default.AcUnit
+                                null -> Icons.Default.LocationOn
+                            }
+                            val weatherLabel = when (weatherInfo?.condition) {
+                                WeatherCondition.CLEAR -> strings.weatherClearLabel
+                                WeatherCondition.CLOUDY -> strings.weatherCloudyLabel
+                                WeatherCondition.FOG -> strings.weatherFogLabel
+                                WeatherCondition.RAIN -> strings.weatherRainLabel
+                                WeatherCondition.STORM -> strings.weatherStormLabel
+                                WeatherCondition.SNOW -> strings.weatherSnowLabel
+                                null -> if (strings.isArabic) "تحديث الموقع والطقس" else "Tap to load weather"
+                            }
+                            val weatherSubtitle = if (weatherInfo != null) {
+                                "${weatherInfo.city} • ${weatherInfo.temperatureC}°C • $weatherLabel"
+                            } else {
+                                if (strings.isArabic) "الموقع والطقس" else "Location & Weather"
+                            }
+                            HomeInfoChip(
+                                icon = weatherIcon,
+                                title = "$timeStr • $dateStr",
+                                subtitle = weatherSubtitle,
+                                accent = ElectricSky,
+                                onClick = {
+                                    rememberHomeFocus("home_clock_weather_chip")
+                                    onRefreshWeather()
+                                },
+                                focusRequester = if (activeRestoreKey == "home_clock_weather_chip") restoreFocusRequester else null,
+                                onFocused = { rememberHomeFocus("home_clock_weather_chip") },
+                                testTag = "home_clock_weather_chip",
+                            )
+                        }
 
-                // Internet Speed Test Chip
-                item(key = "status_speed_test") {
-                    HomeInfoChip(
-                        icon = Icons.Default.Speed,
-                        title = strings.internetSpeedAction,
-                        subtitle = if (strings.isArabic) "فحص الشبكة و 4K" else "Test Network & 4K",
-                        accent = ElectricSky,
-                        onClick = {
-                            rememberHomeFocus("home_speed_test_chip")
-                            onOpenSpeedTest()
-                        },
-                        focusRequester = if (activeRestoreKey == "home_speed_test_chip") restoreFocusRequester else null,
-                        onFocused = { rememberHomeFocus("home_speed_test_chip") },
-                        testTag = "home_speed_test_chip",
-                    )
-                }
+                        // Active Server Subscription Days Remaining
+                        if (activeServer != null) {
+                            item(key = "status_subscription") {
+                                val expMs = activeServer.expDateMs
+                                val (subTitle, subColor) = if (expMs <= 0L) {
+                                    strings.unlimitedSubscriptionLabel to LiveEmerald
+                                } else {
+                                    val diffDays = ((expMs - nowMs) / 86_400_000L).toInt()
+                                    when {
+                                        diffDays <= 0 -> strings.serverExpiredBadge to ErrorRose
+                                        diffDays <= 7 -> "${strings.remainingDaysLabel}: $diffDays ${if (strings.isArabic) "يوم" else "days"}" to RoyalGold
+                                        else -> "${strings.remainingDaysLabel}: $diffDays ${if (strings.isArabic) "يوم" else "days"}" to LiveEmerald
+                                    }
+                                }
+                                HomeInfoChip(
+                                    icon = Icons.Default.Verified,
+                                    title = activeServer.name,
+                                    subtitle = subTitle,
+                                    accent = subColor,
+                                    testTag = "home_subscription_chip",
+                                )
+                            }
+                        }
 
-                // App Update Available Badge
-                if (appUpdateInfo?.isUpdateAvailable == true) {
-                    item(key = "status_app_update") {
-                        HomeInfoChip(
-                            icon = Icons.Default.Download,
-                            title = "${strings.newVersionLabel}: v${appUpdateInfo.latestVersionName}",
-                            subtitle = strings.downloadUpdateAction,
-                            accent = LiveEmerald,
-                            onClick = {
-                                rememberHomeFocus("home_app_update_chip")
-                                onOpenAppUpdateDialog()
-                            },
-                            focusRequester = if (activeRestoreKey == "home_app_update_chip") restoreFocusRequester else null,
-                            onFocused = { rememberHomeFocus("home_app_update_chip") },
-                            testTag = "home_app_update_chip",
-                        )
+                        // Refresh Server Catalog Chip
+                        item(key = "status_refresh_server") {
+                            Surface(
+                                onClick = {
+                                    rememberHomeFocus("home_refresh_server_chip")
+                                    if (!isRefreshingServer) {
+                                        onRefreshServerCatalog()
+                                    }
+                                },
+                                color = MidnightSurface,
+                                border = BorderStroke(1.dp, LiveEmerald.copy(alpha = 0.55f)),
+                                shape = MaterialTheme.shapes.medium,
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .rememberPageFocus("home_refresh_server_chip", activeRestoreKey, restoreFocusRequester, rememberHomeFocus)
+                                    .tvFocusHighlight(MaterialTheme.shapes.medium)
+                                    .testTag("home_refresh_server_chip"),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    if (isRefreshingServer) {
+                                        CircularProgressIndicator(
+                                            color = LiveEmerald,
+                                            modifier = Modifier.size(18.dp),
+                                            strokeWidth = 2.2.dp,
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Default.Refresh,
+                                            contentDescription = strings.homeRefreshServerAction,
+                                            tint = LiveEmerald,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
+                                    Column {
+                                        Text(
+                                            text = strings.homeRefreshServerAction,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = TextPrimary,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                        )
+                                        Text(
+                                            text = when {
+                                                isRefreshingServer -> strings.homeRefreshingServerSubtitle
+                                                !refreshServerMessage.isNullOrBlank() -> refreshServerMessage
+                                                else -> strings.homeRefreshServerSubtitle
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = LiveEmerald,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Switch Watching Mode ("من يشاهد الآن؟")
+                        item(key = "status_switch_mode") {
+                            HomeInfoChip(
+                                icon = Icons.Default.SwapHoriz,
+                                title = strings.switchModeActionLabel,
+                                subtitle = strings.whoIsWatching,
+                                accent = RoyalGold,
+                                onClick = {
+                                    rememberHomeFocus("home_switch_mode_chip")
+                                    onSwitchWatchingMode()
+                                },
+                                focusRequester = if (activeRestoreKey == "home_switch_mode_chip") restoreFocusRequester else null,
+                                onFocused = { rememberHomeFocus("home_switch_mode_chip") },
+                                testTag = "home_switch_mode_chip",
+                            )
+                        }
+
+                        // Internet Speed Test Chip
+                        item(key = "status_speed_test") {
+                            HomeInfoChip(
+                                icon = Icons.Default.Speed,
+                                title = strings.internetSpeedAction,
+                                subtitle = if (strings.isArabic) "فحص الشبكة و 4K" else "Test Network & 4K",
+                                accent = ElectricSky,
+                                onClick = {
+                                    rememberHomeFocus("home_speed_test_chip")
+                                    onOpenSpeedTest()
+                                },
+                                focusRequester = if (activeRestoreKey == "home_speed_test_chip") restoreFocusRequester else null,
+                                onFocused = { rememberHomeFocus("home_speed_test_chip") },
+                                testTag = "home_speed_test_chip",
+                            )
+                        }
+
+                        // App Update Available Badge
+                        if (appUpdateInfo?.isUpdateAvailable == true) {
+                            item(key = "status_app_update") {
+                                HomeInfoChip(
+                                    icon = Icons.Default.Download,
+                                    title = "${strings.newVersionLabel}: v${appUpdateInfo.latestVersionName}",
+                                    subtitle = strings.downloadUpdateAction,
+                                    accent = LiveEmerald,
+                                    onClick = {
+                                        rememberHomeFocus("home_app_update_chip")
+                                        onOpenAppUpdateDialog()
+                                    },
+                                    focusRequester = if (activeRestoreKey == "home_app_update_chip") restoreFocusRequester else null,
+                                    onFocused = { rememberHomeFocus("home_app_update_chip") },
+                                    testTag = "home_app_update_chip",
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -1350,7 +1445,7 @@ fun HomeScreen(
             }
         }
 
-        // Theme-Styled Latest Server Additions Showcase with Arabic IMDb Synopsis & Left/Right Switchers
+        // Theme-Styled Latest Server Additions Showcase with Crystal-Clear Poster, Arabic IMDb Synopsis & Left/Right Switchers
         if (featuredPool.isNotEmpty()) {
             item(key = "theme_hero_spotlight") {
                 val safeIndex = heroIndex.coerceIn(0, featuredPool.lastIndex)
@@ -1362,6 +1457,8 @@ fun HomeScreen(
                     LocalMetadataTranslator.buildDisplaySynopsis(hero, strings.isArabic)
                 }
                 val isHeroWatched = hero.id in watchedIds
+                val clearPosterUrl = hero.posterUrl.ifBlank { hero.backdropUrl }
+                val ambientBackdropUrl = hero.backdropUrl.ifBlank { hero.posterUrl }
                 Card(
                     shape = MaterialTheme.shapes.extraLarge,
                     border = BorderStroke(1.2.dp, themeSpec.primary.copy(alpha = 0.55f)),
@@ -1374,228 +1471,280 @@ fun HomeScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(276.dp),
+                            .heightIn(min = 246.dp),
                     ) {
-                        AsyncImage(
-                            model = hero.backdropUrl.ifBlank { hero.posterUrl },
-                            contentDescription = hero.title,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize(),
-                        )
+                        if (ambientBackdropUrl.isNotBlank()) {
+                            AsyncImage(
+                                model = ambientBackdropUrl,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                alpha = 0.16f,
+                                modifier = Modifier.matchParentSize(),
+                            )
+                        }
                         Box(
                             modifier = Modifier
-                                .fillMaxSize()
+                                .matchParentSize()
                                 .background(
-                                    Brush.verticalGradient(
+                                    Brush.horizontalGradient(
                                         listOf(
-                                            themeSpec.brandGlowTop.copy(alpha = 0.18f),
-                                            ObsidianBlack.copy(alpha = 0.52f),
-                                            ObsidianBlack.copy(alpha = 0.96f),
+                                            themeSpec.brandGlowTop.copy(alpha = 0.14f),
+                                            MidnightSurface.copy(alpha = 0.72f),
+                                            ObsidianBlack.copy(alpha = 0.88f),
                                         )
                                     )
                                 )
                         )
+
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .align(Alignment.TopCenter)
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                                .padding(14.dp),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.weight(1f),
+                            // Unobstructed crystal-clear poster card (no scrim, no overlaid badges or text)
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = ObsidianBlack,
+                                border = BorderStroke(1.5.dp, RoyalGold.copy(alpha = 0.78f)),
+                                shadowElevation = 8.dp,
+                                modifier = Modifier
+                                    .width(146.dp)
+                                    .height(218.dp)
+                                    .testTag("hero_clear_poster"),
                             ) {
-                                Surface(
-                                    color = themeSpec.primary,
-                                    shape = MaterialTheme.shapes.small,
-                                ) {
-                                    Text(
-                                        text = strings.latestAdditionsShowcaseTitle,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color.White,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        maxLines = 1,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                if (clearPosterUrl.isNotBlank()) {
+                                    AsyncImage(
+                                        model = ImageRequest.Builder(LocalContext.current)
+                                            .data(clearPosterUrl)
+                                            .crossfade(true)
+                                            .build(),
+                                        contentDescription = hero.title,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize(),
                                     )
-                                }
-                                if (hero.overviewAr.isNotBlank()) {
-                                    Surface(
-                                        color = LiveEmerald.copy(alpha = 0.9f),
-                                        shape = MaterialTheme.shapes.small,
+                                } else {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .background(ElevatedSlate),
                                     ) {
-                                        Text(
-                                            text = strings.imdbArabicBadge,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = ObsidianBlack,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            maxLines = 1,
-                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-                                        )
-                                    }
-                                }
-                                Surface(
-                                    color = ObsidianBlack.copy(alpha = 0.72f),
-                                    border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.6f)),
-                                    shape = MaterialTheme.shapes.small,
-                                ) {
-                                    Text(
-                                        text = "★ ${String.format(Locale.US, "%.1f", hero.rating.takeIf { it.isFinite() } ?: 0.0)} • ${hero.qualityLabel}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = RoyalGold,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                    )
-                                }
-                                if (isHeroWatched) {
-                                    Surface(
-                                        color = LiveEmerald,
-                                        shape = MaterialTheme.shapes.small,
-                                    ) {
-                                        Text(
-                                            text = strings.watchedBadgeLabel,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = ObsidianBlack,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            maxLines = 1,
-                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                        Icon(
+                                            imageVector = if (hero.type == MediaType.SERIES) Icons.Default.Tv else Icons.Default.Movie,
+                                            contentDescription = hero.title,
+                                            tint = RoyalGold,
+                                            modifier = Modifier.size(44.dp),
                                         )
                                     }
                                 }
                             }
-                            if (featuredPool.size > 1) {
-                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                                    Row(
+
+                            // Details & action controls cleanly positioned beside the clear artwork
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 218.dp),
+                                verticalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.Top,
+                                ) {
+                                    FlowRow(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier.weight(1f),
                                     ) {
                                         Surface(
-                                            onClick = {
-                                                rememberHomeFocus("hero_prev_button")
-                                                updateHeroIndex((safeIndex - 1 + featuredPool.size) % featuredPool.size)
-                                            },
-                                            color = ObsidianBlack.copy(alpha = 0.78f),
-                                            border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.55f)),
-                                            shape = CircleShape,
-                                            modifier = Modifier
-                                                .size(48.dp)
-                                                .rememberPageFocus("hero_prev_button", activeRestoreKey, restoreFocusRequester, rememberHomeFocus)
-                                                .tvFocusHighlight(CircleShape)
-                                                .testTag("hero_prev_button"),
-                                        ) {
-                                            Box(contentAlignment = Alignment.Center) {
-                                                Icon(
-                                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                                                    contentDescription = strings.previousAdditionDesc,
-                                                    tint = Color.White,
-                                                )
-                                            }
-                                        }
-                                        Surface(
-                                            color = ObsidianBlack.copy(alpha = 0.72f),
-                                            shape = RoundedCornerShape(10.dp),
-                                            border = BorderStroke(1.dp, BorderSubtle.copy(alpha = 0.5f)),
+                                            color = themeSpec.primary,
+                                            shape = MaterialTheme.shapes.small,
                                         ) {
                                             Text(
-                                                text = "${safeIndex + 1} / ${featuredPool.size}",
+                                                text = strings.latestAdditionsShowcaseTitle,
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = TextPrimary,
-                                                fontWeight = FontWeight.Bold,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                                color = Color.White,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                maxLines = 1,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                             )
                                         }
+                                        if (hero.overviewAr.isNotBlank()) {
+                                            Surface(
+                                                color = LiveEmerald.copy(alpha = 0.9f),
+                                                shape = MaterialTheme.shapes.small,
+                                            ) {
+                                                Text(
+                                                    text = strings.imdbArabicBadge,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = ObsidianBlack,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    maxLines = 1,
+                                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                                )
+                                            }
+                                        }
                                         Surface(
-                                            onClick = {
-                                                rememberHomeFocus("hero_next_button")
-                                                updateHeroIndex((safeIndex + 1) % featuredPool.size)
-                                            },
                                             color = ObsidianBlack.copy(alpha = 0.78f),
-                                            border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.55f)),
-                                            shape = CircleShape,
-                                            modifier = Modifier
-                                                .size(48.dp)
-                                                .rememberPageFocus("hero_next_button", activeRestoreKey, restoreFocusRequester, rememberHomeFocus)
-                                                .tvFocusHighlight(CircleShape)
-                                                .testTag("hero_next_button"),
+                                            border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.6f)),
+                                            shape = MaterialTheme.shapes.small,
                                         ) {
-                                            Box(contentAlignment = Alignment.Center) {
-                                                Icon(
-                                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                                    contentDescription = strings.nextAdditionDesc,
-                                                    tint = Color.White,
+                                            Text(
+                                                text = "★ ${String.format(Locale.US, "%.1f", hero.rating.takeIf { it.isFinite() } ?: 0.0)} • ${hero.qualityLabel}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = RoyalGold,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                            )
+                                        }
+                                        if (isHeroWatched) {
+                                            Surface(
+                                                color = LiveEmerald,
+                                                shape = MaterialTheme.shapes.small,
+                                            ) {
+                                                Text(
+                                                    text = strings.watchedBadgeLabel,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = ObsidianBlack,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    maxLines = 1,
+                                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
                                                 )
                                             }
                                         }
                                     }
-                                }
-                            }
-                        }
 
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .align(Alignment.BottomStart)
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Text(
-                                text = hero.title,
-                                style = MaterialTheme.typography.titleLarge,
-                                color = TextPrimary,
-                                fontWeight = FontWeight.ExtraBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = heroSynopsis,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextSecondary,
-                                maxLines = 3,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Button(
-                                    onClick = {
-                                        rememberHomeFocus("hero_watch_button")
-                                        onPlayNow(hero)
-                                    },
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = PlexoCrimson,
-                                        contentColor = Color.White,
-                                    ),
-                                    shape = MaterialTheme.shapes.medium,
-                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                                    modifier = Modifier
-                                        .height(48.dp)
-                                        .rememberPageFocus("hero_watch_button", activeRestoreKey, restoreFocusRequester, rememberHomeFocus)
-                                        .tvFocusHighlight(MaterialTheme.shapes.medium)
-                                        .testTag("hero_watch_button"),
-                                ) {
-                                    Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(strings.watchNow, color = Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                                    if (featuredPool.size > 1) {
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Surface(
+                                                    onClick = {
+                                                        rememberHomeFocus("hero_prev_button")
+                                                        updateHeroIndex((safeIndex - 1 + featuredPool.size) % featuredPool.size)
+                                                    },
+                                                    color = ObsidianBlack.copy(alpha = 0.8f),
+                                                    border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.55f)),
+                                                    shape = CircleShape,
+                                                    modifier = Modifier
+                                                        .size(48.dp)
+                                                        .rememberPageFocus("hero_prev_button", activeRestoreKey, restoreFocusRequester, rememberHomeFocus)
+                                                        .tvFocusHighlight(CircleShape)
+                                                        .testTag("hero_prev_button"),
+                                                ) {
+                                                    Box(contentAlignment = Alignment.Center) {
+                                                        Icon(
+                                                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                                                            contentDescription = strings.previousAdditionDesc,
+                                                            tint = Color.White,
+                                                        )
+                                                    }
+                                                }
+                                                Surface(
+                                                    color = ObsidianBlack.copy(alpha = 0.75f),
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    border = BorderStroke(1.dp, BorderSubtle.copy(alpha = 0.5f)),
+                                                ) {
+                                                    Text(
+                                                        text = "${safeIndex + 1} / ${featuredPool.size}",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = TextPrimary,
+                                                        fontWeight = FontWeight.Bold,
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                                    )
+                                                }
+                                                Surface(
+                                                    onClick = {
+                                                        rememberHomeFocus("hero_next_button")
+                                                        updateHeroIndex((safeIndex + 1) % featuredPool.size)
+                                                    },
+                                                    color = ObsidianBlack.copy(alpha = 0.8f),
+                                                    border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.55f)),
+                                                    shape = CircleShape,
+                                                    modifier = Modifier
+                                                        .size(48.dp)
+                                                        .rememberPageFocus("hero_next_button", activeRestoreKey, restoreFocusRequester, rememberHomeFocus)
+                                                        .tvFocusHighlight(CircleShape)
+                                                        .testTag("hero_next_button"),
+                                                ) {
+                                                    Box(contentAlignment = Alignment.Center) {
+                                                        Icon(
+                                                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                                            contentDescription = strings.nextAdditionDesc,
+                                                            tint = Color.White,
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
-                                OutlinedButton(
-                                    onClick = {
-                                        rememberHomeFocus("hero_info_button")
-                                        onSelectMedia(hero.id)
-                                    },
-                                    border = BorderStroke(1.dp, BorderSubtle),
-                                    shape = MaterialTheme.shapes.medium,
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                                    modifier = Modifier
-                                        .height(48.dp)
-                                        .rememberPageFocus("hero_info_button", activeRestoreKey, restoreFocusRequester, rememberHomeFocus)
-                                        .tvFocusHighlight(MaterialTheme.shapes.medium)
-                                        .testTag("hero_info_button"),
+
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        text = hero.title,
+                                        style = MaterialTheme.typography.titleLarge,
+                                        color = TextPrimary,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = heroSynopsis,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TextSecondary,
+                                        maxLines = 4,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Icon(Icons.Default.Info, contentDescription = strings.moreInfoLabel, tint = TextPrimary, modifier = Modifier.size(18.dp))
+                                    Button(
+                                        onClick = {
+                                            rememberHomeFocus("hero_watch_button")
+                                            onPlayNow(hero)
+                                        },
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = PlexoCrimson,
+                                            contentColor = Color.White,
+                                        ),
+                                        shape = MaterialTheme.shapes.medium,
+                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                                        modifier = Modifier
+                                            .height(48.dp)
+                                            .rememberPageFocus("hero_watch_button", activeRestoreKey, restoreFocusRequester, rememberHomeFocus)
+                                            .tvFocusHighlight(MaterialTheme.shapes.medium)
+                                            .testTag("hero_watch_button"),
+                                    ) {
+                                        Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(strings.watchNow, color = Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            rememberHomeFocus("hero_info_button")
+                                            onSelectMedia(hero.id)
+                                        },
+                                        border = BorderStroke(1.dp, BorderSubtle),
+                                        shape = MaterialTheme.shapes.medium,
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                        modifier = Modifier
+                                            .height(48.dp)
+                                            .rememberPageFocus("hero_info_button", activeRestoreKey, restoreFocusRequester, rememberHomeFocus)
+                                            .tvFocusHighlight(MaterialTheme.shapes.medium)
+                                            .testTag("hero_info_button"),
+                                    ) {
+                                        Icon(Icons.Default.Info, contentDescription = strings.moreInfoLabel, tint = TextPrimary, modifier = Modifier.size(18.dp))
+                                    }
                                 }
                             }
                         }

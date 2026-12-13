@@ -67,6 +67,7 @@ data class SyncedProfileDto(
     val customLiveCategoriesCsv: String = "",
     val customMovieCategoriesCsv: String = "",
     val customSeriesCategoriesCsv: String = "",
+    val customChannelIdsCsv: String = "",
 )
 
 @Serializable
