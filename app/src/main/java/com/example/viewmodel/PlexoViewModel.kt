@@ -113,6 +113,9 @@ class PlexoViewModel @JvmOverloads constructor(
     private val _manualThemeOverrideInSpecialMode = MutableStateFlow<PlexoAppTheme?>(null)
     private val _showModeSelector = MutableStateFlow(false)
     val showModeSelector: StateFlow<Boolean> = _showModeSelector.asStateFlow()
+    private val _modeEditorTargetProfileId = MutableStateFlow<Long?>(null)
+    val modeEditorTargetProfileId: StateFlow<Long?> = _modeEditorTargetProfileId.asStateFlow()
+    private val _optimisticProfileId = MutableStateFlow<Long?>(null)
 
     val strings: StateFlow<PlexoStrings> = appLanguage
         .map { resolveStrings(it) }
@@ -124,8 +127,12 @@ class PlexoViewModel @JvmOverloads constructor(
     val activeServerId: StateFlow<Long?> = repository.prefs.activeServerId
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    val activeProfileId: StateFlow<Long?> = repository.prefs.activeProfileId
-        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    val activeProfileId: StateFlow<Long?> = combine(
+        repository.prefs.activeProfileId,
+        _optimisticProfileId,
+    ) { stored, optimistic ->
+        optimistic ?: stored
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     val savedServers: StateFlow<List<ServerConnectionEntity>> = repository.observeServers()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -154,11 +161,11 @@ class PlexoViewModel @JvmOverloads constructor(
 
     val profiles: StateFlow<List<UserProfileEntity>> = activeServerId
         .flatMapLatest { sid -> if (sid == null) flowOf(emptyList()) else repository.observeProfiles(sid) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val activeProfile: StateFlow<UserProfileEntity?> = combine(profiles, activeProfileId) { list, pid ->
         list.firstOrNull { it.id == pid } ?: list.firstOrNull()
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     val activeProfileMode: StateFlow<PlexoProfileMode> = activeProfile
         .map { CategoryOrderHelper.resolveProfileMode(it) }
@@ -180,23 +187,11 @@ class PlexoViewModel @JvmOverloads constructor(
     val catalog: StateFlow<List<MediaItem>> = activeServerId
         .flatMapLatest { sid -> if (sid == null) flowOf(emptyList()) else repository.observeCatalog(sid) }
         .conflate()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val categoryConfigs: StateFlow<List<ProfileCategoryConfigEntity>> = activeProfileId
         .flatMapLatest { pid -> if (pid == null) flowOf(emptyList()) else repository.observeCategoryConfigs(pid) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-    val visibleCatalog: StateFlow<List<MediaItem>> = combine(
-        catalog,
-        categoryConfigs,
-        activeProfile,
-    ) { items, configs, profile ->
-        val modeFiltered = CategoryOrderHelper.filterForProfile(items, profile)
-        CategoryOrderHelper.applyCategoryFilterAndOrder(modeFiltered, configs)
-    }
-        .conflate()
-        .flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     data class CatalogPartitions(
         val live: List<MediaItem> = emptyList(),
@@ -204,22 +199,85 @@ class PlexoViewModel @JvmOverloads constructor(
         val series: List<MediaItem> = emptyList(),
     )
 
-    val partitionedCatalog: StateFlow<CatalogPartitions> = visibleCatalog
-        .map { items ->
-            val liveList = ArrayList<MediaItem>(items.size / 3 + 16)
-            val movieList = ArrayList<MediaItem>(items.size / 2 + 16)
-            val seriesList = ArrayList<MediaItem>(items.size / 6 + 16)
-            for (item in items) {
-                when (item.type) {
-                    MediaType.LIVE -> liveList.add(item)
-                    MediaType.MOVIE -> movieList.add(item)
-                    MediaType.SERIES -> seriesList.add(item)
-                }
+    private data class CachedModeSnapshot(
+        val visible: List<MediaItem>,
+        val partitions: CatalogPartitions,
+    )
+
+    private val modeCatalogCache = java.util.concurrent.ConcurrentHashMap<String, CachedModeSnapshot>()
+
+    private fun buildPartitions(items: List<MediaItem>): CatalogPartitions {
+        if (items.isEmpty()) return CatalogPartitions()
+        val liveList = ArrayList<MediaItem>(items.size / 3 + 16)
+        val movieList = ArrayList<MediaItem>(items.size / 2 + 16)
+        val seriesList = ArrayList<MediaItem>(items.size / 6 + 16)
+        for (item in items) {
+            when (item.type) {
+                MediaType.LIVE -> liveList.add(item)
+                MediaType.MOVIE -> movieList.add(item)
+                MediaType.SERIES -> seriesList.add(item)
             }
-            CatalogPartitions(live = liveList, movies = movieList, series = seriesList)
         }
+        return CatalogPartitions(live = liveList, movies = movieList, series = seriesList)
+    }
+
+    private fun buildModeCacheKey(
+        items: List<MediaItem>,
+        configs: List<ProfileCategoryConfigEntity>,
+        profile: UserProfileEntity?,
+    ): String {
+        val cfgSig = if (configs.isEmpty()) 0 else configs.hashCode()
+        val pSig = if (profile == null) {
+            "null"
+        } else {
+            "${profile.id}:${profile.profileMode}:${profile.isKidsMode}:" +
+                "${profile.customLiveCategoriesCsv.hashCode()}:" +
+                "${profile.customMovieCategoriesCsv.hashCode()}:" +
+                "${profile.customSeriesCategoriesCsv.hashCode()}:" +
+                "${profile.customChannelIdsCsv.hashCode()}"
+        }
+        return "${System.identityHashCode(items)}:${items.size}:$cfgSig:$pSig"
+    }
+
+    private fun getOrComputeModeSnapshot(
+        items: List<MediaItem>,
+        configs: List<ProfileCategoryConfigEntity>,
+        profile: UserProfileEntity?,
+    ): CachedModeSnapshot {
+        if (items.isEmpty()) return CachedModeSnapshot(emptyList(), CatalogPartitions())
+        val key = buildModeCacheKey(items, configs, profile)
+        modeCatalogCache[key]?.let { return it }
+        val modeFiltered = CategoryOrderHelper.filterForProfile(items, profile)
+        val ordered = CategoryOrderHelper.applyCategoryFilterAndOrder(modeFiltered, configs)
+        val snapshot = CachedModeSnapshot(
+            visible = ordered,
+            partitions = buildPartitions(ordered),
+        )
+        if (modeCatalogCache.size > 24) {
+            modeCatalogCache.clear()
+        }
+        modeCatalogCache[key] = snapshot
+        return snapshot
+    }
+
+    private val currentModeSnapshot: StateFlow<CachedModeSnapshot> = combine(
+        catalog,
+        categoryConfigs,
+        activeProfile,
+    ) { items, configs, profile ->
+        getOrComputeModeSnapshot(items, configs, profile)
+    }
+        .conflate()
         .flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), CatalogPartitions())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, CachedModeSnapshot(emptyList(), CatalogPartitions()))
+
+    val visibleCatalog: StateFlow<List<MediaItem>> = currentModeSnapshot
+        .map { it.visible }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val partitionedCatalog: StateFlow<CatalogPartitions> = currentModeSnapshot
+        .map { it.partitions }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, CatalogPartitions())
 
     val liveCatalog: StateFlow<List<MediaItem>> = partitionedCatalog
         .map { it.live }
@@ -371,14 +429,39 @@ class PlexoViewModel @JvmOverloads constructor(
         moviesCatalog,
         seriesCatalog,
     ) { movies, series ->
-        val merged = (movies + series)
+        val topPool = ArrayList<MediaItem>(64)
+        fun consider(item: MediaItem) {
+            if (topPool.size < 64) {
+                topPool.add(item)
+                return
+            }
+            var worstIdx = 0
+            var worst = topPool[0]
+            for (j in 1 until topPool.size) {
+                val cur = topPool[j]
+                if (cur.addedTimestamp < worst.addedTimestamp ||
+                    (cur.addedTimestamp == worst.addedTimestamp && cur.serverOrder < worst.serverOrder)
+                ) {
+                    worst = cur
+                    worstIdx = j
+                }
+            }
+            if (item.addedTimestamp > worst.addedTimestamp ||
+                (item.addedTimestamp == worst.addedTimestamp && item.serverOrder > worst.serverOrder)
+            ) {
+                topPool[worstIdx] = item
+            }
+        }
+        for (i in movies.indices) consider(movies[i])
+        for (i in series.indices) consider(series[i])
+        val sorted = topPool
             .sortedWith(
                 compareByDescending<MediaItem> { it.addedTimestamp }
                     .thenByDescending { it.serverOrder }
             )
             .distinctBy { it.groupKey }
-        val withArtwork = merged.filter { it.backdropUrl.isNotBlank() || it.posterUrl.isNotBlank() }
-        (if (withArtwork.isNotEmpty()) withArtwork else merged).take(14)
+        val withArtwork = sorted.filter { it.backdropUrl.isNotBlank() || it.posterUrl.isNotBlank() }
+        (if (withArtwork.isNotEmpty()) withArtwork else sorted).take(14)
     }
         .conflate()
         .flowOn(Dispatchers.Default)
@@ -503,6 +586,8 @@ class PlexoViewModel @JvmOverloads constructor(
         checkForAppUpdate(manual = false)
         viewModelScope.launch {
             activeServerId.collectLatest { sid ->
+                _optimisticProfileId.value = null
+                modeCatalogCache.clear()
                 if (sid != null) {
                     val srv = savedServers.value.firstOrNull { it.id == sid }
                     repository.ensureServerPresetProfiles(sid, srv?.username.orEmpty(), strings.value.isArabic)
@@ -510,8 +595,21 @@ class PlexoViewModel @JvmOverloads constructor(
                 } else {
                     _serverSpeedReport.value = ServerSpeedReport()
                     _showModeSelector.value = false
+                    _modeEditorTargetProfileId.value = null
                 }
             }
+        }
+        // Background pre-warm of all profile modes (Original, Kids, Sports, Custom) so switching is 0ms
+        viewModelScope.launch(Dispatchers.Default) {
+            combine(catalog, profiles) { items, profs -> items to profs }
+                .collectLatest { (items, profs) ->
+                    if (items.isNotEmpty() && profs.isNotEmpty()) {
+                        for (prof in profs) {
+                            val cfgs = repository.observeCategoryConfigs(prof.id).first()
+                            getOrComputeModeSnapshot(items, cfgs, prof)
+                        }
+                    }
+                }
         }
         viewModelScope.launch {
             activeProfileMode.collectLatest { mode ->
@@ -679,10 +777,21 @@ class PlexoViewModel @JvmOverloads constructor(
     }
 
     fun openModeSelector() {
+        _modeEditorTargetProfileId.value = null
         _showModeSelector.value = true
     }
 
+    fun openModeEditorForActiveProfile() {
+        _modeEditorTargetProfileId.value = activeProfile.value?.id
+        _showModeSelector.value = true
+    }
+
+    fun clearModeEditorTarget() {
+        _modeEditorTargetProfileId.value = null
+    }
+
     fun dismissModeSelector() {
+        _modeEditorTargetProfileId.value = null
         _showModeSelector.value = false
     }
 
@@ -781,6 +890,7 @@ class PlexoViewModel @JvmOverloads constructor(
     fun selectProfile(profileId: Long) {
         _unlockedCategoriesSession.value = emptySet()
         _manualThemeOverrideInSpecialMode.value = null
+        _optimisticProfileId.value = profileId
         viewModelScope.launch {
             repository.selectProfile(profileId)
         }
@@ -788,6 +898,7 @@ class PlexoViewModel @JvmOverloads constructor(
 
     fun selectProfileAndEnter(profileId: Long) {
         selectProfile(profileId)
+        _modeEditorTargetProfileId.value = null
         _showModeSelector.value = false
     }
 

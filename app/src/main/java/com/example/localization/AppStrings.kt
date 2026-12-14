@@ -367,6 +367,10 @@ class PlexoStrings(
     val presetModeKidsAddHint: String = if (isArabic) "يتضمن وضع الأطفال كل محتوى الأطفال والأنيمي تلقائياً. أي باقات أو قنوات تحددها هنا ستُضاف أيضاً إلى وضع الأطفال." else "Kids Mode automatically includes kids & anime items. Any bouquets or individual channels you check here will also be added."
     val presetModeOriginalHint: String = if (isArabic) "الوضع الأصلي يعرض السيرفر بالكامل افتراضياً؛ يمكنك تحديد باقات أو قنوات معينة هنا لتخصيص هذا الوضع أو استعادة الكل لاحقاً." else "Original Mode shows the full server by default. Pick specific bouquets or channels here to filter Original Mode, or reset anytime."
     val customModeAddedCount: String = if (isArabic) "مختار: {0} باقة • {1} قناة" else "Selected: {0} bouquets • {1} channels"
+    val originalModeBannerTitle: String = if (isArabic) "✨ الوضع الأصلي الكامل" else "✨ Original Full Mode Active"
+    val originalModeBannerSubtitle: String = if (isArabic) "عرض كامل باقات السيرفر • يمكنك تعديل القائمة أو تبديل الوضع في أي وقت" else "Full server catalog active • Customize list or switch modes anytime"
+    val editActiveModeShortAction: String = if (isArabic) "✏️ تعديل الوضع" else "✏️ Edit Mode"
+    val watchModesQuickLabel: String = if (isArabic) "أوضاع المشاهدة" else "Watching Modes"
 
     override fun equals(other: Any?): Boolean =
         this === other || (other is PlexoStrings && other.isArabic == isArabic)

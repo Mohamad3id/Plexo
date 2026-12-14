@@ -317,6 +317,7 @@ fun PlexoRootApp(
     val activeProfile by viewModel.activeProfile.collectAsStateWithLifecycle()
     val activeProfileMode by viewModel.activeProfileMode.collectAsStateWithLifecycle()
     val showModeSelector by viewModel.showModeSelector.collectAsStateWithLifecycle()
+    val modeEditorTargetProfileId by viewModel.modeEditorTargetProfileId.collectAsStateWithLifecycle()
     val worldSportsEvents by viewModel.worldSportsEvents.collectAsStateWithLifecycle()
     val isLoadingSportsEvents by viewModel.isLoadingSportsEvents.collectAsStateWithLifecycle()
     val sportsEventsError by viewModel.sportsEventsError.collectAsStateWithLifecycle()
@@ -835,6 +836,8 @@ fun PlexoRootApp(
                         profiles = profiles,
                         activeProfile = activeProfile,
                         fullCatalog = fullCatalog,
+                        initialEditProfileId = modeEditorTargetProfileId,
+                        onInitialEditConsumed = viewModel::clearModeEditorTarget,
                         onSelectProfile = { target ->
                             val targetMode = CategoryOrderHelper.resolveProfileMode(target)
                             val leavingKidsWithPin = activeProfileMode == PlexoProfileMode.KIDS &&
@@ -1343,6 +1346,7 @@ fun PlexoRootApp(
                                 showNotificationsSheet = true
                             },
                             onOpenDownloads = { showDownloadsScreen = true },
+                            onOpenModeSelector = viewModel::openModeSelector,
                             onOpenProfileSwitcher = { showProfileSheet = true },
                             onOpenSettings = { showSettingsScreen = true },
                             onSwitchServer = performLogout,
@@ -1457,6 +1461,7 @@ fun PlexoRootApp(
                                         onCloseTeamDetails = viewModel::closeTeamDetails,
                                         onRefreshWorldSports = { viewModel.refreshWorldSportsEvents(force = true) },
                                         onSwitchWatchingMode = viewModel::openModeSelector,
+                                        onEditActiveMode = viewModel::openModeEditorForActiveProfile,
                                         activeServer = activeServer,
                                         weatherInfo = weatherInfo,
                                         appUpdateInfo = appUpdateInfo,

@@ -109,6 +109,8 @@ fun WhoIsWatchingScreen(
     profiles: List<UserProfileEntity>,
     activeProfile: UserProfileEntity?,
     fullCatalog: List<MediaItem>,
+    initialEditProfileId: Long? = null,
+    onInitialEditConsumed: () -> Unit = {},
     onSelectProfile: (UserProfileEntity) -> Unit,
     onCreateCustomMode: (
         name: String,
@@ -138,6 +140,18 @@ fun WhoIsWatchingScreen(
     var editingProfile by remember { mutableStateOf<UserProfileEntity?>(null) }
     var pendingDeleteProfile by remember { mutableStateOf<UserProfileEntity?>(null) }
 
+    LaunchedEffect(initialEditProfileId, profiles) {
+        val targetId = initialEditProfileId
+        if (targetId != null && profiles.isNotEmpty()) {
+            val match = profiles.firstOrNull { it.id == targetId }
+            if (match != null) {
+                editingProfile = match
+                showBuilderDialog = true
+            }
+            onInitialEditConsumed()
+        }
+    }
+
     BackHandler {
         when {
             pendingDeleteProfile != null -> pendingDeleteProfile = null
@@ -161,8 +175,8 @@ fun WhoIsWatchingScreen(
     }
 
     val firstFocusRequester = remember { FocusRequester() }
-    LaunchedEffect(profiles.size) {
-        if (profiles.isNotEmpty() && !showBuilderDialog && !showExplainDialog) {
+    LaunchedEffect(profiles.size, initialEditProfileId) {
+        if (profiles.isNotEmpty() && initialEditProfileId == null && !showBuilderDialog && !showExplainDialog) {
             runCatching { firstFocusRequester.requestFocus() }
         }
     }
@@ -283,7 +297,6 @@ fun WhoIsWatchingScreen(
                         }
 
                         Card(
-                            onClick = { onSelectProfile(profile) },
                             colors = CardDefaults.cardColors(
                                 containerColor = if (isActive) accentColor.copy(alpha = 0.16f) else MidnightSurface,
                             ),
@@ -294,79 +307,103 @@ fun WhoIsWatchingScreen(
                             shape = RoundedCornerShape(20.dp),
                             modifier = Modifier
                                 .width(cardWidth)
-                                .heightIn(min = 196.dp)
-                                .then(if (idx == 0) Modifier.focusRequester(firstFocusRequester) else Modifier)
-                                .tvFocusHighlight(RoundedCornerShape(20.dp), borderColor = RoyalGold)
+                                .heightIn(min = 216.dp)
                                 .testTag("mode_card_${mode.name.lowercase()}_${profile.id}"),
                         ) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(16.dp),
+                                    .padding(12.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                Box(
+                                Surface(
+                                    onClick = { onSelectProfile(profile) },
+                                    color = if (isActive) accentColor.copy(alpha = 0.14f) else ElevatedSlate.copy(alpha = 0.55f),
+                                    shape = RoundedCornerShape(16.dp),
                                     modifier = Modifier
-                                        .size(66.dp)
-                                        .clip(CircleShape)
-                                        .background(accentColor.copy(alpha = 0.24f))
-                                        .border(2.dp, accentColor, CircleShape),
-                                    contentAlignment = Alignment.Center,
+                                        .fillMaxWidth()
+                                        .then(if (idx == 0) Modifier.focusRequester(firstFocusRequester) else Modifier)
+                                        .tvFocusHighlight(RoundedCornerShape(16.dp), borderColor = RoyalGold)
+                                        .testTag("enter_mode_button_${profile.id}"),
                                 ) {
-                                    Text(
-                                        text = when (mode) {
-                                            PlexoProfileMode.ORIGINAL -> "🎬"
-                                            PlexoProfileMode.KIDS -> "🧸"
-                                            PlexoProfileMode.SPORTS -> "🏆"
-                                            PlexoProfileMode.CUSTOM -> profile.avatarEmoji.ifBlank { "🎨" }
-                                        },
-                                        style = MaterialTheme.typography.headlineMedium,
-                                    )
-                                }
-
-                                Text(
-                                    text = displayTitle,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = TextPrimary,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                    textAlign = TextAlign.Center,
-                                )
-
-                                Text(
-                                    text = displaySubtitle,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = TextSecondary,
-                                    maxLines = 3,
-                                    overflow = TextOverflow.Ellipsis,
-                                    textAlign = TextAlign.Center,
-                                )
-
-                                if (isActive) {
-                                    Surface(
-                                        color = RoyalGold.copy(alpha = 0.18f),
-                                        border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.7f)),
-                                        shape = RoundedCornerShape(999.dp),
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 10.dp, vertical = 12.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        Box(
+                                            modifier = Modifier
+                                                .size(62.dp)
+                                                .clip(CircleShape)
+                                                .background(accentColor.copy(alpha = 0.24f))
+                                                .border(2.dp, accentColor, CircleShape),
+                                            contentAlignment = Alignment.Center,
                                         ) {
-                                            Icon(
-                                                imageVector = Icons.Default.CheckCircle,
-                                                contentDescription = null,
-                                                tint = RoyalGold,
-                                                modifier = Modifier.size(14.dp),
-                                            )
                                             Text(
-                                                text = if (strings.isArabic) "نشط حالياً" else "Active",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = RoyalGold,
-                                                fontWeight = FontWeight.Bold,
+                                                text = when (mode) {
+                                                    PlexoProfileMode.ORIGINAL -> "🎬"
+                                                    PlexoProfileMode.KIDS -> "🧸"
+                                                    PlexoProfileMode.SPORTS -> "🏆"
+                                                    PlexoProfileMode.CUSTOM -> profile.avatarEmoji.ifBlank { "🎨" }
+                                                },
+                                                style = MaterialTheme.typography.headlineMedium,
                                             )
+                                        }
+
+                                        Text(
+                                            text = displayTitle,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = TextPrimary,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            textAlign = TextAlign.Center,
+                                        )
+
+                                        Text(
+                                            text = displaySubtitle,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = TextSecondary,
+                                            maxLines = 3,
+                                            overflow = TextOverflow.Ellipsis,
+                                            textAlign = TextAlign.Center,
+                                        )
+
+                                        Surface(
+                                            color = if (isActive) RoyalGold.copy(alpha = 0.18f) else accentColor.copy(alpha = 0.22f),
+                                            border = BorderStroke(
+                                                width = 1.dp,
+                                                color = if (isActive) RoyalGold.copy(alpha = 0.7f) else accentColor.copy(alpha = 0.7f),
+                                            ),
+                                            shape = RoundedCornerShape(999.dp),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            ) {
+                                                if (isActive) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.CheckCircle,
+                                                        contentDescription = null,
+                                                        tint = RoyalGold,
+                                                        modifier = Modifier.size(14.dp),
+                                                    )
+                                                }
+                                                Text(
+                                                    text = if (isActive) {
+                                                        if (strings.isArabic) "نشط حالياً • دخول" else "Active • Enter"
+                                                    } else {
+                                                        if (strings.isArabic) "تشغيل الوضع" else "Enter Mode"
+                                                    },
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = if (isActive) RoyalGold else TextPrimary,
+                                                    fontWeight = FontWeight.Bold,
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -381,12 +418,13 @@ fun WhoIsWatchingScreen(
                                             editingProfile = profile
                                             showBuilderDialog = true
                                         },
-                                        border = BorderStroke(1.dp, ElectricSky.copy(alpha = 0.6f)),
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                        border = BorderStroke(1.2.dp, ElectricSky.copy(alpha = 0.75f)),
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                         shape = RoundedCornerShape(999.dp),
                                         modifier = Modifier
+                                            .weight(1f)
                                             .heightIn(min = 48.dp)
-                                            .tvFocusHighlight(RoundedCornerShape(999.dp))
+                                            .tvFocusHighlight(RoundedCornerShape(999.dp), borderColor = ElectricSky)
                                             .testTag("edit_mode_list_${profile.id}"),
                                     ) {
                                         Icon(
@@ -412,7 +450,7 @@ fun WhoIsWatchingScreen(
                                                 .size(48.dp)
                                                 .clip(CircleShape)
                                                 .background(ElevatedSlate)
-                                                .tvFocusHighlight(CircleShape)
+                                                .tvFocusHighlight(CircleShape, borderColor = ErrorRose)
                                                 .testTag("delete_custom_mode_${profile.id}"),
                                         ) {
                                             Icon(

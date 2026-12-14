@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -129,6 +130,8 @@ import com.example.ui.theme.PlexoThemeCatalog
 import com.example.ui.theme.RoyalGold
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.ThemeCardStyle
+import com.example.ui.theme.ThemeHeroStyle
 import com.example.ui.theme.ThemeNavPlacement
 import com.example.ui.theme.VibrantViolet
 
@@ -806,6 +809,103 @@ fun AppSettingsScreen(
                                                     }
                                                 }
                                             }
+                                            // Mini Theme Layout Wireframe Preview (nav bar + hero + card silhouette)
+                                            Surface(
+                                                color = spec.obsidianBlack,
+                                                border = BorderStroke(1.dp, spec.borderSubtle.copy(alpha = 0.7f)),
+                                                shape = spec.shapes.small,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(64.dp),
+                                            ) {
+                                                val cardPreviewW = if (spec.cardStyle == ThemeCardStyle.WIDESCREEN_CINEMA) 30.dp else 18.dp
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxSize()
+                                                        .padding(5.dp),
+                                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                                ) {
+                                                    if (spec.navPlacement == ThemeNavPlacement.SIDE_RAIL) {
+                                                        Column(
+                                                            modifier = Modifier
+                                                                .width(12.dp)
+                                                                .fillMaxHeight()
+                                                                .clip(spec.shapes.small)
+                                                                .background(spec.midnightSurface)
+                                                                .padding(2.dp),
+                                                            verticalArrangement = Arrangement.SpaceEvenly,
+                                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                                        ) {
+                                                            Box(Modifier.size(6.dp).clip(CircleShape).background(spec.primary))
+                                                            Box(Modifier.size(5.dp).clip(CircleShape).background(spec.secondary.copy(alpha = 0.7f)))
+                                                            Box(Modifier.size(5.dp).clip(CircleShape).background(spec.emerald.copy(alpha = 0.7f)))
+                                                        }
+                                                    }
+                                                    Column(
+                                                        modifier = Modifier
+                                                            .weight(1f)
+                                                            .fillMaxHeight(),
+                                                        verticalArrangement = Arrangement.SpaceBetween,
+                                                    ) {
+                                                        if (spec.navPlacement == ThemeNavPlacement.TOP_PILL) {
+                                                            Row(
+                                                                modifier = Modifier.fillMaxWidth(),
+                                                                horizontalArrangement = Arrangement.Center,
+                                                                verticalAlignment = Alignment.CenterVertically,
+                                                            ) {
+                                                                Box(Modifier.width(16.dp).height(5.dp).clip(spec.shapes.small).background(spec.primary))
+                                                                Spacer(Modifier.width(3.dp))
+                                                                Box(Modifier.width(12.dp).height(5.dp).clip(spec.shapes.small).background(spec.elevatedSlate))
+                                                                Spacer(Modifier.width(3.dp))
+                                                                Box(Modifier.width(12.dp).height(5.dp).clip(spec.shapes.small).background(spec.elevatedSlate))
+                                                            }
+                                                        }
+                                                        // Hero preview silhouette
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .height(if (spec.heroStyle == ThemeHeroStyle.COMPACT_GRID_HEADER) 13.dp else 20.dp)
+                                                                .clip(spec.shapes.small)
+                                                                .background(
+                                                                    Brush.horizontalGradient(
+                                                                        listOf(
+                                                                            spec.primary.copy(alpha = 0.48f),
+                                                                            spec.midnightSurface,
+                                                                            spec.secondary.copy(alpha = 0.28f),
+                                                                        )
+                                                                    )
+                                                                ),
+                                                        )
+                                                        // Mini card row silhouette
+                                                        Row(
+                                                            modifier = Modifier.fillMaxWidth(),
+                                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                        ) {
+                                                            repeat(3) { cIdx ->
+                                                                Box(
+                                                                    modifier = Modifier
+                                                                        .width(cardPreviewW)
+                                                                        .height(16.dp)
+                                                                        .clip(spec.shapes.small)
+                                                                        .background(
+                                                                            if (cIdx == 0) spec.primary.copy(alpha = 0.55f)
+                                                                            else spec.elevatedSlate
+                                                                        ),
+                                                                )
+                                                            }
+                                                        }
+                                                        if (spec.navPlacement == ThemeNavPlacement.BOTTOM_FLOAT_BAR) {
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .fillMaxWidth()
+                                                                    .height(6.dp)
+                                                                    .clip(spec.shapes.large)
+                                                                    .background(spec.primary.copy(alpha = 0.72f)),
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
                                             // Custom Theme Icon Artwork Showcase Row
                                             Row(
                                                 modifier = Modifier
@@ -822,8 +922,8 @@ fun AppSettingsScreen(
                                                     tint = spec.emerald,
                                                     iconStyle = spec.iconStyle,
                                                     secondaryTint = spec.secondary,
-                                                    badgeSize = 32.dp,
-                                                    iconSize = 17.dp,
+                                                    badgeSize = 30.dp,
+                                                    iconSize = 16.dp,
                                                 )
                                                 ThemeArtworkBadge(
                                                     icon = Icons.Default.Movie,
@@ -831,8 +931,8 @@ fun AppSettingsScreen(
                                                     tint = spec.primary,
                                                     iconStyle = spec.iconStyle,
                                                     secondaryTint = spec.secondary,
-                                                    badgeSize = 32.dp,
-                                                    iconSize = 17.dp,
+                                                    badgeSize = 30.dp,
+                                                    iconSize = 16.dp,
                                                 )
                                                 ThemeArtworkBadge(
                                                     icon = Icons.Default.Search,
@@ -840,8 +940,8 @@ fun AppSettingsScreen(
                                                     tint = spec.sky,
                                                     iconStyle = spec.iconStyle,
                                                     secondaryTint = spec.secondary,
-                                                    badgeSize = 32.dp,
-                                                    iconSize = 17.dp,
+                                                    badgeSize = 30.dp,
+                                                    iconSize = 16.dp,
                                                 )
                                             }
                                             Text(
@@ -856,7 +956,7 @@ fun AppSettingsScreen(
                                                 text = if (strings.isArabic) spec.shapeStyleAr else spec.shapeStyleEn,
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = spec.secondary,
-                                                maxLines = 1,
+                                                maxLines = 2,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
                                         }

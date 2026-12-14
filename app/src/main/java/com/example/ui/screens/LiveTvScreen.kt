@@ -155,15 +155,65 @@ fun LiveTvScreen(
 ) {
     val context = LocalContext.current
     val favFilterKey = "__LIVE_FAVORITES__"
+    fun computeLiveSnapshot(
+        items: List<MediaItem>,
+        configs: List<ProfileCategoryConfigEntity>,
+        favIds: Set<String>,
+        locked: Set<String>,
+        unlocked: Set<String>,
+        allLabel: String,
+        favTitle: String,
+    ): Triple<List<MediaItem>, List<MediaItem>, List<Triple<String, String, Int>>> {
+        val chList = if (items.all { it.type == MediaType.LIVE }) items else items.filter { it.type == MediaType.LIVE }
+        val counts = LinkedHashMap<String, Int>(64)
+        val visible = ArrayList<MediaItem>(chList.size)
+        var favCount = 0
+        val noLocks = locked.isEmpty()
+        for (ch in chList) {
+            val cat = ch.categoryName.trim()
+            counts[cat] = (counts[cat] ?: 0) + 1
+            if (noLocks || cat !in locked || cat in unlocked) {
+                visible.add(ch)
+                if (favIds.isNotEmpty() && ch.id in favIds) {
+                    favCount++
+                }
+            }
+        }
+        val orderedCats = CategoryOrderHelper.orderedVisibleCategories(chList, configs, MediaType.LIVE)
+        val entries = buildList(orderedCats.size + 2) {
+            add(Triple(favFilterKey, favTitle, favCount))
+            add(Triple(allLabel, allLabel, visible.size))
+            orderedCats.forEach { cat ->
+                add(Triple(cat, cat, counts[cat] ?: 0))
+            }
+        }
+        return Triple(chList, visible, entries)
+    }
+
+    val initialPreparedLive = remember {
+        if (catalog.size <= 15_000) {
+            computeLiveSnapshot(
+                items = catalog,
+                configs = categoryConfigs,
+                favIds = favoriteIds,
+                locked = lockedCategories,
+                unlocked = unlockedCategories,
+                allLabel = strings.allLabel,
+                favTitle = strings.channelFavoritesTitle,
+            )
+        } else {
+            Triple(
+                emptyList(),
+                emptyList(),
+                listOf(
+                    Triple(favFilterKey, strings.channelFavoritesTitle, 0),
+                    Triple(strings.allLabel, strings.allLabel, 0),
+                ),
+            )
+        }
+    }
     val preparedLive by produceState(
-        initialValue = Triple(
-            emptyList<MediaItem>(),
-            emptyList<MediaItem>(),
-            listOf(
-                Triple(favFilterKey, strings.channelFavoritesTitle, 0),
-                Triple(strings.allLabel, strings.allLabel, 0),
-            ),
-        ),
+        initialValue = initialPreparedLive,
         catalog,
         categoryConfigs,
         favoriteIds,
@@ -173,26 +223,15 @@ fun LiveTvScreen(
         strings.channelFavoritesTitle,
     ) {
         value = withContext(Dispatchers.Default) {
-            val chList = catalog.filter { it.type == MediaType.LIVE }
-            val counts = chList.groupingBy { it.categoryName.trim() }.eachCount()
-            val visible = if (lockedCategories.isEmpty()) {
-                chList
-            } else {
-                chList.filter { ch ->
-                    val cat = ch.categoryName.trim()
-                    cat !in lockedCategories || cat in unlockedCategories
-                }
-            }
-            val favCount = if (favoriteIds.isEmpty()) 0 else visible.count { it.id in favoriteIds }
-            val orderedCats = CategoryOrderHelper.orderedVisibleCategories(chList, categoryConfigs, MediaType.LIVE)
-            val entries = buildList {
-                add(Triple(favFilterKey, strings.channelFavoritesTitle, favCount))
-                add(Triple(strings.allLabel, strings.allLabel, visible.size))
-                orderedCats.forEach { cat ->
-                    add(Triple(cat, cat, counts[cat] ?: 0))
-                }
-            }
-            Triple(chList, visible, entries)
+            computeLiveSnapshot(
+                items = catalog,
+                configs = categoryConfigs,
+                favIds = favoriteIds,
+                locked = lockedCategories,
+                unlocked = unlockedCategories,
+                allLabel = strings.allLabel,
+                favTitle = strings.channelFavoritesTitle,
+            )
         }
     }
     val channels = preparedLive.first
@@ -221,8 +260,7 @@ fun LiveTvScreen(
         if (cursorState != null) cursorState.showListsOverlay = next else localShowListsOverlay = next
     }
 
-    val filtered by produceState(
-        initialValue = visibleChannels,
+    val filtered = remember(
         channels,
         visibleChannels,
         selectedCategory,
@@ -231,14 +269,12 @@ fun LiveTvScreen(
         lockedCategories,
         unlockedCategories,
     ) {
-        value = withContext(Dispatchers.Default) {
-            when (selectedCategory) {
-                favFilterKey -> visibleChannels.filter { it.id in favoriteIds }
-                strings.allLabel -> visibleChannels
-                else -> {
-                    val isCatLocked = selectedCategory in lockedCategories && selectedCategory !in unlockedCategories
-                    if (isCatLocked) emptyList() else channels.filter { it.categoryName.trim() == selectedCategory }
-                }
+        when (selectedCategory) {
+            favFilterKey -> visibleChannels.filter { it.id in favoriteIds }
+            strings.allLabel -> visibleChannels
+            else -> {
+                val isCatLocked = selectedCategory in lockedCategories && selectedCategory !in unlockedCategories
+                if (isCatLocked) emptyList() else channels.filter { it.categoryName.trim() == selectedCategory }
             }
         }
     }

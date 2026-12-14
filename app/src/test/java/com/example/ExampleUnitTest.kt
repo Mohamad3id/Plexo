@@ -1812,4 +1812,81 @@ class ExampleUnitTest {
         val originalFiltered = CategoryOrderHelper.filterForProfile(catalog, originalCustomized).map { it.id }.toSet()
         assertEquals(setOf("c_sport", "c_news"), originalFiltered)
     }
+
+    @Test
+    fun allThirteenThemes_haveDistinctCardStylesHeroStylesAndBackgroundWorlds() {
+        val themes = com.example.ui.theme.PlexoThemeCatalog.allThemes
+        assertEquals(13, themes.size)
+        assertEquals(
+            com.example.ui.theme.ThemeCardStyle.entries.toSet(),
+            themes.map { it.cardStyle }.toSet(),
+        )
+        assertEquals(
+            com.example.ui.theme.ThemeHeroStyle.entries.toSet(),
+            themes.map { it.heroStyle }.toSet(),
+        )
+        assertTrue(themes.map { it.obsidianBlack }.toSet().size >= 11)
+        assertTrue(themes.map { Triple(it.navPlacement, it.cardStyle, it.heroStyle) }.toSet().size >= 10)
+    }
+
+    @Test
+    fun largeCatalogModeFiltering_filtersAccuratelyAndMatchesExpectedSetsQuickly() {
+        val sampleCats = listOf(
+            "أفلام أطفال",
+            "قنوات رياضية",
+            "أفلام رعب",
+            "مسلسلات عربية",
+            "وثائقيات",
+            "أنيمي",
+            "beIN Sports 4K",
+            "قنوات إخبارية",
+        )
+        val largeCatalog = (1..30_000).map { i ->
+            val cat = sampleCats[i % sampleCats.size]
+            val type = when {
+                cat.contains("قنوات") || cat.contains("Sports") -> MediaType.LIVE
+                cat.contains("مسلسلات") -> MediaType.SERIES
+                else -> MediaType.MOVIE
+            }
+            sampleItem(
+                id = "item_$i",
+                title = "Title $i",
+                category = cat,
+                type = type,
+                genres = emptyList(),
+                addedTs = i.toLong(),
+                serverOrder = i,
+            )
+        }
+
+        val kidsProfile = com.example.data.local.UserProfileEntity(
+            id = 10L,
+            serverId = 1L,
+            name = "Kids",
+            avatarColorHex = 0xFF10B981,
+            avatarEmoji = "🧸",
+            isKidsMode = true,
+            profileMode = PlexoProfileMode.KIDS.name,
+        )
+        val sportsProfile = com.example.data.local.UserProfileEntity(
+            id = 11L,
+            serverId = 1L,
+            name = "Sports",
+            avatarColorHex = 0xFF00E676,
+            avatarEmoji = "⚽",
+            profileMode = PlexoProfileMode.SPORTS.name,
+        )
+
+        val t0 = System.nanoTime()
+        val kidsItems = CategoryOrderHelper.filterForProfile(largeCatalog, kidsProfile)
+        val sportsItems = CategoryOrderHelper.filterForProfile(largeCatalog, sportsProfile)
+        val elapsedMs = (System.nanoTime() - t0) / 1_000_000L
+
+        assertEquals(7_500, kidsItems.size)
+        assertEquals(7_500, sportsItems.size)
+        assertTrue(kidsItems.all { it.categoryName in setOf("أفلام أطفال", "أنيمي") })
+        assertTrue(sportsItems.all { it.categoryName in setOf("قنوات رياضية", "beIN Sports 4K") })
+        assertTrue("Expected fast filtering of 30k items, took ${elapsedMs}ms", elapsedMs < 4_000L)
+    }
 }
+

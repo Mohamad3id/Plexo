@@ -150,12 +150,45 @@ fun CatalogGridScreen(
         onRememberFocusedItem(key)
     }
 
+    fun computeCatalogPreparedSnapshot(
+        items: List<MediaItem>,
+        targetType: MediaType,
+        locked: Set<String>,
+        unlocked: Set<String>,
+        configs: List<ProfileCategoryConfigEntity>,
+        allLabel: String,
+    ): Triple<List<MediaItem>, Map<String, Int>, List<String>> {
+        val ofType = if (items.all { it.type == targetType }) items else items.filter { it.type == targetType }
+        val counts = LinkedHashMap<String, Int>(64)
+        val noLocks = locked.isEmpty()
+        val resultList = if (noLocks) ofType else ArrayList<MediaItem>(ofType.size)
+        for (item in ofType) {
+            val cat = item.categoryName.trim()
+            counts[cat] = (counts[cat] ?: 0) + 1
+            if (!noLocks && (cat !in locked || cat in unlocked)) {
+                (resultList as ArrayList<MediaItem>).add(item)
+            }
+        }
+        val visibleCats = CategoryOrderHelper.orderedVisibleCategories(ofType, configs, targetType)
+        return Triple(resultList, counts, listOf(allLabel) + visibleCats)
+    }
+
+    val initialPreparedData = remember {
+        if (catalog.size <= 15_000) {
+            computeCatalogPreparedSnapshot(
+                items = catalog,
+                targetType = mediaType,
+                locked = lockedCategories,
+                unlocked = unlockedCategories,
+                configs = categoryConfigs,
+                allLabel = strings.allLabel,
+            )
+        } else {
+            Triple(emptyList(), emptyMap(), listOf(strings.allLabel))
+        }
+    }
     val preparedData by produceState(
-        initialValue = Triple(
-            emptyList<MediaItem>(),
-            emptyMap<String, Int>(),
-            listOf(strings.allLabel),
-        ),
+        initialValue = initialPreparedData,
         catalog,
         mediaType,
         lockedCategories,
@@ -164,22 +197,14 @@ fun CatalogGridScreen(
         strings.allLabel,
     ) {
         value = withContext(Dispatchers.Default) {
-            val ofType = if (catalog.all { it.type == mediaType }) {
-                catalog
-            } else {
-                catalog.filter { it.type == mediaType }
-            }
-            val unlocked = if (lockedCategories.isEmpty()) {
-                ofType
-            } else {
-                ofType.filter {
-                    val cat = it.categoryName.trim()
-                    cat !in lockedCategories || cat in unlockedCategories
-                }
-            }
-            val counts = ofType.groupingBy { it.categoryName.trim() }.eachCount()
-            val visibleCats = CategoryOrderHelper.orderedVisibleCategories(ofType, categoryConfigs, mediaType)
-            Triple(unlocked, counts, listOf(strings.allLabel) + visibleCats)
+            computeCatalogPreparedSnapshot(
+                items = catalog,
+                targetType = mediaType,
+                locked = lockedCategories,
+                unlocked = unlockedCategories,
+                configs = categoryConfigs,
+                allLabel = strings.allLabel,
+            )
         }
     }
     val orderedItems = preparedData.first

@@ -60,6 +60,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
@@ -124,6 +125,7 @@ import com.example.ui.theme.PlexoCrimson
 import com.example.ui.theme.RoyalGold
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.ThemeCardStyle
 import com.example.ui.theme.ThemeIconStyle
 
 import androidx.activity.compose.BackHandler
@@ -382,52 +384,71 @@ private fun CenteredTopNavTabStrip(
     navTabs: List<TopNavTabItem>,
     modifier: Modifier = Modifier,
 ) {
+    val themeSpec = LocalPlexoPalette.current
     val navScrollState = rememberScrollState()
     val currentDir = LocalLayoutDirection.current
     LaunchedEffect(currentDir, navTabs.size) {
         navScrollState.scrollTo(0)
     }
+    val containerShape = when (themeSpec.iconStyle) {
+        ThemeIconStyle.FILLED_CIRCLE -> RoundedCornerShape(999.dp)
+        ThemeIconStyle.PILL_BADGE -> RoundedCornerShape(20.dp)
+        else -> MaterialTheme.shapes.large
+    }
     Box(
         modifier = modifier,
         contentAlignment = Alignment.Center,
     ) {
-        Row(
-            modifier = Modifier.horizontalScroll(navScrollState),
-            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-            verticalAlignment = Alignment.CenterVertically,
+        Surface(
+            color = themeSpec.midnightSurface.copy(alpha = 0.72f),
+            border = BorderStroke(1.dp, themeSpec.borderSubtle.copy(alpha = 0.65f)),
+            shape = containerShape,
         ) {
-            navTabs.forEach { tab ->
-                Surface(
-                    onClick = tab.onClick,
-                    color = if (tab.selected) PlexoCrimson else ElevatedSlate.copy(alpha = 0.88f),
-                    border = BorderStroke(
-                        width = if (tab.selected) 1.4.dp else 1.dp,
-                        color = if (tab.selected) RoyalGold.copy(alpha = 0.9f) else BorderSubtle,
-                    ),
-                    shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .tvFocusHighlight(MaterialTheme.shapes.medium)
-                        .testTag(tab.testTag),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+            Row(
+                modifier = Modifier
+                    .horizontalScroll(navScrollState)
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                navTabs.forEach { tab ->
+                    val tabShape = when (themeSpec.iconStyle) {
+                        ThemeIconStyle.FILLED_CIRCLE -> CircleShape
+                        ThemeIconStyle.SHARP_TILE -> MaterialTheme.shapes.small
+                        else -> MaterialTheme.shapes.medium
+                    }
+                    Surface(
+                        onClick = tab.onClick,
+                        color = if (tab.selected) themeSpec.primary else Color.Transparent,
+                        border = BorderStroke(
+                            width = if (tab.selected) 1.4.dp else 0.8.dp,
+                            color = if (tab.selected) themeSpec.secondary else Color.Transparent,
+                        ),
+                        shape = tabShape,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .tvFocusHighlight(tabShape, borderColor = themeSpec.secondary)
+                            .testTag(tab.testTag),
                     ) {
-                        Icon(
-                            imageVector = tab.icon,
-                            contentDescription = tab.label,
-                            tint = if (tab.selected) Color.White else RoyalGold,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = tab.label,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (tab.selected) Color.White else TextPrimary,
-                            fontWeight = if (tab.selected) FontWeight.Bold else FontWeight.Medium,
-                            maxLines = 1,
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = tab.icon,
+                                contentDescription = tab.label,
+                                tint = if (tab.selected) Color.White else themeSpec.secondary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = tab.label,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (tab.selected) Color.White else TextPrimary,
+                                fontWeight = if (tab.selected) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
             }
@@ -450,6 +471,7 @@ fun PlexoTopBar(
     onOpenScreenCast: (() -> Unit)? = null,
     onOpenNotifications: () -> Unit,
     onOpenDownloads: () -> Unit,
+    onOpenModeSelector: () -> Unit = {},
     onOpenProfileSwitcher: () -> Unit,
     onOpenSettings: () -> Unit,
     onSwitchServer: () -> Unit = {},
@@ -637,6 +659,18 @@ fun PlexoTopBar(
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    TopBarMenuActionPill(
+                        icon = Icons.Default.Tune,
+                        label = strings.watchModesQuickLabel,
+                        tint = themeSpec.primary,
+                        iconStyle = iconStyle,
+                        testTag = "topbar_modes_button",
+                        onClick = {
+                            actionsExpanded = false
+                            onOpenModeSelector()
+                        },
+                    )
+
                     Surface(
                         onClick = {
                             actionsExpanded = false
@@ -833,9 +867,44 @@ fun MediaPosterCard(
     onFocused: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
-    val sizedModifier = if (cardWidth != null) modifier.width(cardWidth) else modifier
+    val themeSpec = LocalPlexoPalette.current
+    val cardStyle = themeSpec.cardStyle
+    val effectiveWidth = when {
+        cardWidth == null -> null
+        cardStyle == ThemeCardStyle.WIDESCREEN_CINEMA -> cardWidth * 1.28f
+        else -> cardWidth
+    }
+    val sizedModifier = if (effectiveWidth != null) modifier.width(effectiveWidth) else modifier
     var isCardFocused by remember { mutableStateOf(false) }
-    val cardShape = MaterialTheme.shapes.medium
+    val cardShape = when (cardStyle) {
+        ThemeCardStyle.GLASS_CAPSULE -> MaterialTheme.shapes.large
+        ThemeCardStyle.WIDESCREEN_CINEMA -> MaterialTheme.shapes.small
+        else -> MaterialTheme.shapes.medium
+    }
+    val posterAspect = when (cardStyle) {
+        ThemeCardStyle.WIDESCREEN_CINEMA -> 1.18f
+        ThemeCardStyle.GLASS_CAPSULE -> 0.78f
+        ThemeCardStyle.CUT_CRYSTAL -> 0.74f
+        ThemeCardStyle.FRAMED_ARTBOOK -> 0.74f
+        ThemeCardStyle.CLASSIC_POSTER -> 0.72f
+    }
+    val imageUrl = when (cardStyle) {
+        ThemeCardStyle.WIDESCREEN_CINEMA -> item.backdropUrl.ifBlank { item.posterUrl }
+        else -> item.posterUrl.ifBlank { item.backdropUrl }
+    }
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val localizedCategory = remember(item.categoryName, isRtl) {
+        LocalMetadataTranslator.translateLabel(item.categoryName, isRtl)
+    }
+    val ratingFormatted = remember(item.rating) {
+        String.format(java.util.Locale.US, "%.1f", item.rating.takeIf { it.isFinite() } ?: 0.0)
+    }
+    val badgeShape = when (cardStyle) {
+        ThemeCardStyle.GLASS_CAPSULE -> CircleShape
+        ThemeCardStyle.WIDESCREEN_CINEMA -> MaterialTheme.shapes.small
+        else -> MaterialTheme.shapes.small
+    }
+
     Card(
         modifier = sizedModifier
             .let { if (focusRequester != null) it.focusRequester(focusRequester) else it }
@@ -846,44 +915,74 @@ fun MediaPosterCard(
                     onFocused?.invoke()
                 }
             }
-            .tvFocusHighlight(cardShape, borderColor = LiveEmerald, focusedScale = 1.04f)
+            .tvFocusHighlight(cardShape, borderColor = themeSpec.emerald, focusedScale = 1.04f)
             .clickable(onClick = onClick)
             .testTag("media_card_${item.id}"),
         shape = cardShape,
         colors = CardDefaults.cardColors(
-            containerColor = if (isCardFocused) LiveEmerald.copy(alpha = 0.14f) else ElevatedSlate,
+            containerColor = if (isCardFocused) themeSpec.primary.copy(alpha = 0.22f) else ElevatedSlate,
         ),
         border = BorderStroke(
-            width = if (isCardFocused) 2.5.dp else 1.dp,
-            color = if (isCardFocused) LiveEmerald else BorderSubtle.copy(alpha = 0.6f),
+            width = if (isCardFocused) 2.5.dp else if (cardStyle == ThemeCardStyle.FRAMED_ARTBOOK) 1.5.dp else 1.dp,
+            color = when {
+                isCardFocused -> themeSpec.emerald
+                cardStyle == ThemeCardStyle.CUT_CRYSTAL -> themeSpec.primary.copy(alpha = 0.65f)
+                cardStyle == ThemeCardStyle.FRAMED_ARTBOOK -> themeSpec.secondary.copy(alpha = 0.55f)
+                else -> BorderSubtle.copy(alpha = 0.65f)
+            },
         ),
     ) {
         Column {
+            if (cardStyle == ThemeCardStyle.CUT_CRYSTAL || cardStyle == ThemeCardStyle.WIDESCREEN_CINEMA) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(themeSpec.primary, themeSpec.secondary, themeSpec.emerald)
+                            )
+                        )
+                )
+            }
+
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .aspectRatio(0.72f)
+                    .then(if (cardStyle == ThemeCardStyle.FRAMED_ARTBOOK) Modifier.padding(6.dp) else Modifier)
+                    .aspectRatio(posterAspect)
+                    .clip(
+                        if (cardStyle == ThemeCardStyle.FRAMED_ARTBOOK) MaterialTheme.shapes.medium
+                        else RoundedCornerShape(0.dp)
+                    )
                     .background(MidnightSurface),
             ) {
                 AsyncImage(
-                    model = item.posterUrl,
+                    model = imageUrl,
                     contentDescription = item.title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(Color.Transparent, ObsidianBlack.copy(alpha = 0.85f))
+                if (cardStyle != ThemeCardStyle.FRAMED_ARTBOOK) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(
+                                        Color.Transparent,
+                                        Color.Transparent,
+                                        ObsidianBlack.copy(alpha = 0.88f),
+                                    )
+                                )
                             )
-                        )
-                )
+                    )
+                }
+
                 // Quality badge top-start
                 Surface(
-                    color = if (item.qualityLabel.contains("4K")) RoyalGold else PlexoCrimson,
-                    shape = RoundedCornerShape(6.dp),
+                    color = if (item.qualityLabel.contains("4K")) themeSpec.secondary else themeSpec.primary,
+                    shape = badgeShape,
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(6.dp),
@@ -892,63 +991,80 @@ fun MediaPosterCard(
                         text = item.qualityLabel,
                         style = MaterialTheme.typography.labelSmall,
                         color = if (item.qualityLabel.contains("4K")) ObsidianBlack else Color.White,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                     )
                 }
-                // Favorite icon top-end
+
+                // Favorite toggle top-end
                 IconButton(
                     onClick = onToggleFavorite,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .size(34.dp)
                         .padding(2.dp)
+                        .clip(CircleShape)
+                        .background(ObsidianBlack.copy(alpha = 0.55f))
                         .tvFocusHighlight(CircleShape),
                 ) {
                     Icon(
                         imageVector = if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                         contentDescription = "Favorite",
-                        tint = if (isFavorite) PlexoCrimson else Color.White,
-                        modifier = Modifier.size(18.dp),
+                        tint = if (isFavorite) themeSpec.errorRose else Color.White,
+                        modifier = Modifier.size(17.dp),
                     )
                 }
-                // Rating bottom-start
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Star,
-                        contentDescription = null,
-                        tint = RoyalGold,
-                        modifier = Modifier.size(14.dp),
-                    )
-                    Spacer(modifier = Modifier.width(3.dp))
-                    Text(
-                        text = String.format(java.util.Locale.US, "%.1f", item.rating.takeIf { it.isFinite() } ?: 0.0),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TextPrimary,
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = item.year.toString(),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TextSecondary,
-                    )
+
+                if (cardStyle != ThemeCardStyle.FRAMED_ARTBOOK) {
+                    Surface(
+                        color = if (cardStyle == ThemeCardStyle.GLASS_CAPSULE) ObsidianBlack.copy(alpha = 0.72f) else Color.Transparent,
+                        shape = badgeShape,
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(if (cardStyle == ThemeCardStyle.GLASS_CAPSULE) 6.dp else 8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(
+                                horizontal = if (cardStyle == ThemeCardStyle.GLASS_CAPSULE) 7.dp else 0.dp,
+                                vertical = if (cardStyle == ThemeCardStyle.GLASS_CAPSULE) 3.dp else 0.dp,
+                            ),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Star,
+                                contentDescription = null,
+                                tint = themeSpec.secondary,
+                                modifier = Modifier.size(13.dp),
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                                text = ratingFormatted,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextPrimary,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = item.year.toString(),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextSecondary,
+                            )
+                        }
+                    }
                 }
+
                 if (isWatched) {
                     Surface(
-                        color = LiveEmerald,
-                        shape = RoundedCornerShape(6.dp),
-                        border = BorderStroke(1.dp, ObsidianBlack.copy(alpha = 0.6f)),
+                        color = themeSpec.emerald,
+                        shape = badgeShape,
+                        border = BorderStroke(1.dp, ObsidianBlack.copy(alpha = 0.65f)),
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
                             .padding(6.dp)
                             .testTag("watched_badge_${item.id}"),
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
@@ -968,27 +1084,52 @@ fun MediaPosterCard(
                     }
                 }
             }
-            val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-            val localizedCategory = remember(item.categoryName, isRtl) {
-                LocalMetadataTranslator.translateLabel(item.categoryName, isRtl)
-            }
-            Column(modifier = Modifier.padding(8.dp)) {
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        if (cardStyle == ThemeCardStyle.FRAMED_ARTBOOK) {
+                            themeSpec.midnightSurface.copy(alpha = 0.94f)
+                        } else {
+                            Color.Transparent
+                        }
+                    )
+                    .padding(horizontal = 9.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
                 Text(
                     text = item.title,
                     style = MaterialTheme.typography.titleSmall,
                     color = TextPrimary,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text(
-                    text = localizedCategory,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = LiveEmerald,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = localizedCategory,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = themeSpec.emerald,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (cardStyle == ThemeCardStyle.FRAMED_ARTBOOK) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "★ $ratingFormatted",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = themeSpec.secondary,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
                 if (!creditsLine.isNullOrBlank()) {
                     Text(
                         text = creditsLine,
@@ -1005,6 +1146,12 @@ fun MediaPosterCard(
 
 @Composable
 fun SectionHeader(title: String, actionLabel: String? = null, onAction: (() -> Unit)? = null) {
+    val themeSpec = LocalPlexoPalette.current
+    val indicatorShape = when (themeSpec.iconStyle) {
+        ThemeIconStyle.FILLED_CIRCLE -> CircleShape
+        ThemeIconStyle.SHARP_TILE -> RoundedCornerShape(1.dp)
+        else -> RoundedCornerShape(4.dp)
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1015,14 +1162,14 @@ fun SectionHeader(title: String, actionLabel: String? = null, onAction: (() -> U
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
             Box(
                 modifier = Modifier
-                    .width(4.dp)
-                    .height(20.dp)
-                    .clip(RoundedCornerShape(3.dp))
+                    .width(if (themeSpec.iconStyle == ThemeIconStyle.SHARP_TILE) 6.dp else 4.dp)
+                    .height(22.dp)
+                    .clip(indicatorShape)
                     .background(
-                        Brush.verticalGradient(listOf(PlexoCrimson, RoyalGold))
+                        Brush.verticalGradient(listOf(themeSpec.primary, themeSpec.secondary))
                     )
             )
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(10.dp))
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleMedium,
@@ -1035,18 +1182,24 @@ fun SectionHeader(title: String, actionLabel: String? = null, onAction: (() -> U
         if (actionLabel != null && onAction != null) {
             Surface(
                 onClick = onAction,
-                color = ElevatedSlate.copy(alpha = 0.78f),
-                border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.45f)),
+                color = ElevatedSlate.copy(alpha = 0.84f),
+                border = BorderStroke(1.dp, themeSpec.secondary.copy(alpha = 0.55f)),
                 shape = MaterialTheme.shapes.small,
-                modifier = Modifier.tvFocusHighlight(MaterialTheme.shapes.small),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .tvFocusHighlight(MaterialTheme.shapes.small, borderColor = themeSpec.secondary),
             ) {
-                Text(
-                    text = actionLabel,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = RoyalGold,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                )
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                ) {
+                    Text(
+                        text = actionLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = themeSpec.secondary,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
             }
         }
     }

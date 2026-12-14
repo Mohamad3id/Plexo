@@ -117,6 +117,58 @@ object CategoryOrderHelper {
         "tod", "تود", "tsn", "fs1", "fs2", "ppv", "ستاد", "تنس", "سبورت", "willow",
     )
 
+    private data class CompiledKeywordMatcher(
+        val substringRegex: Regex?,
+        val boundaryRegex: Regex?,
+    ) {
+        fun matches(text: String, normalizedText: String): Boolean {
+            if (text.isEmpty()) return false
+            if (substringRegex != null) {
+                if (substringRegex.containsMatchIn(text)) return true
+                if (normalizedText !== text && substringRegex.containsMatchIn(normalizedText)) return true
+            }
+            if (boundaryRegex != null) {
+                if (boundaryRegex.containsMatchIn(text)) return true
+                if (normalizedText !== text && boundaryRegex.containsMatchIn(normalizedText)) return true
+            }
+            return false
+        }
+    }
+
+    private fun compileKeywordMatcher(keywords: List<String>): CompiledKeywordMatcher {
+        val subs = LinkedHashSet<String>(keywords.size * 2)
+        val bounds = LinkedHashSet<String>()
+        for (kw in keywords) {
+            val norm = normalizeArabicChars(kw)
+            if (kw in wordBoundaryKeywords || norm in wordBoundaryKeywords) {
+                bounds.add(kw)
+                if (norm != kw) bounds.add(norm)
+            } else {
+                subs.add(kw)
+                if (norm != kw) subs.add(norm)
+            }
+        }
+        val subRegex = if (subs.isEmpty()) null else {
+            val pattern = subs.sortedByDescending { it.length }.joinToString("|") { Regex.escape(it) }
+            Regex(pattern, setOf(RegexOption.IGNORE_CASE))
+        }
+        val boundRegex = if (bounds.isEmpty()) null else {
+            val pattern = "(?<![\\p{L}\\p{N}])(?:" +
+                bounds.sortedByDescending { it.length }.joinToString("|") { Regex.escape(it) } +
+                ")(?![\\p{L}\\p{N}])"
+            Regex(pattern, setOf(RegexOption.IGNORE_CASE))
+        }
+        return CompiledKeywordMatcher(subRegex, boundRegex)
+    }
+
+    private val kidsBlockedMatcher by lazy { compileKeywordMatcher(kidsBlockedKeywords) }
+    private val kidsStrongMatcher by lazy { compileKeywordMatcher(kidsAnimeStrongKeywords) }
+    private val kidsConflictingMatcher by lazy { compileKeywordMatcher(kidsConflictingCategoryKeywords) }
+    private val kidsStrictMatcher by lazy { compileKeywordMatcher(kidsAnimeStrictItemKeywords) }
+    private val sportsAdultBlockedMatcher by lazy { compileKeywordMatcher(sportsBlockedAdultKeywords) }
+    private val sportsExclusionMatcher by lazy { compileKeywordMatcher(sportsNonSportsChannelExclusions) }
+    private val sportsStrongMatcher by lazy { compileKeywordMatcher(sportsStrongKeywords) }
+
     private fun normalizeArabicChars(input: String): String {
         if (input.isEmpty()) return input
         var hasArabicSpecial = false
@@ -141,112 +193,167 @@ object CategoryOrderHelper {
         return sb.toString()
     }
 
-    private fun containsTokenInText(text: String, keyword: String): Boolean {
+    private fun matchesText(text: String, matcher: CompiledKeywordMatcher): Boolean {
         if (text.isEmpty()) return false
-        if (keyword !in wordBoundaryKeywords) {
-            return text.contains(keyword, ignoreCase = true)
-        }
-        var searchFrom = 0
-        val kwLen = keyword.length
-        while (searchFrom <= text.length - kwLen) {
-            val idx = text.indexOf(keyword, startIndex = searchFrom, ignoreCase = true)
-            if (idx < 0) return false
-            val beforeOk = idx == 0 || !text[idx - 1].isLetterOrDigit()
-            val afterIdx = idx + kwLen
-            val afterOk = afterIdx >= text.length || !text[afterIdx].isLetterOrDigit()
-            if (beforeOk && afterOk) return true
-            searchFrom = idx + 1
-        }
-        return false
+        return matcher.matches(text, normalizeArabicChars(text))
     }
 
-    private fun containsToken(text: String, keyword: String): Boolean {
-        if (text.isEmpty()) return false
-        if (containsTokenInText(text, keyword)) return true
-        val normalizedText = normalizeArabicChars(text)
-        if (normalizedText !== text && containsTokenInText(normalizedText, keyword)) return true
-        val normalizedKw = normalizeArabicChars(keyword)
-        if (normalizedKw !== keyword) {
-            return containsTokenInText(normalizedText, normalizedKw)
-        }
-        return false
-    }
-
-    private fun containsAnyKeyword(text: String, keywords: List<String>): Boolean {
-        if (text.isEmpty()) return false
-        val normalizedText = normalizeArabicChars(text)
-        for (i in keywords.indices) {
-            val kw = keywords[i]
-            if (containsTokenInText(text, kw) ||
-                (normalizedText !== text && containsTokenInText(normalizedText, kw))
-            ) {
-                return true
-            }
-            val normKw = normalizeArabicChars(kw)
-            if (normKw !== kw && containsTokenInText(normalizedText, normKw)) {
-                return true
-            }
-        }
-        return false
-    }
-
-    private fun genresContainAnyKeyword(genres: List<String>, keywords: List<String>): Boolean {
+    private fun matchesGenres(genres: List<String>, matcher: CompiledKeywordMatcher): Boolean {
         if (genres.isEmpty()) return false
         for (i in genres.indices) {
             val g = genres[i]
-            if (g.isNotEmpty() && containsAnyKeyword(g, keywords)) return true
+            if (g.isNotEmpty() && matchesText(g, matcher)) return true
         }
         return false
     }
 
-    private fun itemContainsAnyKeyword(item: MediaItem, keywords: List<String>): Boolean {
-        return containsAnyKeyword(item.categoryName, keywords) ||
-            containsAnyKeyword(item.title, keywords) ||
-            (item.originalTitle.isNotEmpty() && item.originalTitle != item.title && containsAnyKeyword(item.originalTitle, keywords)) ||
-            genresContainAnyKeyword(item.genres, keywords)
+    private fun itemMatches(item: MediaItem, matcher: CompiledKeywordMatcher): Boolean {
+        return matchesText(item.categoryName, matcher) ||
+            matchesText(item.title, matcher) ||
+            (item.originalTitle.isNotEmpty() && item.originalTitle != item.title && matchesText(item.originalTitle, matcher)) ||
+            matchesGenres(item.genres, matcher)
+    }
+
+    private data class CachedCategoryClassification(
+        val kidsBlocked: Boolean,
+        val kidsStrong: Boolean,
+        val kidsConflicting: Boolean,
+        val kidsStrict: Boolean,
+        val sportsAdultBlocked: Boolean,
+        val sportsNonSportsExcluded: Boolean,
+        val sportsStrong: Boolean,
+    )
+
+    private data class CachedGenreClassification(
+        val kidsBlocked: Boolean,
+        val kidsStrict: Boolean,
+        val sportsAdultBlocked: Boolean,
+        val sportsNonSportsExcluded: Boolean,
+        val sportsStrong: Boolean,
+    )
+
+    private fun classifyCategory(category: String): CachedCategoryClassification {
+        val norm = normalizeArabicChars(category)
+        return CachedCategoryClassification(
+            kidsBlocked = kidsBlockedMatcher.matches(category, norm),
+            kidsStrong = kidsStrongMatcher.matches(category, norm),
+            kidsConflicting = kidsConflictingMatcher.matches(category, norm),
+            kidsStrict = kidsStrictMatcher.matches(category, norm),
+            sportsAdultBlocked = sportsAdultBlockedMatcher.matches(category, norm),
+            sportsNonSportsExcluded = sportsExclusionMatcher.matches(category, norm),
+            sportsStrong = sportsStrongMatcher.matches(category, norm),
+        )
+    }
+
+    private fun classifyGenres(genres: List<String>): CachedGenreClassification {
+        return CachedGenreClassification(
+            kidsBlocked = matchesGenres(genres, kidsBlockedMatcher),
+            kidsStrict = matchesGenres(genres, kidsStrictMatcher),
+            sportsAdultBlocked = matchesGenres(genres, sportsAdultBlockedMatcher),
+            sportsNonSportsExcluded = matchesGenres(genres, sportsExclusionMatcher),
+            sportsStrong = matchesGenres(genres, sportsStrongMatcher),
+        )
     }
 
     fun isKidsAndAnimeItem(item: MediaItem): Boolean {
-        if (itemContainsAnyKeyword(item, kidsBlockedKeywords)) {
+        if (itemMatches(item, kidsBlockedMatcher)) {
             return false
         }
         // Strictly exclude Sports items/channels from Kids & Anime mode so modes never overlap
-        if (itemContainsAnyKeyword(item, sportsStrongKeywords)) {
+        if (itemMatches(item, sportsStrongMatcher)) {
             return false
         }
 
         // Strict bouquet/category check: match Kids / Anime / Animation / Cartoon categories immediately.
         val catTrimmed = item.categoryName.trim()
-        if (catTrimmed.isNotEmpty() && containsAnyKeyword(catTrimmed, kidsAnimeStrongKeywords)) {
+        if (catTrimmed.isNotEmpty() && matchesText(catTrimmed, kidsStrongMatcher)) {
             return true
         }
 
         // If category exists and is an explicit adult/other genre bucket (e.g., Family Drama, Action, Horror), keep blocked.
-        if (catTrimmed.isNotEmpty() && containsAnyKeyword(catTrimmed, kidsConflictingCategoryKeywords)) {
+        if (catTrimmed.isNotEmpty() && matchesText(catTrimmed, kidsConflictingMatcher)) {
             return false
         }
 
         // Catch Kids & Anime channels/movies/series inside general or unnamed buckets (e.g., "VIP", "أجنبي", "").
-        return genresContainAnyKeyword(item.genres, kidsAnimeStrictItemKeywords) ||
-            containsAnyKeyword(item.title, kidsAnimeStrictItemKeywords) ||
-            (item.originalTitle.isNotEmpty() && item.originalTitle != item.title && containsAnyKeyword(item.originalTitle, kidsAnimeStrictItemKeywords))
+        return matchesGenres(item.genres, kidsStrictMatcher) ||
+            matchesText(item.title, kidsStrictMatcher) ||
+            (item.originalTitle.isNotEmpty() && item.originalTitle != item.title && matchesText(item.originalTitle, kidsStrictMatcher))
     }
 
     fun isSportsItem(item: MediaItem): Boolean {
-        if (itemContainsAnyKeyword(item, sportsBlockedAdultKeywords)) {
+        if (itemMatches(item, sportsAdultBlockedMatcher)) {
             return false
         }
-        if (item.type == MediaType.LIVE && itemContainsAnyKeyword(item, sportsNonSportsChannelExclusions)) {
+        if (item.type == MediaType.LIVE && itemMatches(item, sportsExclusionMatcher)) {
             return false
         }
         // Strictly exclude Kids & Anime channels, cartoons, and anime so Kids content never enters Sports mode
-        if (itemContainsAnyKeyword(item, kidsAnimeStrictItemKeywords) ||
-            containsAnyKeyword(item.categoryName, kidsAnimeStrongKeywords)
+        if (itemMatches(item, kidsStrictMatcher) ||
+            matchesText(item.categoryName, kidsStrongMatcher)
         ) {
             return false
         }
 
-        return itemContainsAnyKeyword(item, sportsStrongKeywords)
+        return itemMatches(item, sportsStrongMatcher)
+    }
+
+    private fun isKidsAndAnimeFast(
+        item: MediaItem,
+        catFlags: CachedCategoryClassification,
+        genreFlags: CachedGenreClassification,
+        normTitle: String,
+        normOriginal: String,
+    ): Boolean {
+        if (catFlags.kidsBlocked || genreFlags.kidsBlocked ||
+            kidsBlockedMatcher.matches(item.title, normTitle) ||
+            (normOriginal.isNotEmpty() && kidsBlockedMatcher.matches(item.originalTitle, normOriginal))
+        ) {
+            return false
+        }
+        if (catFlags.sportsStrong || genreFlags.sportsStrong ||
+            sportsStrongMatcher.matches(item.title, normTitle) ||
+            (normOriginal.isNotEmpty() && sportsStrongMatcher.matches(item.originalTitle, normOriginal))
+        ) {
+            return false
+        }
+        if (catFlags.kidsStrong) return true
+        if (catFlags.kidsConflicting) return false
+        return genreFlags.kidsStrict ||
+            kidsStrictMatcher.matches(item.title, normTitle) ||
+            (normOriginal.isNotEmpty() && kidsStrictMatcher.matches(item.originalTitle, normOriginal))
+    }
+
+    private fun isSportsFast(
+        item: MediaItem,
+        catFlags: CachedCategoryClassification,
+        genreFlags: CachedGenreClassification,
+        normTitle: String,
+        normOriginal: String,
+    ): Boolean {
+        if (catFlags.sportsAdultBlocked || genreFlags.sportsAdultBlocked ||
+            sportsAdultBlockedMatcher.matches(item.title, normTitle) ||
+            (normOriginal.isNotEmpty() && sportsAdultBlockedMatcher.matches(item.originalTitle, normOriginal))
+        ) {
+            return false
+        }
+        if (item.type == MediaType.LIVE && (
+                catFlags.sportsNonSportsExcluded || genreFlags.sportsNonSportsExcluded ||
+                    sportsExclusionMatcher.matches(item.title, normTitle) ||
+                    (normOriginal.isNotEmpty() && sportsExclusionMatcher.matches(item.originalTitle, normOriginal))
+                )
+        ) {
+            return false
+        }
+        if (catFlags.kidsStrong || catFlags.kidsStrict || genreFlags.kidsStrict ||
+            kidsStrictMatcher.matches(item.title, normTitle) ||
+            (normOriginal.isNotEmpty() && kidsStrictMatcher.matches(item.originalTitle, normOriginal))
+        ) {
+            return false
+        }
+        return catFlags.sportsStrong || genreFlags.sportsStrong ||
+            sportsStrongMatcher.matches(item.title, normTitle) ||
+            (normOriginal.isNotEmpty() && sportsStrongMatcher.matches(item.originalTitle, normOriginal))
     }
 
     fun parseCustomCategoriesCsv(csv: String): Set<String> {
@@ -272,12 +379,46 @@ object CategoryOrderHelper {
         return PlexoProfileMode.resolve(profile.profileMode, profile.isKidsMode)
     }
 
+    private fun filterWithModeFast(
+        catalog: List<MediaItem>,
+        isKids: Boolean,
+        customPredicate: ((MediaItem) -> Boolean)? = null,
+    ): List<MediaItem> {
+        if (catalog.isEmpty()) return catalog
+        val catCache = HashMap<String, CachedCategoryClassification>(256)
+        val genreCache = HashMap<List<String>, CachedGenreClassification>(128)
+        val out = ArrayList<MediaItem>(catalog.size / 6 + 64)
+        for (i in catalog.indices) {
+            val item = catalog[i]
+            if (customPredicate != null && customPredicate(item)) {
+                out.add(item)
+                continue
+            }
+            val catTrimmed = item.categoryName.trim()
+            val catFlags = catCache.getOrPut(catTrimmed) { classifyCategory(catTrimmed) }
+            val genreFlags = genreCache.getOrPut(item.genres) { classifyGenres(item.genres) }
+            val normTitle = normalizeArabicChars(item.title)
+            val normOrig = if (item.originalTitle.isNotEmpty() && item.originalTitle != item.title) {
+                normalizeArabicChars(item.originalTitle)
+            } else {
+                ""
+            }
+            val matched = if (isKids) {
+                isKidsAndAnimeFast(item, catFlags, genreFlags, normTitle, normOrig)
+            } else {
+                isSportsFast(item, catFlags, genreFlags, normTitle, normOrig)
+            }
+            if (matched) out.add(item)
+        }
+        return out
+    }
+
     fun filterForKidsProfile(
         catalog: List<MediaItem>,
         isKidsMode: Boolean,
     ): List<MediaItem> {
         if (!isKidsMode) return catalog
-        return catalog.filter { isKidsAndAnimeItem(it) }
+        return filterWithModeFast(catalog, isKids = true)
     }
 
     fun filterForSportsProfile(
@@ -285,14 +426,14 @@ object CategoryOrderHelper {
         isSportsMode: Boolean,
     ): List<MediaItem> {
         if (!isSportsMode) return catalog
-        return catalog.filter { isSportsItem(it) }
+        return filterWithModeFast(catalog, isKids = false)
     }
 
     fun filterForProfile(
         catalog: List<MediaItem>,
         profile: UserProfileEntity?,
     ): List<MediaItem> {
-        if (profile == null) return catalog
+        if (profile == null || catalog.isEmpty()) return catalog
         val liveSet = parseCustomCategoriesCsv(profile.customLiveCategoriesCsv)
         val movieSet = parseCustomCategoriesCsv(profile.customMovieCategoriesCsv)
         val seriesSet = parseCustomCategoriesCsv(profile.customSeriesCategoriesCsv)
@@ -314,18 +455,18 @@ object CategoryOrderHelper {
                 if (!hasCustomOverrides) catalog else catalog.filter { matchesCustomSelection(it) }
             }
             PlexoProfileMode.KIDS -> {
-                if (!hasCustomOverrides) {
-                    catalog.filter { isKidsAndAnimeItem(it) }
-                } else {
-                    catalog.filter { isKidsAndAnimeItem(it) || matchesCustomSelection(it) }
-                }
+                filterWithModeFast(
+                    catalog = catalog,
+                    isKids = true,
+                    customPredicate = if (hasCustomOverrides) ::matchesCustomSelection else null,
+                )
             }
             PlexoProfileMode.SPORTS -> {
-                if (!hasCustomOverrides) {
-                    catalog.filter { isSportsItem(it) }
-                } else {
-                    catalog.filter { isSportsItem(it) || matchesCustomSelection(it) }
-                }
+                filterWithModeFast(
+                    catalog = catalog,
+                    isKids = false,
+                    customPredicate = if (hasCustomOverrides) ::matchesCustomSelection else null,
+                )
             }
             PlexoProfileMode.CUSTOM -> {
                 if (!hasCustomOverrides) catalog else catalog.filter { matchesCustomSelection(it) }
