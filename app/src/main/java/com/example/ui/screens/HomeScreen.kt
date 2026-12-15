@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -36,11 +37,9 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AcUnit
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.ChildCare
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Grain
@@ -57,7 +56,6 @@ import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.SportsSoccer
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
-import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Thunderstorm
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.Tune
@@ -204,14 +202,8 @@ fun HomeScreen(
 ) {
     val effectiveKidsMode = isKidsMode || profileMode == PlexoProfileMode.KIDS
     val isSportsMode = profileMode == PlexoProfileMode.SPORTS
-    val isCustomMode = profileMode == PlexoProfileMode.CUSTOM
     val themeSpec = LocalPlexoPalette.current
     val homeLayout = themeSpec.homeLayout
-    val posterCardWidth = when (homeLayout) {
-        ThemeHomeLayout.CINEMA_BANNER_ROWS -> 146.dp
-        ThemeHomeLayout.COMPACT_TILES_GRID -> 124.dp
-        ThemeHomeLayout.SPOTLIGHT_SPLIT -> 158.dp
-    }
     val favoriteItems = remember(catalog, favoriteIds) {
         catalog.filter { it.id in favoriteIds }
     }
@@ -264,156 +256,53 @@ fun HomeScreen(
         isReady = catalog.isNotEmpty() || featuredPool.isNotEmpty() || isSportsMode,
     )
 
-    LazyColumn(
-        state = listState,
-        modifier = Modifier
-            .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        themeSpec.brandGlowTop.copy(alpha = 0.16f),
-                        ObsidianBlack,
-                        ObsidianBlack,
-                    )
-                )
-            ),
-        contentPadding = PaddingValues(bottom = 28.dp),
-    ) {
-        // Active Mode Control Banner (Visible & editable in Original, Kids, Sports, and Custom modes)
-        item(key = "active_mode_banner") {
-            val (bannerTitle, bannerSub, accent, bannerIcon) = when {
-                effectiveKidsMode -> listOf(
-                    strings.kidsModeBannerTitle,
-                    strings.kidsModeBannerSubtitle,
-                    LiveEmerald,
-                    Icons.Default.ChildCare,
-                )
-                isSportsMode -> listOf(
-                    strings.sportsModeBannerTitle,
-                    strings.sportsModeBannerSubtitle,
-                    ElectricSky,
-                    Icons.Default.SportsSoccer,
-                )
-                isCustomMode -> listOf(
-                    strings.customModeBannerTitle,
-                    strings.customModeBannerSubtitle,
-                    RoyalGold,
-                    Icons.Default.Tune,
-                )
-                else -> listOf(
-                    strings.originalModeBannerTitle,
-                    strings.originalModeBannerSubtitle,
-                    themeSpec.primary,
-                    Icons.Default.Verified,
-                )
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val isCompactWidth = maxWidth < 540.dp
+        val isMediumWidth = maxWidth in 540.dp..839.dp
+        val horizontalGutter = when {
+            isCompactWidth -> 12.dp
+            isMediumWidth -> 16.dp
+            else -> 20.dp
+        }
+        val buttonHeight = if (isCompactWidth) 48.dp else 52.dp
+        val adaptivePosterWidth = when (homeLayout) {
+            ThemeHomeLayout.CINEMA_BANNER_ROWS -> when {
+                isCompactWidth -> 124.dp
+                isMediumWidth -> 144.dp
+                else -> 158.dp
             }
-            val accentColor = accent as Color
-            val bannerTag = when {
-                effectiveKidsMode -> "kids_mode_banner"
-                isSportsMode -> "sports_mode_banner"
-                isCustomMode -> "custom_mode_banner"
-                else -> "original_mode_banner"
+            ThemeHomeLayout.COMPACT_TILES_GRID -> when {
+                isCompactWidth -> 108.dp
+                isMediumWidth -> 124.dp
+                else -> 136.dp
             }
-            Surface(
-                color = accentColor.copy(alpha = 0.13f),
-                border = BorderStroke(1.2.dp, accentColor.copy(alpha = 0.6f)),
-                shape = MaterialTheme.shapes.large,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp)
-                    .testTag(bannerTag),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    ThemeArtworkBadge(
-                        icon = bannerIcon as ImageVector,
-                        contentDescription = null,
-                        tint = accentColor,
-                        iconStyle = themeSpec.iconStyle,
-                        secondaryTint = themeSpec.secondary,
-                        badgeSize = 40.dp,
-                        iconSize = 21.dp,
-                    )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = bannerTitle as String,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = accentColor,
-                            fontWeight = FontWeight.ExtraBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = bannerSub as String,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TextSecondary,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        OutlinedButton(
-                            onClick = {
-                                rememberHomeFocus("home_edit_mode_button")
-                                onEditActiveMode()
-                            },
-                            border = BorderStroke(1.2.dp, ElectricSky.copy(alpha = 0.75f)),
-                            shape = MaterialTheme.shapes.medium,
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .rememberPageFocus("home_edit_mode_button", activeRestoreKey, restoreFocusRequester, rememberHomeFocus)
-                                .tvFocusHighlight(MaterialTheme.shapes.medium, borderColor = ElectricSky)
-                                .testTag("home_edit_mode_button"),
-                        ) {
-                            Icon(Icons.Default.Edit, contentDescription = null, tint = ElectricSky, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(5.dp))
-                            Text(
-                                text = strings.editActiveModeShortAction,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = TextPrimary,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                            )
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                rememberHomeFocus("home_switch_mode_button")
-                                onSwitchWatchingMode()
-                            },
-                            border = BorderStroke(1.2.dp, accentColor.copy(alpha = 0.78f)),
-                            shape = MaterialTheme.shapes.medium,
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .rememberPageFocus("home_switch_mode_button", activeRestoreKey, restoreFocusRequester, rememberHomeFocus)
-                                .tvFocusHighlight(MaterialTheme.shapes.medium, borderColor = accentColor)
-                                .testTag("home_switch_mode_button"),
-                        ) {
-                            Icon(Icons.Default.SwapHoriz, contentDescription = null, tint = accentColor, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(5.dp))
-                            Text(
-                                text = strings.switchModeActionLabel,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = TextPrimary,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                            )
-                        }
-                    }
-                }
+            ThemeHomeLayout.SPOTLIGHT_SPLIT -> when {
+                isCompactWidth -> 132.dp
+                isMediumWidth -> 154.dp
+                else -> 170.dp
             }
         }
 
-        // Single Expandable Quick Tools Button hiding Top Small Utility Chips until clicked
+        LaunchedEffect(Unit) {
+            if (weatherInfo == null) onRefreshWeather()
+        }
+
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            themeSpec.brandGlowTop.copy(alpha = 0.16f),
+                            ObsidianBlack,
+                            ObsidianBlack,
+                        )
+                    )
+                ),
+            contentPadding = PaddingValues(bottom = 28.dp),
+        ) {
+        // Frameless Ambient Clock & Weather + Screen-Adapted Tools Toggle
         item(key = "home_status_bar") {
             var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
             LaunchedEffect(Unit) {
@@ -431,35 +320,118 @@ fun HomeScreen(
             val dateStr = remember(nowMs, locale) {
                 SimpleDateFormat("EEE, dd MMM", locale).format(Date(nowMs))
             }
+            val weatherIcon = when (weatherInfo?.condition) {
+                WeatherCondition.CLEAR -> Icons.Default.WbSunny
+                WeatherCondition.CLOUDY -> Icons.Default.Cloud
+                WeatherCondition.FOG -> Icons.Default.Cloud
+                WeatherCondition.RAIN -> Icons.Default.Grain
+                WeatherCondition.STORM -> Icons.Default.Thunderstorm
+                WeatherCondition.SNOW -> Icons.Default.AcUnit
+                null -> Icons.Default.LocationOn
+            }
+            val weatherLabel = when (weatherInfo?.condition) {
+                WeatherCondition.CLEAR -> strings.weatherClearLabel
+                WeatherCondition.CLOUDY -> strings.weatherCloudyLabel
+                WeatherCondition.FOG -> strings.weatherFogLabel
+                WeatherCondition.RAIN -> strings.weatherRainLabel
+                WeatherCondition.STORM -> strings.weatherStormLabel
+                WeatherCondition.SNOW -> strings.weatherSnowLabel
+                null -> if (strings.isArabic) "الطقس" else "Weather"
+            }
 
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp, bottom = 2.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
+            @Composable
+            fun AmbientClockWeatherStrip(modifier: Modifier = Modifier) {
+                Row(
+                    modifier = modifier.testTag("home_clock_weather_display"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Text(
+                            text = timeStr,
+                            style = if (isCompactWidth) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
+                            color = TextPrimary,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                        )
+                        Text(
+                            text = dateStr,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .width(1.dp)
+                            .height(26.dp)
+                            .background(TextSecondary.copy(alpha = 0.28f)),
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = weatherIcon,
+                            contentDescription = weatherLabel,
+                            tint = if (weatherInfo?.condition == WeatherCondition.CLEAR) RoyalGold else ElectricSky,
+                            modifier = Modifier.size(if (isCompactWidth) 22.dp else 26.dp),
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Text(
+                                text = if (weatherInfo != null) "${weatherInfo.temperatureC}°C • $weatherLabel" else weatherLabel,
+                                style = if (isCompactWidth) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleSmall,
+                                color = TextPrimary,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (weatherInfo != null && weatherInfo.city.isNotBlank()) {
+                                Text(
+                                    text = weatherInfo.city,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            @Composable
+            fun ToolsToggleChip(modifier: Modifier = Modifier) {
                 Surface(
                     onClick = {
                         rememberHomeFocus("home_top_tools_toggle")
                         topToolsExpanded = !topToolsExpanded
                     },
-                    color = MidnightSurface,
+                    color = MidnightSurface.copy(alpha = 0.88f),
                     border = BorderStroke(
                         1.dp,
                         if (topToolsExpanded) RoyalGold.copy(alpha = 0.8f) else BorderSubtle.copy(alpha = 0.7f),
                     ),
                     shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .padding(horizontal = 16.dp)
-                        .heightIn(min = 48.dp)
+                    modifier = modifier
+                        .heightIn(min = buttonHeight)
                         .rememberPageFocus("home_top_tools_toggle", activeRestoreKey, restoreFocusRequester, rememberHomeFocus)
                         .tvFocusHighlight(RoundedCornerShape(14.dp))
                         .testTag("home_top_tools_toggle"),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .then(if (isCompactWidth) Modifier.fillMaxWidth() else Modifier)
+                            .padding(
+                                horizontal = if (isCompactWidth) 12.dp else 14.dp,
+                                vertical = 8.dp,
+                            ),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(
+                            space = 8.dp,
+                            alignment = if (isCompactWidth) Alignment.CenterHorizontally else Alignment.Start,
+                        ),
                     ) {
                         if (isRefreshingServer) {
                             CircularProgressIndicator(
@@ -472,31 +444,17 @@ fun HomeScreen(
                                 imageVector = Icons.Default.Tune,
                                 contentDescription = strings.topToolsToggleShowLabel,
                                 tint = RoyalGold,
-                                modifier = Modifier.size(20.dp),
+                                modifier = Modifier.size(18.dp),
                             )
                         }
-                        Column(modifier = Modifier.weight(1f, fill = false)) {
-                            Text(
-                                text = if (topToolsExpanded) strings.topToolsToggleHideLabel else strings.topToolsToggleShowLabel,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = TextPrimary,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            val compactInfo = buildList {
-                                add(timeStr)
-                                if (weatherInfo != null) add("${weatherInfo.temperatureC}°C")
-                                if (activeServer != null) add(activeServer.name)
-                            }.joinToString(" • ")
-                            Text(
-                                text = compactInfo,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = TextSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
+                        Text(
+                            text = if (topToolsExpanded) strings.topToolsToggleHideLabel else strings.topToolsToggleShowLabel,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = TextPrimary,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                         if (appUpdateInfo?.isUpdateAvailable == true) {
                             Surface(
                                 color = LiveEmerald,
@@ -515,57 +473,48 @@ fun HomeScreen(
                             imageVector = if (topToolsExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
                             contentDescription = null,
                             tint = RoyalGold,
-                            modifier = Modifier.size(22.dp),
+                            modifier = Modifier.size(20.dp),
                         )
+                    }
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp, bottom = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (isCompactWidth) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = horizontalGutter),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        AmbientClockWeatherStrip(modifier = Modifier.fillMaxWidth())
+                        ToolsToggleChip(modifier = Modifier.fillMaxWidth())
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = horizontalGutter),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        AmbientClockWeatherStrip(modifier = Modifier.weight(1f))
+                        Spacer(modifier = Modifier.width(12.dp))
+                        ToolsToggleChip()
                     }
                 }
 
                 AnimatedVisibility(visible = topToolsExpanded) {
                     LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                        contentPadding = PaddingValues(horizontal = horizontalGutter, vertical = 4.dp),
                         modifier = Modifier.testTag("home_status_bar"),
                     ) {
-                        // Merged Clock, Date, Location & Weather into ONE compact chip
-                        item(key = "status_clock_weather") {
-                            val weatherIcon = when (weatherInfo?.condition) {
-                                WeatherCondition.CLEAR -> Icons.Default.WbSunny
-                                WeatherCondition.CLOUDY -> Icons.Default.Cloud
-                                WeatherCondition.FOG -> Icons.Default.Cloud
-                                WeatherCondition.RAIN -> Icons.Default.Grain
-                                WeatherCondition.STORM -> Icons.Default.Thunderstorm
-                                WeatherCondition.SNOW -> Icons.Default.AcUnit
-                                null -> Icons.Default.LocationOn
-                            }
-                            val weatherLabel = when (weatherInfo?.condition) {
-                                WeatherCondition.CLEAR -> strings.weatherClearLabel
-                                WeatherCondition.CLOUDY -> strings.weatherCloudyLabel
-                                WeatherCondition.FOG -> strings.weatherFogLabel
-                                WeatherCondition.RAIN -> strings.weatherRainLabel
-                                WeatherCondition.STORM -> strings.weatherStormLabel
-                                WeatherCondition.SNOW -> strings.weatherSnowLabel
-                                null -> if (strings.isArabic) "تحديث الموقع والطقس" else "Tap to load weather"
-                            }
-                            val weatherSubtitle = if (weatherInfo != null) {
-                                "${weatherInfo.city} • ${weatherInfo.temperatureC}°C • $weatherLabel"
-                            } else {
-                                if (strings.isArabic) "الموقع والطقس" else "Location & Weather"
-                            }
-                            HomeInfoChip(
-                                icon = weatherIcon,
-                                title = "$timeStr • $dateStr",
-                                subtitle = weatherSubtitle,
-                                accent = ElectricSky,
-                                onClick = {
-                                    rememberHomeFocus("home_clock_weather_chip")
-                                    onRefreshWeather()
-                                },
-                                focusRequester = if (activeRestoreKey == "home_clock_weather_chip") restoreFocusRequester else null,
-                                onFocused = { rememberHomeFocus("home_clock_weather_chip") },
-                                testTag = "home_clock_weather_chip",
-                            )
-                        }
-
                         // Active Server Subscription Days Remaining
                         if (activeServer != null) {
                             item(key = "status_subscription") {
@@ -651,23 +600,6 @@ fun HomeScreen(
                             }
                         }
 
-                        // Switch Watching Mode ("من يشاهد الآن؟")
-                        item(key = "status_switch_mode") {
-                            HomeInfoChip(
-                                icon = Icons.Default.SwapHoriz,
-                                title = strings.switchModeActionLabel,
-                                subtitle = strings.whoIsWatching,
-                                accent = RoyalGold,
-                                onClick = {
-                                    rememberHomeFocus("home_switch_mode_chip")
-                                    onSwitchWatchingMode()
-                                },
-                                focusRequester = if (activeRestoreKey == "home_switch_mode_chip") restoreFocusRequester else null,
-                                onFocused = { rememberHomeFocus("home_switch_mode_chip") },
-                                testTag = "home_switch_mode_chip",
-                            )
-                        }
-
                         // Internet Speed Test Chip
                         item(key = "status_speed_test") {
                             HomeInfoChip(
@@ -708,7 +640,7 @@ fun HomeScreen(
             }
         }
 
-        // Organized Quick Section Shortcuts (clear icons & counts per active theme)
+        // Screen-Scaled Quick Section Shortcuts (Proportional to Phone, Tablet, and TV Widths)
         if (!isSportsMode) {
             item(key = "home_quick_access_row") {
                 val quickEntries = remember(strings.isArabic) {
@@ -720,56 +652,99 @@ fun HomeScreen(
                         Triple("qa_search", strings.navSearch, Icons.Default.Search to themeSpec.sky),
                     )
                 }
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                    modifier = Modifier.testTag("home_quick_access_row"),
+
+                @Composable
+                fun QuickSectionTile(
+                    entry: Triple<String, String, Pair<ImageVector, Color>>,
+                    modifier: Modifier = Modifier,
                 ) {
-                    items(quickEntries, key = { it.first }) { (keyTag, label, iconPair) ->
-                        val (iconVec, tintColor) = iconPair
-                        val clickHandler: () -> Unit = {
-                            rememberHomeFocus(keyTag)
-                            when (keyTag) {
-                                "qa_live" -> onSeeAllLive()
-                                "qa_movies" -> onSeeAllMovies()
-                                "qa_series" -> onSeeAllSeries()
-                                "qa_favorites" -> onOpenFavorites()
-                                else -> onOpenSmartSearch()
+                    val (keyTag, label, iconPair) = entry
+                    val (iconVec, tintColor) = iconPair
+                    val clickHandler: () -> Unit = {
+                        rememberHomeFocus(keyTag)
+                        when (keyTag) {
+                            "qa_live" -> onSeeAllLive()
+                            "qa_movies" -> onSeeAllMovies()
+                            "qa_series" -> onSeeAllSeries()
+                            "qa_favorites" -> onOpenFavorites()
+                            else -> onOpenSmartSearch()
+                        }
+                    }
+                    Surface(
+                        onClick = clickHandler,
+                        color = MidnightSurface.copy(alpha = 0.92f),
+                        border = BorderStroke(1.2.dp, tintColor.copy(alpha = 0.55f)),
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = modifier
+                            .heightIn(min = buttonHeight)
+                            .rememberPageFocus(keyTag, activeRestoreKey, restoreFocusRequester, rememberHomeFocus)
+                            .tvFocusHighlight(MaterialTheme.shapes.medium, borderColor = tintColor)
+                            .testTag(keyTag),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(
+                                horizontal = if (isCompactWidth) 8.dp else 12.dp,
+                                vertical = 8.dp,
+                            ),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(if (isCompactWidth) 6.dp else 8.dp, Alignment.CenterHorizontally),
+                        ) {
+                            ThemeArtworkBadge(
+                                icon = iconVec,
+                                contentDescription = label,
+                                tint = tintColor,
+                                iconStyle = themeSpec.iconStyle,
+                                secondaryTint = themeSpec.secondary,
+                                badgeSize = if (isCompactWidth) 30.dp else 34.dp,
+                                iconSize = if (isCompactWidth) 16.dp else 18.dp,
+                            )
+                            Text(
+                                text = label,
+                                style = if (isCompactWidth) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
+                                color = TextPrimary,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+
+                if (isCompactWidth) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = horizontalGutter, vertical = 6.dp)
+                            .testTag("home_quick_access_row"),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            quickEntries.take(3).forEach { entry ->
+                                QuickSectionTile(entry = entry, modifier = Modifier.weight(1f))
                             }
                         }
-                        Surface(
-                            onClick = clickHandler,
-                            color = MidnightSurface.copy(alpha = 0.92f),
-                            border = BorderStroke(1.2.dp, tintColor.copy(alpha = 0.55f)),
-                            shape = MaterialTheme.shapes.medium,
-                            modifier = Modifier
-                                .heightIn(min = 52.dp)
-                                .rememberPageFocus(keyTag, activeRestoreKey, restoreFocusRequester, rememberHomeFocus)
-                                .tvFocusHighlight(MaterialTheme.shapes.medium, borderColor = tintColor)
-                                .testTag(keyTag),
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                ThemeArtworkBadge(
-                                    icon = iconVec,
-                                    contentDescription = label,
-                                    tint = tintColor,
-                                    iconStyle = themeSpec.iconStyle,
-                                    secondaryTint = themeSpec.secondary,
-                                    badgeSize = 34.dp,
-                                    iconSize = 18.dp,
-                                )
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = TextPrimary,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                )
+                            quickEntries.drop(3).forEach { entry ->
+                                QuickSectionTile(entry = entry, modifier = Modifier.weight(1f))
                             }
+                        }
+                    }
+                } else {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = horizontalGutter, vertical = 6.dp)
+                            .testTag("home_quick_access_row"),
+                    ) {
+                        quickEntries.forEach { entry ->
+                            QuickSectionTile(entry = entry, modifier = Modifier.weight(1f))
                         }
                     }
                 }
@@ -779,70 +754,60 @@ fun HomeScreen(
         // World Sports Events Hub ("أهم الأحداث الرياضية في العالم") on HomeScreen in Sports Mode
         if (isSportsMode) {
             item(key = "sports_quick_navigation") {
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                    modifier = Modifier.testTag("sports_quick_nav_row"),
+                @Composable
+                fun SportsJumpBtn(
+                    keyTag: String,
+                    label: String,
+                    icon: ImageVector,
+                    accent: Color,
+                    onClick: () -> Unit,
+                    modifier: Modifier = Modifier,
                 ) {
-                    item(key = "sports_jump_live") {
-                        Button(
-                            onClick = {
-                                rememberHomeFocus("sports_quick_live_btn")
-                                onSeeAllLive()
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = ElectricSky.copy(alpha = 0.2f), contentColor = TextPrimary),
-                            border = BorderStroke(1.dp, ElectricSky.copy(alpha = 0.7f)),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .rememberPageFocus("sports_quick_live_btn", activeRestoreKey, restoreFocusRequester, rememberHomeFocus)
-                                .tvFocusHighlight(RoundedCornerShape(14.dp))
-                                .testTag("sports_quick_live_btn"),
-                        ) {
-                            Icon(Icons.Default.LiveTv, contentDescription = null, tint = ElectricSky, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(strings.sportsQuickLiveBtn, fontWeight = FontWeight.Bold)
+                    Button(
+                        onClick = {
+                            rememberHomeFocus(keyTag)
+                            onClick()
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = accent.copy(alpha = 0.2f), contentColor = TextPrimary),
+                        border = BorderStroke(1.dp, accent.copy(alpha = 0.7f)),
+                        shape = MaterialTheme.shapes.medium,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                        modifier = modifier
+                            .heightIn(min = buttonHeight)
+                            .rememberPageFocus(keyTag, activeRestoreKey, restoreFocusRequester, rememberHomeFocus)
+                            .tvFocusHighlight(MaterialTheme.shapes.medium, borderColor = accent)
+                            .testTag(keyTag),
+                    ) {
+                        Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(label, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                if (isCompactWidth) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = horizontalGutter, vertical = 4.dp)
+                            .testTag("sports_quick_nav_row"),
+                    ) {
+                        SportsJumpBtn("sports_quick_live_btn", strings.sportsQuickLiveBtn, Icons.Default.LiveTv, ElectricSky, onSeeAllLive, Modifier.fillMaxWidth())
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            SportsJumpBtn("sports_quick_movies_btn", strings.sportsQuickMoviesBtn, Icons.Default.Movie, LiveEmerald, onSeeAllMovies, Modifier.weight(1f))
+                            SportsJumpBtn("sports_quick_series_btn", strings.sportsQuickSeriesBtn, Icons.Default.Tv, RoyalGold, onSeeAllSeries, Modifier.weight(1f))
                         }
                     }
-                    item(key = "sports_jump_movies") {
-                        Button(
-                            onClick = {
-                                rememberHomeFocus("sports_quick_movies_btn")
-                                onSeeAllMovies()
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = LiveEmerald.copy(alpha = 0.18f), contentColor = TextPrimary),
-                            border = BorderStroke(1.dp, LiveEmerald.copy(alpha = 0.7f)),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .rememberPageFocus("sports_quick_movies_btn", activeRestoreKey, restoreFocusRequester, rememberHomeFocus)
-                                .tvFocusHighlight(RoundedCornerShape(14.dp))
-                                .testTag("sports_quick_movies_btn"),
-                        ) {
-                            Icon(Icons.Default.Movie, contentDescription = null, tint = LiveEmerald, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(strings.sportsQuickMoviesBtn, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                    item(key = "sports_jump_series") {
-                        Button(
-                            onClick = {
-                                rememberHomeFocus("sports_quick_series_btn")
-                                onSeeAllSeries()
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = RoyalGold.copy(alpha = 0.18f), contentColor = TextPrimary),
-                            border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.7f)),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .rememberPageFocus("sports_quick_series_btn", activeRestoreKey, restoreFocusRequester, rememberHomeFocus)
-                                .tvFocusHighlight(RoundedCornerShape(14.dp))
-                                .testTag("sports_quick_series_btn"),
-                        ) {
-                            Icon(Icons.Default.Tv, contentDescription = null, tint = RoyalGold, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(strings.sportsQuickSeriesBtn, fontWeight = FontWeight.Bold)
-                        }
+                } else {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = horizontalGutter, vertical = 4.dp)
+                            .testTag("sports_quick_nav_row"),
+                    ) {
+                        SportsJumpBtn("sports_quick_live_btn", strings.sportsQuickLiveBtn, Icons.Default.LiveTv, ElectricSky, onSeeAllLive, Modifier.weight(1f))
+                        SportsJumpBtn("sports_quick_movies_btn", strings.sportsQuickMoviesBtn, Icons.Default.Movie, LiveEmerald, onSeeAllMovies, Modifier.weight(1f))
+                        SportsJumpBtn("sports_quick_series_btn", strings.sportsQuickSeriesBtn, Icons.Default.Tv, RoyalGold, onSeeAllSeries, Modifier.weight(1f))
                     }
                 }
             }
@@ -867,7 +832,7 @@ fun HomeScreen(
                     shape = RoundedCornerShape(18.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                        .padding(horizontal = horizontalGutter, vertical = 6.dp)
                         .testTag("world_sports_hub"),
                 ) {
                     Column(
@@ -1723,6 +1688,7 @@ fun HomeScreen(
                 @Composable
                 fun HeroActionButtons() {
                     Row(
+                        modifier = if (isCompactWidth) Modifier.fillMaxWidth() else Modifier,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -1736,16 +1702,27 @@ fun HomeScreen(
                                 contentColor = Color.White,
                             ),
                             shape = MaterialTheme.shapes.medium,
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                            contentPadding = PaddingValues(
+                                horizontal = if (isCompactWidth) 12.dp else 18.dp,
+                                vertical = 8.dp,
+                            ),
                             modifier = Modifier
-                                .height(48.dp)
+                                .then(if (isCompactWidth) Modifier.weight(1f) else Modifier)
+                                .height(buttonHeight)
                                 .rememberPageFocus("hero_watch_button", activeRestoreKey, restoreFocusRequester, rememberHomeFocus)
                                 .tvFocusHighlight(MaterialTheme.shapes.medium, borderColor = themeSpec.secondary)
                                 .testTag("hero_watch_button"),
                         ) {
                             Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text(strings.watchNow, color = Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                            Text(
+                                text = strings.watchNow,
+                                color = Color.White,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                         OutlinedButton(
                             onClick = {
@@ -1754,9 +1731,9 @@ fun HomeScreen(
                             },
                             border = BorderStroke(1.2.dp, themeSpec.secondary.copy(alpha = 0.65f)),
                             shape = MaterialTheme.shapes.medium,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            contentPadding = PaddingValues(horizontal = if (isCompactWidth) 10.dp else 14.dp, vertical = 8.dp),
                             modifier = Modifier
-                                .height(48.dp)
+                                .height(buttonHeight)
                                 .rememberPageFocus("hero_info_button", activeRestoreKey, restoreFocusRequester, rememberHomeFocus)
                                 .tvFocusHighlight(MaterialTheme.shapes.medium, borderColor = themeSpec.secondary)
                                 .testTag("hero_info_button"),
@@ -1812,7 +1789,7 @@ fun HomeScreen(
                     colors = CardDefaults.cardColors(containerColor = MidnightSurface),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                        .padding(horizontal = horizontalGutter, vertical = 6.dp)
                         .testTag("home_featured_hero_card"),
                 ) {
                     when (heroStyle) {
@@ -1864,7 +1841,10 @@ fun HomeScreen(
                                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                                         verticalAlignment = Alignment.Bottom,
                                     ) {
-                                        HeroPosterArt(widthDp = 114.dp, heightDp = 166.dp)
+                                        HeroPosterArt(
+                                            widthDp = if (isCompactWidth) 96.dp else 118.dp,
+                                            heightDp = if (isCompactWidth) 142.dp else 172.dp,
+                                        )
                                         Column(
                                             modifier = Modifier.weight(1f),
                                             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -1940,7 +1920,10 @@ fun HomeScreen(
                                         )
                                         HeroActionButtons()
                                     }
-                                    HeroPosterArt(widthDp = 138.dp, heightDp = 202.dp)
+                                    HeroPosterArt(
+                                        widthDp = if (isCompactWidth) 108.dp else 142.dp,
+                                        heightDp = if (isCompactWidth) 158.dp else 208.dp,
+                                    )
                                 }
                             }
                         }
@@ -1963,7 +1946,10 @@ fun HomeScreen(
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    HeroPosterArt(widthDp = 96.dp, heightDp = 142.dp)
+                                    HeroPosterArt(
+                                        widthDp = if (isCompactWidth) 88.dp else 104.dp,
+                                        heightDp = if (isCompactWidth) 130.dp else 152.dp,
+                                    )
                                     Column(
                                         modifier = Modifier.weight(1f),
                                         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -2033,7 +2019,10 @@ fun HomeScreen(
                                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    HeroPosterArt(widthDp = 146.dp, heightDp = 218.dp)
+                                    HeroPosterArt(
+                                        widthDp = if (isCompactWidth) 110.dp else 150.dp,
+                                        heightDp = if (isCompactWidth) 164.dp else 222.dp,
+                                    )
                                     Column(
                                         modifier = Modifier
                                             .weight(1f)
@@ -2085,7 +2074,7 @@ fun HomeScreen(
                 LazyRow(
                     state = continueRowState,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                    contentPadding = PaddingValues(horizontal = horizontalGutter, vertical = 4.dp),
                 ) {
                     itemsIndexed(watchHistory.take(12), key = { idx, h -> "hist_${h.profileId}_${h.mediaId}_$idx" }) { _, h ->
                         val progress = if (h.durationMs > 0L) (h.positionMs.toFloat() / h.durationMs).coerceIn(0f, 1f) else 0f
@@ -2093,7 +2082,7 @@ fun HomeScreen(
                         val histKey = "hist_${h.mediaId}"
                         Card(
                             modifier = Modifier
-                                .width(200.dp)
+                                .width(if (isCompactWidth) 176.dp else 210.dp)
                                 .let { if (activeRestoreKey == histKey) it.focusRequester(restoreFocusRequester) else it }
                                 .onFocusChanged {
                                     isHistoryFocused = it.isFocused || it.hasFocus
@@ -2184,7 +2173,7 @@ fun HomeScreen(
                 LazyRow(
                     state = pickedMoviesRowState,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                    contentPadding = PaddingValues(horizontal = horizontalGutter, vertical = 4.dp),
                 ) {
                     itemsIndexed(pickedMovies, key = { idx, pick -> "picked_m_${pick.id}_$idx" }) { _, pick ->
                         val cardKey = "picked_m_${pick.id}"
@@ -2192,7 +2181,7 @@ fun HomeScreen(
                             item = pick,
                             isFavorite = pick.id in favoriteIds,
                             isWatched = pick.id in watchedIds,
-                            cardWidth = posterCardWidth,
+                            cardWidth = adaptivePosterWidth,
                             focusRequester = if (activeRestoreKey == cardKey) restoreFocusRequester else null,
                             onClick = {
                                 rememberHomeFocus(cardKey)
@@ -2219,7 +2208,7 @@ fun HomeScreen(
                 LazyRow(
                     state = pickedSeriesRowState,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                    contentPadding = PaddingValues(horizontal = horizontalGutter, vertical = 4.dp),
                 ) {
                     itemsIndexed(pickedSeries, key = { idx, pick -> "picked_s_${pick.id}_$idx" }) { _, pick ->
                         val cardKey = "picked_s_${pick.id}"
@@ -2227,7 +2216,7 @@ fun HomeScreen(
                             item = pick,
                             isFavorite = pick.id in favoriteIds,
                             isWatched = pick.id in watchedIds,
-                            cardWidth = posterCardWidth,
+                            cardWidth = adaptivePosterWidth,
                             focusRequester = if (activeRestoreKey == cardKey) restoreFocusRequester else null,
                             onClick = {
                                 rememberHomeFocus(cardKey)
@@ -2254,7 +2243,7 @@ fun HomeScreen(
                 LazyRow(
                     state = favRowState,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                    contentPadding = PaddingValues(horizontal = horizontalGutter, vertical = 4.dp),
                 ) {
                     itemsIndexed(favoriteItems, key = { idx, fav -> "home_fav_${fav.id}_$idx" }) { _, fav ->
                         val cardKey = "home_fav_${fav.id}"
@@ -2262,7 +2251,7 @@ fun HomeScreen(
                             item = fav,
                             isFavorite = true,
                             isWatched = fav.id in watchedIds,
-                            cardWidth = posterCardWidth,
+                            cardWidth = adaptivePosterWidth,
                             focusRequester = if (activeRestoreKey == cardKey) restoreFocusRequester else null,
                             onClick = {
                                 rememberHomeFocus(cardKey)
@@ -2275,6 +2264,7 @@ fun HomeScreen(
                     }
                 }
             }
+        }
         }
     }
 

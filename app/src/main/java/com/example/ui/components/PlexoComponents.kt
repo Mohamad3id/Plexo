@@ -395,10 +395,25 @@ private fun CenteredTopNavTabStrip(
         ThemeIconStyle.PILL_BADGE -> RoundedCornerShape(20.dp)
         else -> MaterialTheme.shapes.large
     }
-    Box(
+    BoxWithConstraints(
         modifier = modifier,
         contentAlignment = Alignment.Center,
     ) {
+        val isCompactStrip = maxWidth < 460.dp
+        val isWideStrip = maxWidth >= 720.dp
+        val tabHorizontalPad = when {
+            isCompactStrip -> 9.dp
+            isWideStrip -> 15.dp
+            else -> 12.dp
+        }
+        val tabGap = when {
+            isCompactStrip -> 4.dp
+            isWideStrip -> 8.dp
+            else -> 6.dp
+        }
+        val iconDim = if (isCompactStrip) 15.dp else 17.dp
+        val labelStyle = if (isCompactStrip) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium
+
         Surface(
             color = themeSpec.midnightSurface.copy(alpha = 0.72f),
             border = BorderStroke(1.dp, themeSpec.borderSubtle.copy(alpha = 0.65f)),
@@ -408,7 +423,7 @@ private fun CenteredTopNavTabStrip(
                 modifier = Modifier
                     .horizontalScroll(navScrollState)
                     .padding(horizontal = 6.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                horizontalArrangement = Arrangement.spacedBy(tabGap, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 navTabs.forEach { tab ->
@@ -431,19 +446,19 @@ private fun CenteredTopNavTabStrip(
                             .testTag(tab.testTag),
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            modifier = Modifier.padding(horizontal = tabHorizontalPad, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Icon(
                                 imageVector = tab.icon,
                                 contentDescription = tab.label,
                                 tint = if (tab.selected) Color.White else themeSpec.secondary,
-                                modifier = Modifier.size(16.dp),
+                                modifier = Modifier.size(iconDim),
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
+                            Spacer(modifier = Modifier.width(if (isCompactStrip) 4.dp else 6.dp))
                             Text(
                                 text = tab.label,
-                                style = MaterialTheme.typography.labelMedium,
+                                style = labelStyle,
                                 color = if (tab.selected) Color.White else TextPrimary,
                                 fontWeight = if (tab.selected) FontWeight.Bold else FontWeight.Medium,
                                 maxLines = 1,
@@ -507,12 +522,18 @@ fun PlexoTopBar(
             val hasNavTabs = showNavTabs && navTabs.isNotEmpty()
             val canCenterInlineNav = hasNavTabs && maxWidth >= 740.dp
             val showStackedCenteredNav = hasNavTabs && !canCenterInlineNav
+            val barHorizontalPadding = if (maxWidth < 540.dp) 8.dp else 12.dp
+            val inlineNavReserve = when {
+                maxWidth >= 1080.dp -> 152.dp
+                maxWidth >= 880.dp -> 136.dp
+                else -> 118.dp
+            }
 
             Column(modifier = Modifier.fillMaxWidth()) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                        .padding(horizontal = barHorizontalPadding, vertical = 4.dp),
                 ) {
                     // Brand badge on Start
                     Row(
@@ -562,7 +583,7 @@ fun PlexoTopBar(
                             navTabs = navTabs,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 136.dp)
+                                .padding(horizontal = inlineNavReserve)
                                 .align(Alignment.Center),
                         )
                     }
@@ -631,7 +652,7 @@ fun PlexoTopBar(
                         navTabs = navTabs,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                            .padding(horizontal = barHorizontalPadding, vertical = 4.dp),
                     )
                 }
             }
