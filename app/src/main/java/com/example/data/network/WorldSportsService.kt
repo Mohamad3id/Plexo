@@ -31,11 +31,12 @@ import java.util.concurrent.TimeUnit
 object WorldSportsService {
 
     private val client = OkHttpClient.Builder()
-        .connectTimeout(8, TimeUnit.SECONDS)
-        .readTimeout(10, TimeUnit.SECONDS)
+        .connectTimeout(7, TimeUnit.SECONDS)
+        .readTimeout(9, TimeUnit.SECONDS)
         .build()
 
     private val json = Json { ignoreUnknownKeys = true }
+    private val dynamicArabicCache = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     private data class SportFeedSpec(
         val category: SportCategory,
@@ -46,165 +47,69 @@ object WorldSportsService {
         val maxItems: Int = 10,
     )
 
+    private data class GoogleSportsTournamentQuery(
+        val leagueSlug: String,
+        val leagueNameEn: String,
+        val leagueNameAr: String,
+        val category: SportCategory,
+        val queryAr: String,
+        val queryEn: String,
+        val isArabEvent: Boolean = false,
+    )
+
+    private val googleSportsTournamentQueries = listOf(
+        GoogleSportsTournamentQuery("ksa.1", "Saudi Pro League", "دوري روشن السعودي", SportCategory.FOOTBALL, "جدول مباريات دوري روشن السعودي اليوم", "Saudi Pro League fixtures scores", isArabEvent = true),
+        GoogleSportsTournamentQuery("egy.1", "Egyptian Premier League", "الدوري المصري الممتاز", SportCategory.FOOTBALL, "جدول مباريات الدوري المصري الممتاز اليوم", "Egyptian Premier League fixtures scores", isArabEvent = true),
+        GoogleSportsTournamentQuery("afc.cl", "AFC Champions League Elite", "دوري أبطال آسيا للنخبة", SportCategory.FOOTBALL, "مباريات دوري أبطال آسيا للنخبة اليوم", "AFC Champions League Elite fixtures", isArabEvent = true),
+        GoogleSportsTournamentQuery("caf.cl", "CAF Champions League", "دوري أبطال أفريقيا", SportCategory.FOOTBALL, "مباريات دوري أبطال أفريقيا اليوم", "CAF Champions League fixtures", isArabEvent = true),
+        GoogleSportsTournamentQuery("uefa.champions", "UEFA Champions League", "دوري أبطال أوروبا", SportCategory.FOOTBALL, "مباريات دوري أبطال أوروبا اليوم", "UEFA Champions League fixtures scores"),
+        GoogleSportsTournamentQuery("eng.1", "English Premier League", "الدوري الإنجليزي الممتاز", SportCategory.FOOTBALL, "مباريات الدوري الإنجليزي الممتاز اليوم", "Premier League fixtures scores"),
+        GoogleSportsTournamentQuery("esp.1", "Spanish LaLiga", "الدوري الإسباني", SportCategory.FOOTBALL, "مباريات الدوري الإسباني اليوم", "LaLiga fixtures scores"),
+        GoogleSportsTournamentQuery("ita.1", "Italian Serie A", "الدوري الإيطالي", SportCategory.FOOTBALL, "مباريات الدوري الإيطالي اليوم", "Serie A fixtures scores"),
+        GoogleSportsTournamentQuery("ger.1", "German Bundesliga", "الدوري الألماني", SportCategory.FOOTBALL, "مباريات الدوري الألماني اليوم", "Bundesliga fixtures scores"),
+        GoogleSportsTournamentQuery("fra.1", "French Ligue 1", "الدوري الفرنسي", SportCategory.FOOTBALL, "مباريات الدوري الفرنسي اليوم", "Ligue 1 fixtures scores"),
+    )
+
     private val feedSpecs: List<SportFeedSpec> = listOf(
-        // Arab & Regional Football
+        // Arab & Regional Football Tournaments
         SportFeedSpec(SportCategory.FOOTBALL, "https://site.api.espn.com/apis/site/v2/sports/soccer/ksa.1/scoreboard", "soccer", "ksa.1", isArabEvent = true, maxItems = 10),
         SportFeedSpec(SportCategory.FOOTBALL, "https://site.api.espn.com/apis/site/v2/sports/soccer/egy.1/scoreboard", "soccer", "egy.1", isArabEvent = true, maxItems = 10),
         SportFeedSpec(SportCategory.FOOTBALL, "https://site.api.espn.com/apis/site/v2/sports/soccer/afc.cl/scoreboard", "soccer", "afc.cl", isArabEvent = true, maxItems = 8),
         SportFeedSpec(SportCategory.FOOTBALL, "https://site.api.espn.com/apis/site/v2/sports/soccer/caf.cl/scoreboard", "soccer", "caf.cl", isArabEvent = true, maxItems = 8),
-        // Major Global Football
-        SportFeedSpec(SportCategory.FOOTBALL, "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.champions/scoreboard", "soccer", "uefa.champions", maxItems = 8),
-        SportFeedSpec(SportCategory.FOOTBALL, "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard", "soccer", "eng.1", maxItems = 8),
-        SportFeedSpec(SportCategory.FOOTBALL, "https://site.api.espn.com/apis/site/v2/sports/soccer/esp.1/scoreboard", "soccer", "esp.1", maxItems = 8),
+        // Major European & Global Football Tournaments
+        SportFeedSpec(SportCategory.FOOTBALL, "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.champions/scoreboard", "soccer", "uefa.champions", maxItems = 10),
+        SportFeedSpec(SportCategory.FOOTBALL, "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.europa/scoreboard", "soccer", "uefa.europa", maxItems = 8),
+        SportFeedSpec(SportCategory.FOOTBALL, "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard", "soccer", "eng.1", maxItems = 10),
+        SportFeedSpec(SportCategory.FOOTBALL, "https://site.api.espn.com/apis/site/v2/sports/soccer/esp.1/scoreboard", "soccer", "esp.1", maxItems = 10),
+        SportFeedSpec(SportCategory.FOOTBALL, "https://site.api.espn.com/apis/site/v2/sports/soccer/ita.1/scoreboard", "soccer", "ita.1", maxItems = 8),
+        SportFeedSpec(SportCategory.FOOTBALL, "https://site.api.espn.com/apis/site/v2/sports/soccer/ger.1/scoreboard", "soccer", "ger.1", maxItems = 8),
+        SportFeedSpec(SportCategory.FOOTBALL, "https://site.api.espn.com/apis/site/v2/sports/soccer/fra.1/scoreboard", "soccer", "fra.1", maxItems = 8),
         SportFeedSpec(SportCategory.FOOTBALL, "https://site.api.espn.com/apis/site/v2/sports/soccer/all/scoreboard", "soccer", "all", maxItems = 10),
-        // Other Global Sports
+        // Other Global Sports Tournaments
         SportFeedSpec(SportCategory.BASKETBALL, "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard", "basketball", "nba", maxItems = 10),
         SportFeedSpec(SportCategory.MOTORSPORT, "https://site.api.espn.com/apis/site/v2/sports/racing/f1/scoreboard", "racing", "f1", maxItems = 6),
         SportFeedSpec(SportCategory.TENNIS, "https://site.api.espn.com/apis/site/v2/sports/tennis/atp/scoreboard", "tennis", "atp", maxItems = 8),
         SportFeedSpec(SportCategory.COMBAT, "https://site.api.espn.com/apis/site/v2/sports/mma/ufc/scoreboard", "mma", "ufc", maxItems = 6),
     )
 
-    private val leagueArabicMap: Map<String, String> = mapOf(
-        "saudi pro league" to "دوري روشن السعودي",
-        "saudi arabian pro league" to "دوري روشن السعودي",
-        "ksa.1" to "دوري روشن السعودي",
-        "egyptian premier league" to "الدوري المصري الممتاز",
-        "egy.1" to "الدوري المصري الممتاز",
-        "afc champions league" to "دوري أبطال آسيا",
-        "afc champions league elite" to "دوري أبطال آسيا للنخبة",
-        "afc.cl" to "دوري أبطال آسيا",
-        "caf champions league" to "دوري أبطال أفريقيا",
-        "caf.cl" to "دوري أبطال أفريقيا",
-        "uefa champions league" to "دوري أبطال أوروبا",
-        "uefa.champions" to "دوري أبطال أوروبا",
-        "uefa europa league" to "الدوري الأوروبي",
-        "english premier league" to "الدوري الإنجليزي الممتاز",
-        "premier league" to "الدوري الإنجليزي الممتاز",
-        "eng.1" to "الدوري الإنجليزي الممتاز",
-        "spanish laliga" to "الدوري الإسباني",
-        "laliga" to "الدوري الإسباني",
-        "esp.1" to "الدوري الإسباني",
-        "italian serie a" to "الدوري الإيطالي",
-        "serie a" to "الدوري الإيطالي",
-        "german bundesliga" to "الدوري الألماني",
-        "bundesliga" to "الدوري الألماني",
-        "french ligue 1" to "الدوري الفرنسي",
-        "ligue 1" to "الدوري الفرنسي",
-        "fifa world cup" to "كأس العالم FIFA",
-        "fifa club world cup" to "كأس العالم للأندية",
-        "arab club champions cup" to "كأس العرب للأندية",
-        "nba" to "دوري كرة السلة NBA",
-        "f1" to "بطولة العالم للفورمولا 1",
-        "formula 1" to "بطولة العالم للفورمولا 1",
-        "atp" to "بطولة التنس العالمية ATP",
-        "ufc" to "بطولة القتال UFC",
-    )
-
-    private val teamArabicMap: Map<String, String> = mapOf(
-        // Saudi & Gulf Clubs
-        "al hilal" to "الهلال السعودي",
-        "al-hilal" to "الهلال السعودي",
-        "al nassr" to "النصر السعودي",
-        "al-nassr" to "النصر السعودي",
-        "al ittihad" to "الاتحاد السعودي",
-        "al-ittihad" to "الاتحاد السعودي",
-        "al ahli" to "الأهلي السعودي",
-        "al-ahli" to "الأهلي السعودي",
-        "al shabab" to "الشباب السعودي",
-        "al ettifaq" to "الاتفاق السعودي",
-        "al taawoun" to "التعاون السعودي",
-        "al fateh" to "الفتح السعودي",
-        "al qadsiah" to "القادسية",
-        "al ain" to "العين الإماراتي",
-        "al sadd" to "السد القطري",
-        "al duhail" to "الدحيل القطري",
-        "al gharafa" to "الغرافة القطري",
-        "al rayyan" to "الريان القطري",
-        "shabab al ahli" to "شباب الأهلي",
-        "al wasl" to "الوصل الإماراتي",
-        // Egyptian & North African Clubs
-        "al ahly" to "الأهلي المصري",
-        "al ahly sc" to "الأهلي المصري",
-        "zamalek" to "الزمالك",
-        "pyramids" to "بيراميدز",
-        "pyramids fc" to "بيراميدز",
-        "ismaily" to "الإسماعيلي",
-        "al masry" to "المصري البورسعيدي",
-        "wydad" to "الوداد المغربي",
-        "wydad casablanca" to "الوداد المغربي",
-        "raja casablanca" to "الرجاء المغربي",
-        "raja" to "الرجاء المغربي",
-        "esperance" to "الترجي التونسي",
-        "esperance sportive de tunis" to "الترجي التونسي",
-        "cr belouizdad" to "شباب بلوزداد",
-        "mc alger" to "مولودية الجزائر",
-        "usm alger" to "اتحاد العاصمة",
-        // Global Football Giants
-        "real madrid" to "ريال مدريد",
-        "barcelona" to "برشلونة",
-        "fc barcelona" to "برشلونة",
-        "atletico madrid" to "أتلتيكو مدريد",
-        "atlético madrid" to "أتلتيكو مدريد",
-        "manchester city" to "مانشستر سيتي",
-        "man city" to "مانشستر سيتي",
-        "liverpool" to "ليفربول",
-        "arsenal" to "آرسنال",
-        "chelsea" to "تشيلسي",
-        "manchester united" to "مانشستر يونايتد",
-        "man united" to "مانشستر يونايتد",
-        "tottenham" to "توتنهام",
-        "tottenham hotspur" to "توتنهام",
-        "newcastle" to "نيوكاسل يونايتد",
-        "aston villa" to "أستون فيلا",
-        "bayern munich" to "بايرن ميونخ",
-        "bayern" to "بايرن ميونخ",
-        "borussia dortmund" to "بوروسيا دورتموند",
-        "dortmund" to "بوروسيا دورتموند",
-        "bayer leverkusen" to "باير ليفركوزن",
-        "paris saint-germain" to "باريس سان جيرمان",
-        "psg" to "باريس سان جيرمان",
-        "inter milan" to "إنتر ميلان",
-        "inter" to "إنتر ميلان",
-        "ac milan" to "ميلان",
-        "juventus" to "يوفنتوس",
-        "napoli" to "نابولي",
-        "as roma" to "روما",
-        "roma" to "روما",
-        "benfica" to "بنفيكا",
-        "porto" to "بورتو",
-        "inter miami" to "إنتر ميامي",
-        // National Teams
-        "saudi arabia" to "منتخب السعودية",
-        "egypt" to "منتخب مصر",
-        "morocco" to "منتخب المغرب",
-        "iraq" to "منتخب العراق",
-        "jordan" to "منتخب الأردن",
-        "qatar" to "منتخب قطر",
-        "uae" to "منتخب الإمارات",
-        "tunisia" to "منتخب تونس",
-        "algeria" to "منتخب الجزائر",
-        "france" to "منتخب فرنسا",
-        "spain" to "منتخب إسبانيا",
-        "brazil" to "منتخب البرازيل",
-        "argentina" to "منتخب الأرجنتين",
-        "england" to "منتخب إنجلترا",
-        "germany" to "منتخب ألمانيا",
-        "portugal" to "منتخب البرتغال",
-        "italy" to "منتخب إيطاليا",
-        // NBA Teams
-        "lakers" to "لوس أنجلوس ليكرز",
-        "la lakers" to "لوس أنجلوس ليكرز",
-        "celtics" to "بوسطن سيلتكس",
-        "warriors" to "غولدن ستايت ووريورز",
-        "bucks" to "ميلووكي باكس",
-        "nuggets" to "دنفر ناغتس",
-        "heat" to "ميامي هيت",
-        "knicks" to "نيويورك نيكس",
-        "mavericks" to "دالاس مافريكس",
-        "suns" to "فينيكس صنز",
-    )
+    private val leagueArabicMap: Map<String, String> = WorldSportsDictionary.leagueArabicMap
+    private val teamArabicMap: Map<String, String> = WorldSportsDictionary.teamArabicMap
 
     private val arabLeagueSlugs = setOf("ksa.1", "egy.1", "afc.cl", "caf.cl")
+
+    fun resolveEffectiveTimeZone(timezoneId: String): TimeZone {
+        val clean = timezoneId.trim()
+        if (clean.isNotBlank()) {
+            val resolved = TimeZone.getTimeZone(clean)
+            if (!resolved.id.equals("GMT", ignoreCase = true) ||
+                clean.equals("GMT", ignoreCase = true) ||
+                clean.equals("UTC", ignoreCase = true)
+            ) {
+                return resolved
+            }
+        }
+        return TimeZone.getDefault()
+    }
 
     private fun buildDateRangeParam(daysAhead: Int = 7): String {
         val cal = java.util.Calendar.getInstance(TimeZone.getTimeZone("UTC"))
@@ -217,10 +122,15 @@ object WorldSportsService {
         return "$start-$end"
     }
 
-    private fun isTimestampSameLocalDay(timeMs: Long, nowMs: Long = System.currentTimeMillis()): Boolean {
+    private fun isTimestampSameLocalDay(
+        timeMs: Long,
+        nowMs: Long = System.currentTimeMillis(),
+        timezoneId: String = "",
+    ): Boolean {
         if (timeMs <= 0L) return false
-        val c1 = java.util.Calendar.getInstance().apply { timeInMillis = timeMs }
-        val c2 = java.util.Calendar.getInstance().apply { timeInMillis = nowMs }
+        val tz = resolveEffectiveTimeZone(timezoneId)
+        val c1 = java.util.Calendar.getInstance(tz).apply { timeInMillis = timeMs }
+        val c2 = java.util.Calendar.getInstance(tz).apply { timeInMillis = nowMs }
         return c1.get(java.util.Calendar.YEAR) == c2.get(java.util.Calendar.YEAR) &&
             c1.get(java.util.Calendar.DAY_OF_YEAR) == c2.get(java.util.Calendar.DAY_OF_YEAR)
     }
@@ -255,64 +165,447 @@ object WorldSportsService {
         )
     }
 
-    suspend fun fetchWorldSportsEvents(isArabic: Boolean): Result<List<WorldSportsEvent>> =
-        withContext(Dispatchers.IO) {
-            try {
-                val dateWindow = buildDateRangeParam(daysAhead = 7)
-                var anyNetworkSuccess = false
-                val perCategory = coroutineScope {
-                    feedSpecs.map { spec ->
-                        async {
-                            val urlsToTry = listOf("${spec.url}?dates=$dateWindow", spec.url)
-                            var parsedEvents = emptyList<WorldSportsEvent>()
-                            for (candidateUrl in urlsToTry) {
-                                val attempt = runCatching {
-                                    val req = Request.Builder()
-                                        .url(candidateUrl)
-                                        .header("User-Agent", "Plexo-Android/1.0")
-                                        .get()
-                                        .build()
-                                    client.newCall(req).execute().use { resp ->
-                                        if (!resp.isSuccessful) {
-                                            throw IllegalStateException("HTTP ${resp.code}")
-                                        }
-                                        val body = resp.body?.string().orEmpty()
-                                        anyNetworkSuccess = true
-                                        parseEspnScoreboardJson(
-                                            rawJson = body,
-                                            category = spec.category,
-                                            isArabic = isArabic,
-                                            sportSlugOverride = spec.sportSlug,
-                                            leagueSlugOverride = spec.leagueSlug,
-                                            isArabDefault = spec.isArabEvent,
-                                        )
+    fun relocalizeEventsForLocation(
+        events: List<WorldSportsEvent>,
+        isArabic: Boolean,
+        timezoneId: String,
+        locationCity: String = "",
+        nowMs: Long = System.currentTimeMillis(),
+    ): List<WorldSportsEvent> {
+        if (events.isEmpty()) return events
+        return events.map { ev ->
+            val today = isTimestampSameLocalDay(ev.startTimeMs, nowMs, timezoneId)
+            val dateFormatted = formatMatchDate(ev.startTimeMs, isArabic, timezoneId, locationCity)
+            val updatedSubtitle = listOfNotNull(
+                dateFormatted.takeIf { it.isNotBlank() },
+                ev.venue.takeIf { it.isNotBlank() },
+            ).joinToString(" • ")
+            val updatedLeague = if (isArabic) {
+                localizeLeagueName(ev.leagueName, ev.leagueSlug, isArabic = true)
+            } else ev.leagueName
+            val updatedHome = if (isArabic) localizeTeamName(ev.homeTeamName, true) else ev.homeTeamName
+            val updatedAway = if (isArabic) localizeTeamName(ev.awayTeamName, true) else ev.awayTeamName
+            val updatedTitle = if (updatedHome.isNotBlank() && updatedAway.isNotBlank()) {
+                if ((ev.isLiveNow || ev.isCompleted) && ev.homeScore.isNotBlank() && ev.awayScore.isNotBlank()) {
+                    "$updatedHome  ${ev.homeScore} - ${ev.awayScore}  $updatedAway"
+                } else {
+                    "$updatedHome  vs  $updatedAway"
+                }
+            } else ev.title
+            ev.copy(
+                leagueName = updatedLeague,
+                homeTeamName = updatedHome,
+                awayTeamName = updatedAway,
+                title = updatedTitle,
+                subtitle = updatedSubtitle.ifBlank { ev.subtitle },
+                isTodayEvent = today,
+            )
+        }
+    }
+
+    suspend fun fetchWorldSportsEvents(
+        isArabic: Boolean,
+        timezoneId: String = "",
+        locationCity: String = "",
+    ): Result<List<WorldSportsEvent>> = withContext(Dispatchers.IO) {
+        try {
+            val dateWindow = buildDateRangeParam(daysAhead = 7)
+            var anyNetworkSuccess = false
+            val (espnLists, googleLists) = coroutineScope {
+                val espnDeferred = feedSpecs.map { spec ->
+                    async {
+                        val urlsToTry = listOf("${spec.url}?dates=$dateWindow", spec.url)
+                        var parsedEvents = emptyList<WorldSportsEvent>()
+                        for (candidateUrl in urlsToTry) {
+                            val attempt = runCatching {
+                                val req = Request.Builder()
+                                    .url(candidateUrl)
+                                    .header("User-Agent", "Plexo-Android/1.0")
+                                    .get()
+                                    .build()
+                                client.newCall(req).execute().use { resp ->
+                                    if (!resp.isSuccessful) {
+                                        throw IllegalStateException("HTTP ${resp.code}")
                                     }
-                                }.getOrNull()
-                                if (!attempt.isNullOrEmpty()) {
-                                    parsedEvents = attempt.take(spec.maxItems)
-                                    break
+                                    val body = resp.body?.string().orEmpty()
+                                    anyNetworkSuccess = true
+                                    parseEspnScoreboardJson(
+                                        rawJson = body,
+                                        category = spec.category,
+                                        isArabic = isArabic,
+                                        sportSlugOverride = spec.sportSlug,
+                                        leagueSlugOverride = spec.leagueSlug,
+                                        isArabDefault = spec.isArabEvent,
+                                        timezoneId = timezoneId,
+                                        locationCity = locationCity,
+                                    )
                                 }
+                            }.getOrNull()
+                            if (!attempt.isNullOrEmpty()) {
+                                parsedEvents = attempt.take(spec.maxItems)
+                                break
                             }
-                            parsedEvents
                         }
-                    }.awaitAll()
+                        parsedEvents
+                    }
                 }
 
-                val sorted = deduplicateAndSortEvents(perCategory.flatten())
-                if (!anyNetworkSuccess && sorted.isEmpty()) {
-                    Result.failure(IllegalStateException("Unable to reach global sports feed"))
-                } else {
-                    Result.success(sorted)
+                // Query Google Sports tournament endpoints in parallel
+                val googleDeferred = googleSportsTournamentQueries.map { gQuery ->
+                    async {
+                        fetchGoogleSportsTournament(
+                            spec = gQuery,
+                            isArabic = isArabic,
+                            timezoneId = timezoneId,
+                            locationCity = locationCity,
+                        )?.also {
+                            if (it.isNotEmpty()) anyNetworkSuccess = true
+                        }.orEmpty()
+                    }
                 }
-            } catch (e: Exception) {
-                Result.failure(e)
+
+                espnDeferred.awaitAll() to googleDeferred.awaitAll()
+            }
+
+            val merged = mergeGoogleSportsMatches(
+                primaryEvents = espnLists.flatten(),
+                googleEvents = googleLists.flatten(),
+            )
+            val translated = if (isArabic) {
+                translateUnknownTeamNamesToArabic(merged)
+            } else {
+                merged
+            }
+            val sorted = deduplicateAndSortEvents(translated)
+            if (!anyNetworkSuccess && sorted.isEmpty()) {
+                Result.failure(IllegalStateException("Unable to reach Google Sports or global sports feeds"))
+            } else {
+                Result.success(sorted)
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    private fun fetchGoogleSportsTournament(
+        spec: GoogleSportsTournamentQuery,
+        isArabic: Boolean,
+        timezoneId: String,
+        locationCity: String,
+    ): List<WorldSportsEvent>? {
+        val q = if (isArabic) spec.queryAr else spec.queryEn
+        val encodedQ = java.net.URLEncoder.encode(q, "UTF-8")
+        val searchUrl = "https://www.google.com/search?q=$encodedQ&hl=${if (isArabic) "ar" else "en"}&gl=SA"
+        val searchHtml = runCatching {
+            val req = Request.Builder()
+                .url(searchUrl)
+                .header(
+                    "User-Agent",
+                    "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+                )
+                .header("Accept-Language", if (isArabic) "ar,en-US;q=0.9" else "en-US,en;q=0.9")
+                .get()
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (resp.isSuccessful) resp.body?.string().orEmpty() else ""
+            }
+        }.getOrDefault("")
+
+        val parsedFromGoogle = parseGoogleSportsSearchHtml(
+            html = searchHtml,
+            leagueSlug = spec.leagueSlug,
+            leagueName = if (isArabic) spec.leagueNameAr else spec.leagueNameEn,
+            category = spec.category,
+            isArabEvent = spec.isArabEvent,
+            isArabic = isArabic,
+            timezoneId = timezoneId,
+            locationCity = locationCity,
+        )
+        if (parsedFromGoogle.isNotEmpty()) return parsedFromGoogle
+
+        // Fallback to Google News Sports RSS for live headlines if Search blocked mobile HTML widget
+        val rssUrl = "https://news.google.com/rss/search?q=$encodedQ&hl=${if (isArabic) "ar" else "en"}&gl=SA&ceid=SA:${if (isArabic) "ar" else "en"}"
+        val rssXml = runCatching {
+            val req = Request.Builder()
+                .url(rssUrl)
+                .header("User-Agent", "Plexo-Android/1.0")
+                .get()
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (resp.isSuccessful) resp.body?.string().orEmpty() else ""
+            }
+        }.getOrDefault("")
+
+        return parseGoogleSportsRssHeadlines(
+            xml = rssXml,
+            leagueSlug = spec.leagueSlug,
+            leagueName = if (isArabic) spec.leagueNameAr else spec.leagueNameEn,
+            category = spec.category,
+            isArabEvent = spec.isArabEvent,
+            isArabic = isArabic,
+            timezoneId = timezoneId,
+            locationCity = locationCity,
+        )
+    }
+
+    /**
+     * Parses Google Sports widget/match cards embedded inside Google Search HTML responses.
+     */
+    fun parseGoogleSportsSearchHtml(
+        html: String,
+        leagueSlug: String,
+        leagueName: String,
+        category: SportCategory,
+        isArabEvent: Boolean,
+        isArabic: Boolean,
+        timezoneId: String = "",
+        locationCity: String = "",
+        nowMs: Long = System.currentTimeMillis(),
+    ): List<WorldSportsEvent> {
+        if (html.isBlank()) return emptyList()
+        val results = mutableListOf<WorldSportsEvent>()
+        val cleanText = html
+            .replace(Regex("<script[^>]*>[\\s\\S]*?</script>", RegexOption.IGNORE_CASE), " ")
+            .replace(Regex("<style[^>]*>[\\s\\S]*?</style>", RegexOption.IGNORE_CASE), " ")
+            .replace("&nbsp;", " ")
+            .replace("&amp;", "&")
+            .replace(Regex("<[^>]+>"), "\n")
+            .lines()
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+
+        // Look for patterns like: Team A \n 2 \n - \n 1 \n Team B OR "Team A vs Team B" OR "Team A ضد Team B"
+        val vsRegex = Regex("^(.{2,36})\\s+(?:vs\\.?|VS|ضد|-)\\s+(.{2,36})$")
+        val timeRegex = Regex("\\b(\\d{1,2}:\\d{2})\\b")
+        val scoreRegex = Regex("^(\\d{1,2})\\s*[-:]\\s*(\\d{1,2})$")
+
+        var i = 0
+        while (i < cleanText.size && results.size < 6) {
+            val line = cleanText[i]
+            val vsMatch = vsRegex.find(line)
+            if (vsMatch != null) {
+                val rawHome = vsMatch.groupValues[1].trim()
+                val rawAway = vsMatch.groupValues[2].trim()
+                if (rawHome.length in 2..32 && rawAway.length in 2..32 &&
+                    !rawHome.contains("Google", true) && !rawAway.contains("Google", true)
+                ) {
+                    val nearby = cleanText.subList((i - 1).coerceAtLeast(0), (i + 4).coerceAtMost(cleanText.size)).joinToString(" ")
+                    val scoreMatch = scoreRegex.find(cleanText.getOrNull(i + 1).orEmpty())
+                    val homeScore = scoreMatch?.groupValues?.getOrNull(1).orEmpty()
+                    val awayScore = scoreMatch?.groupValues?.getOrNull(2).orEmpty()
+                    val isLive = nearby.contains("مباشر", true) || nearby.contains("Live", true) || nearby.contains("'")
+                    val timeMatch = timeRegex.find(nearby)?.groupValues?.getOrNull(1).orEmpty()
+                    val locHome = localizeTeamName(rawHome, isArabic)
+                    val locAway = localizeTeamName(rawAway, isArabic)
+                    val locLeague = localizeLeagueName(leagueName, leagueSlug, isArabic)
+                    val title = if (homeScore.isNotBlank() && awayScore.isNotBlank()) {
+                        "$locHome  $homeScore - $awayScore  $locAway"
+                    } else {
+                        "$locHome  vs  $locAway"
+                    }
+                    val tzLabel = buildLocationTimezoneSuffix(timezoneId, locationCity, isArabic)
+                    val subtitle = buildString {
+                        if (timeMatch.isNotBlank()) append("🕒 $timeMatch $tzLabel • ")
+                        append("Google Sports")
+                    }
+                    results.add(
+                        WorldSportsEvent(
+                            id = "gs_${category.name}_${leagueSlug}_${results.size}_${locHome.hashCode()}",
+                            category = category,
+                            leagueName = locLeague,
+                            title = title,
+                            subtitle = subtitle,
+                            statusBadge = when {
+                                isLive -> if (isArabic) "مباشر الآن • Google" else "LIVE • Google"
+                                homeScore.isNotBlank() -> if (isArabic) "نتيجة • Google" else "Result • Google"
+                                else -> if (isArabic) "اليوم • Google" else "Today • Google"
+                            },
+                            isLiveNow = isLive,
+                            startTimeMs = nowMs,
+                            scoreSummary = title,
+                            venue = "Google Sports",
+                            homeTeamName = locHome,
+                            awayTeamName = locAway,
+                            homeScore = homeScore,
+                            awayScore = awayScore,
+                            sportSlug = "soccer",
+                            leagueSlug = leagueSlug,
+                            isArabEvent = isArabEvent,
+                            isCompleted = false,
+                            isTodayEvent = true,
+                            broadcastNetworks = listOf("beIN Sports", "SSC", "OnTime Sports"),
+                        )
+                    )
+                }
+            }
+            i++
+        }
+        return results
+    }
+
+    /**
+     * Parses Google News Sports RSS `<item>` entries when scoreboards match fixtures like "Team A vs Team B".
+     */
+    fun parseGoogleSportsRssHeadlines(
+        xml: String,
+        leagueSlug: String,
+        leagueName: String,
+        category: SportCategory,
+        isArabEvent: Boolean,
+        isArabic: Boolean,
+        timezoneId: String = "",
+        locationCity: String = "",
+    ): List<WorldSportsEvent> {
+        if (xml.isBlank()) return emptyList()
+        val itemRegex = Regex("<item>[\\s\\S]*?<title>(?:<!\\[CDATA\\[)?([\\s\\S]*?)(?:\\]\\]>)?</title>[\\s\\S]*?<pubDate>([\\s\\S]*?)</pubDate>[\\s\\S]*?</item>")
+        val matchupRegex = Regex("([\\p{L}A-Za-z0-9\\s]{2,28})\\s+(?:vs\\.?|ضد|أمام|و)\\s+([\\p{L}A-Za-z0-9\\s]{2,28})")
+        val out = mutableListOf<WorldSportsEvent>()
+        for (m in itemRegex.findAll(xml)) {
+            if (out.size >= 4) break
+            val rawTitle = m.groupValues[1].replace(Regex("<[^>]+>"), "").trim()
+            val pubDate = m.groupValues[2].trim()
+            val cleanHeadline = rawTitle.substringBefore(" - ").trim()
+            val matchup = matchupRegex.find(cleanHeadline) ?: continue
+            val t1 = localizeTeamName(matchup.groupValues[1].trim(), isArabic)
+            val t2 = localizeTeamName(matchup.groupValues[2].trim(), isArabic)
+            if (t1.length < 2 || t2.length < 2) continue
+            val ts = parseRfc822Ms(pubDate)
+            val dateLabel = formatMatchDate(ts, isArabic, timezoneId, locationCity)
+            out.add(
+                WorldSportsEvent(
+                    id = "grss_${category.name}_${leagueSlug}_${cleanHeadline.hashCode()}",
+                    category = category,
+                    leagueName = localizeLeagueName(leagueName, leagueSlug, isArabic),
+                    title = "$t1  vs  $t2",
+                    subtitle = listOfNotNull(dateLabel.takeIf { it.isNotBlank() }, "Google Sports").joinToString(" • "),
+                    statusBadge = if (isArabic) "Google رياضة" else "Google Sports",
+                    isLiveNow = false,
+                    startTimeMs = ts,
+                    scoreSummary = "$t1 vs $t2",
+                    venue = "Google Sports",
+                    homeTeamName = t1,
+                    awayTeamName = t2,
+                    sportSlug = "soccer",
+                    leagueSlug = leagueSlug,
+                    isArabEvent = isArabEvent,
+                    isTodayEvent = isTimestampSameLocalDay(ts, timezoneId = timezoneId),
+                    broadcastNetworks = if (isArabEvent) listOf("SSC", "beIN Sports", "OnTime Sports") else listOf("beIN Sports", "Sky Sports", "DAZN"),
+                )
+            )
+        }
+        return out
+    }
+
+    fun mergeGoogleSportsMatches(
+        primaryEvents: List<WorldSportsEvent>,
+        googleEvents: List<WorldSportsEvent>,
+    ): List<WorldSportsEvent> {
+        if (googleEvents.isEmpty()) return primaryEvents
+        if (primaryEvents.isEmpty()) return googleEvents
+
+        val knownPairs = primaryEvents.map { ev ->
+            normalizeMatchPairKey(ev.homeTeamName, ev.awayTeamName)
+        }.toSet()
+
+        val extras = googleEvents.filter { gev ->
+            val key = normalizeMatchPairKey(gev.homeTeamName, gev.awayTeamName)
+            key.isNotBlank() && key !in knownPairs
+        }
+        return primaryEvents + extras
+    }
+
+    private fun normalizeMatchPairKey(teamA: String, teamB: String): String {
+        val a = teamA.trim().lowercase(Locale.ROOT)
+        val b = teamB.trim().lowercase(Locale.ROOT)
+        if (a.isBlank() || b.isBlank()) return ""
+        return if (a <= b) "${a}|$b" else "$b|$a"
+    }
+
+    private suspend fun translateUnknownTeamNamesToArabic(
+        events: List<WorldSportsEvent>,
+    ): List<WorldSportsEvent> {
+        if (events.isEmpty()) return events
+        val unknownTerms = LinkedHashSet<String>()
+        for (ev in events) {
+            if (ev.homeTeamName.isNotBlank() && WorldSportsDictionary.containsLatinLetters(ev.homeTeamName)) {
+                unknownTerms.add(ev.homeTeamName.trim())
+            }
+            if (ev.awayTeamName.isNotBlank() && WorldSportsDictionary.containsLatinLetters(ev.awayTeamName)) {
+                unknownTerms.add(ev.awayTeamName.trim())
+            }
+            if (ev.leagueName.isNotBlank() && WorldSportsDictionary.containsLatinLetters(ev.leagueName)) {
+                unknownTerms.add(ev.leagueName.trim())
             }
         }
+        if (unknownTerms.isEmpty()) return events
+
+        val pending = unknownTerms.filter { !dynamicArabicCache.containsKey(it.lowercase(Locale.ROOT)) }
+        if (pending.isNotEmpty()) {
+            coroutineScope {
+                pending.take(24).map { term ->
+                    async {
+                        val online = fetchArabicTranslation(term)
+                        val resolved = online?.takeIf { !WorldSportsDictionary.containsLatinLetters(it) }
+                            ?: WorldSportsDictionary.phoneticTransliterateToArabic(term)
+                        dynamicArabicCache[term.lowercase(Locale.ROOT)] = resolved
+                    }
+                }.awaitAll()
+            }
+        }
+
+        return events.map { ev ->
+            val homeAr = if (WorldSportsDictionary.containsLatinLetters(ev.homeTeamName)) {
+                localizeTeamName(ev.homeTeamName, isArabic = true)
+            } else ev.homeTeamName
+            val awayAr = if (WorldSportsDictionary.containsLatinLetters(ev.awayTeamName)) {
+                localizeTeamName(ev.awayTeamName, isArabic = true)
+            } else ev.awayTeamName
+            val leagueAr = if (WorldSportsDictionary.containsLatinLetters(ev.leagueName)) {
+                localizeLeagueName(ev.leagueName, ev.leagueSlug, isArabic = true)
+            } else ev.leagueName
+
+            val titleAr = if (homeAr.isNotBlank() && awayAr.isNotBlank()) {
+                if ((ev.isLiveNow || ev.isCompleted) && ev.homeScore.isNotBlank() && ev.awayScore.isNotBlank()) {
+                    "$homeAr  ${ev.homeScore} - ${ev.awayScore}  $awayAr"
+                } else {
+                    "$homeAr  vs  $awayAr"
+                }
+            } else ev.title
+
+            ev.copy(
+                leagueName = leagueAr,
+                homeTeamName = homeAr,
+                awayTeamName = awayAr,
+                title = titleAr,
+            )
+        }
+    }
+
+    private fun fetchArabicTranslation(text: String): String? {
+        if (text.isBlank()) return null
+        return runCatching {
+            val encoded = java.net.URLEncoder.encode(text, "UTF-8")
+            val url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=ar&dt=t&q=$encoded"
+            val req = Request.Builder()
+                .url(url)
+                .header("User-Agent", "Plexo-Android/1.0")
+                .get()
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return null
+                val raw = resp.body?.string().orEmpty()
+                val match = Regex("^\\[\\[\\[\"([^\"]+)\"").find(raw)
+                match?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.isNotBlank() }
+            }
+        }.getOrNull()
+    }
 
     suspend fun fetchTeamDetails(
         team: FollowedTeam,
         cachedEvents: List<WorldSportsEvent>,
         isArabic: Boolean,
+        timezoneId: String = "",
+        locationCity: String = "",
     ): TeamDetailsUiState = withContext(Dispatchers.IO) {
         val cleanId = team.teamId.trim()
         val sportSlug = team.sportSlug.ifBlank { "soccer" }
@@ -374,14 +667,14 @@ object WorldSportsService {
                 }
 
                 if (schedBody.isNotBlank()) {
-                    val parsedSchedule = parseTeamScheduleJson(schedBody, sportSlug, isArabic)
+                    val parsedSchedule = parseTeamScheduleJson(schedBody, sportSlug, isArabic, timezoneId, locationCity)
                     recentOut = parsedSchedule.filter { it.isCompleted }.takeLast(8).reversed()
                     upcomingOut = parsedSchedule.filter { !it.isCompleted }.take(8)
                 }
             }
         }
 
-        // Graceful fallback from live scoreboard events if direct ESPN schedule endpoint returned empty
+        // Graceful fallback from live scoreboard events if direct schedule endpoint returned empty
         if (upcomingOut.isEmpty() && recentOut.isEmpty()) {
             val matching = cachedEvents.filter { ev ->
                 (cleanId.isNotBlank() && (ev.homeTeamId == cleanId || ev.awayTeamId == cleanId)) ||
@@ -390,8 +683,8 @@ object WorldSportsService {
                     ev.homeTeamName.equals(team.teamName, ignoreCase = true) ||
                     ev.awayTeamName.equals(team.teamName, ignoreCase = true)
             }
-            recentOut = matching.filter { it.isCompleted }.map { it.toScheduleItem(isArabic) }
-            upcomingOut = matching.filter { !it.isCompleted }.map { it.toScheduleItem(isArabic) }
+            recentOut = matching.filter { it.isCompleted }.map { it.toScheduleItem(isArabic, timezoneId, locationCity) }
+            upcomingOut = matching.filter { !it.isCompleted }.map { it.toScheduleItem(isArabic, timezoneId, locationCity) }
         }
 
         if (statsOut.isEmpty() && recordSummary.isNotBlank()) {
@@ -417,11 +710,15 @@ object WorldSportsService {
         )
     }
 
-    private fun WorldSportsEvent.toScheduleItem(isArabic: Boolean): TeamScheduleItem = TeamScheduleItem(
+    private fun WorldSportsEvent.toScheduleItem(
+        isArabic: Boolean,
+        timezoneId: String = "",
+        locationCity: String = "",
+    ): TeamScheduleItem = TeamScheduleItem(
         eventId = id,
         title = title,
         leagueName = leagueName,
-        dateLabel = formatMatchDate(startTimeMs, isArabic),
+        dateLabel = formatMatchDate(startTimeMs, isArabic, timezoneId, locationCity),
         statusBadge = statusBadge,
         scoreLine = if (homeScore.isNotBlank() && awayScore.isNotBlank()) "$homeScore - $awayScore" else "vs",
         homeTeamName = homeTeamName,
@@ -432,7 +729,13 @@ object WorldSportsService {
         isLiveNow = isLiveNow,
     )
 
-    private fun parseTeamScheduleJson(rawJson: String, sportSlug: String, isArabic: Boolean): List<TeamScheduleItem> {
+    private fun parseTeamScheduleJson(
+        rawJson: String,
+        sportSlug: String,
+        isArabic: Boolean,
+        timezoneId: String = "",
+        locationCity: String = "",
+    ): List<TeamScheduleItem> {
         if (rawJson.isBlank()) return emptyList()
         return runCatching {
             val root = json.parseToJsonElement(rawJson).jsonObject
@@ -445,7 +748,7 @@ object WorldSportsService {
                 val ev = events[i] as? JsonObject ?: continue
                 val evId = ev.str("id").ifBlank { "sched_$i" }
                 val startMs = parseIsoDateMs(ev.str("date"))
-                val isTodayEv = isTimestampSameLocalDay(startMs)
+                val isTodayEv = isTimestampSameLocalDay(startMs, timezoneId = timezoneId)
                 val comp0 = ev.arr("competitions")?.firstOrNull() as? JsonObject
                 val statusType = (comp0?.obj("status") ?: ev.obj("status"))?.obj("type")
                 val stateStr = statusType?.str("state")?.lowercase(Locale.ROOT).orEmpty()
@@ -470,7 +773,7 @@ object WorldSportsService {
                         eventId = evId,
                         title = title,
                         leagueName = leagueDefault,
-                        dateLabel = formatMatchDate(startMs, isArabic),
+                        dateLabel = formatMatchDate(startMs, isArabic, timezoneId, locationCity),
                         statusBadge = statusBadge,
                         scoreLine = scoreLine,
                         homeTeamName = n0,
@@ -571,6 +874,8 @@ object WorldSportsService {
         leagueSlugOverride: String = "",
         isArabDefault: Boolean = false,
         nowMs: Long = System.currentTimeMillis(),
+        timezoneId: String = "",
+        locationCity: String = "",
     ): List<WorldSportsEvent> {
         if (rawJson.isBlank()) return emptyList()
         return try {
@@ -598,7 +903,7 @@ object WorldSportsService {
                 val rawName = ev.str("name")
                 val shortName = ev.str("shortName")
                 val startMs = parseIsoDateMs(ev.str("date"))
-                val isTodayEv = isTimestampSameLocalDay(startMs, nowMs)
+                val isTodayEv = isTimestampSameLocalDay(startMs, nowMs, timezoneId)
 
                 val comp0 = ev.arr("competitions")?.firstOrNull() as? JsonObject
                 val statusType = (comp0?.obj("status") ?: ev.obj("status"))?.obj("type")
@@ -671,7 +976,7 @@ object WorldSportsService {
                 )
 
                 val subtitle = listOfNotNull(
-                    formatMatchDate(startMs, isArabic).takeIf { it.isNotBlank() },
+                    formatMatchDate(startMs, isArabic, timezoneId, locationCity).takeIf { it.isNotBlank() },
                     venueName.takeIf { it.isNotBlank() },
                 ).joinToString(" • ")
 
@@ -718,6 +1023,7 @@ object WorldSportsService {
         leagueArabicMap[slugKey]?.let { return it }
         val cleanKey = rawLeague.trim().lowercase(Locale.ROOT)
         leagueArabicMap[cleanKey]?.let { return it }
+        dynamicArabicCache[cleanKey]?.let { return it }
         leagueArabicMap.entries.firstOrNull { (k, _) ->
             k.length > 3 && (cleanKey.contains(k) || slugKey.contains(k))
         }?.let { return it.value }
@@ -729,10 +1035,15 @@ object WorldSportsService {
         if (!isArabic || clean.isEmpty()) return clean
         val lower = clean.lowercase(Locale.ROOT)
         teamArabicMap[lower]?.let { return it }
+        dynamicArabicCache[lower]?.let { return it }
         teamArabicMap.entries.firstOrNull { (k, _) ->
             k.length >= 4 && lower.contains(k)
         }?.let { return it.value }
-        return clean
+        return if (WorldSportsDictionary.containsLatinLetters(clean)) {
+            WorldSportsDictionary.phoneticTransliterateToArabic(clean)
+        } else {
+            clean
+        }
     }
 
     private fun localizeStatusBadge(
@@ -801,12 +1112,39 @@ object WorldSportsService {
             .replace("th in", "في")
     }
 
-    private fun formatMatchDate(startTimeMs: Long, isArabic: Boolean): String {
+    private fun buildLocationTimezoneSuffix(
+        timezoneId: String,
+        locationCity: String,
+        isArabic: Boolean,
+    ): String {
+        val tz = resolveEffectiveTimeZone(timezoneId)
+        val offsetHours = tz.getOffset(System.currentTimeMillis()) / 3_600_000
+        val offsetStr = if (offsetHours >= 0) "GMT+$offsetHours" else "GMT$offsetHours"
+        val cleanCity = locationCity.trim()
+        return if (isArabic) {
+            if (cleanCity.isNotBlank()) "(بتوقيت $cleanCity)" else "(بتوقيت موقعك $offsetStr)"
+        } else {
+            if (cleanCity.isNotBlank()) "($cleanCity time)" else "(Local $offsetStr)"
+        }
+    }
+
+    fun formatMatchDate(
+        startTimeMs: Long,
+        isArabic: Boolean,
+        timezoneId: String = "",
+        locationCity: String = "",
+    ): String {
         if (startTimeMs <= 0L) return ""
         val locale = if (isArabic) Locale("ar") else Locale.ENGLISH
-        return runCatching {
-            SimpleDateFormat("EEE d MMM • HH:mm", locale).format(Date(startTimeMs))
+        val tz = resolveEffectiveTimeZone(timezoneId)
+        val formattedTime = runCatching {
+            SimpleDateFormat("EEE d MMM • HH:mm", locale).apply {
+                timeZone = tz
+            }.format(Date(startTimeMs))
         }.getOrDefault("")
+        if (formattedTime.isBlank()) return ""
+        val suffix = buildLocationTimezoneSuffix(timezoneId, locationCity, isArabic)
+        return "🕒 $formattedTime $suffix"
     }
 
     private fun categoryDefaultLeague(category: SportCategory, isArabic: Boolean): String = when (category) {
@@ -816,6 +1154,22 @@ object WorldSportsService {
         SportCategory.MOTORSPORT -> if (isArabic) "بطولة فورمولا 1" else "Formula 1"
         SportCategory.TENNIS -> if (isArabic) "التنس العالمي ATP" else "ATP Tour"
         SportCategory.COMBAT -> if (isArabic) "بطولة الفنون القتالية UFC" else "UFC / Combat"
+    }
+
+    private fun parseRfc822Ms(raw: String): Long {
+        if (raw.isBlank()) return System.currentTimeMillis()
+        val formats = listOf(
+            "EEE, dd MMM yyyy HH:mm:ss Z",
+            "EEE, d MMM yyyy HH:mm:ss Z",
+            "EEE, dd MMM yyyy HH:mm:ss zzz",
+        )
+        for (p in formats) {
+            runCatching {
+                val sdf = SimpleDateFormat(p, Locale.US)
+                sdf.parse(raw.trim())?.time
+            }.getOrNull()?.let { return it }
+        }
+        return System.currentTimeMillis()
     }
 
     private fun parseIsoDateMs(raw: String): Long {

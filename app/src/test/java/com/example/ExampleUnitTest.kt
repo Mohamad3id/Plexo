@@ -1894,5 +1894,83 @@ class ExampleUnitTest {
         assertTrue(sportsItems.all { it.categoryName in setOf("قنوات رياضية", "beIN Sports 4K") })
         assertTrue("Expected fast filtering of 30k items, took ${elapsedMs}ms", elapsedMs < 4_000L)
     }
+
+    @Test
+    fun worldSports_localizesTeamsInArabic_formatsLocationTime_andParsesGoogleSports() {
+        assertEquals("الهلال السعودي", WorldSportsService.localizeTeamName("Al-Hilal Saudi", isArabic = true))
+        assertEquals("ريال مدريد", WorldSportsService.localizeTeamName("Real Madrid", isArabic = true))
+        val unknownAr = WorldSportsService.localizeTeamName("Albacete", isArabic = true)
+        assertFalse(com.example.data.network.WorldSportsDictionary.containsLatinLetters(unknownAr))
+
+        val riyadhLabel = WorldSportsService.formatMatchDate(
+            startTimeMs = 1_760_000_000_000L,
+            isArabic = true,
+            timezoneId = "Asia/Riyadh",
+            locationCity = "Riyadh",
+        )
+        assertTrue(riyadhLabel.contains("Riyadh"))
+        val cairoLabel = WorldSportsService.formatMatchDate(
+            startTimeMs = 1_760_000_000_000L,
+            isArabic = true,
+            timezoneId = "Africa/Cairo",
+            locationCity = "Cairo",
+        )
+        assertTrue(cairoLabel.contains("Cairo"))
+        assertTrue(riyadhLabel != cairoLabel)
+
+        val rssXml = """
+            <rss><channel>
+              <item><title>Al Nassr vs Al Ittihad - Saudi Pro League</title><pubDate>Mon, 15 Dec 2026 17:00:00 GMT</pubDate></item>
+            </channel></rss>
+        """.trimIndent()
+        val googleMatches = WorldSportsService.parseGoogleSportsRssHeadlines(
+            xml = rssXml,
+            category = SportCategory.FOOTBALL,
+            leagueName = "Saudi Pro League",
+            leagueSlug = "ksa.1",
+            isArabEvent = true,
+            isArabic = true,
+            timezoneId = "Asia/Riyadh",
+            locationCity = "Riyadh",
+        )
+        assertEquals(1, googleMatches.size)
+        assertEquals("النصر السعودي", googleMatches.first().homeTeamName)
+        assertEquals("الاتحاد السعودي", googleMatches.first().awayTeamName)
+        assertEquals("دوري روشن السعودي", googleMatches.first().leagueName)
+        assertTrue(googleMatches.first().subtitle.contains("Riyadh"))
+    }
+
+    @Test
+    fun controlPanelService_normalizesMac_validatesKey_andParsesDeviceJson() {
+        val mac = com.example.data.sync.ControlPanelService.normalizeMacAddress("a2-1b-2c-3d-4e-5f")
+        assertEquals("A2:1B:2C:3D:4E:5F", mac)
+        assertTrue(com.example.data.sync.ControlPanelService.isValidMacAddress(mac))
+        assertFalse(com.example.data.sync.ControlPanelService.isValidMacAddress("12345"))
+
+        val detMac = com.example.data.sync.ControlPanelService.generateDeterministicMac("sample_android_id")
+        assertTrue(com.example.data.sync.ControlPanelService.isValidMacAddress(detMac))
+        assertEquals(detMac, com.example.data.sync.ControlPanelService.generateDeterministicMac("sample_android_id"))
+
+        val key = com.example.data.sync.ControlPanelService.generateRandomActivationKey()
+        assertTrue(com.example.data.sync.ControlPanelService.isValidActivationKey(key))
+
+        val payload = """
+            {"device":{"mac":"a21b2c3d4e5f","key":"984512","method":"XTREAM_SERVER","name":"Plexo Gold","url":"http://demo.tv:8080","user":"ali","pass":"secret123"}}
+        """.trimIndent()
+        val parsed = com.example.data.sync.ControlPanelService.parseControlPanelBindingJson(payload)
+        assertNotNull(parsed)
+        assertEquals("A2:1B:2C:3D:4E:5F", parsed!!.macAddress)
+        assertEquals("984512", parsed.activationKey)
+        assertEquals("XTREAM_SERVER", parsed.authMethod)
+        assertEquals("Plexo Gold", parsed.serverName)
+        assertEquals("http://demo.tv:8080", parsed.serverUrl)
+        assertEquals("ali", parsed.username)
+
+        val arStrings = com.example.localization.resolveStrings(com.example.model.AppLanguage.ARABIC)
+        val enStrings = com.example.localization.resolveStrings(com.example.model.AppLanguage.ENGLISH)
+        assertTrue(arStrings.allTournamentsLabel.isNotBlank() && enStrings.allTournamentsLabel.isNotBlank())
+        assertTrue(arStrings.macAddressLabel.isNotBlank() && enStrings.activationKeyLabel.isNotBlank())
+    }
 }
+
 

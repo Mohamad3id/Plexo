@@ -33,6 +33,7 @@ object WeatherLocationService {
         var lon: Double? = null
         var city = ""
         var country = ""
+        var detectedTimezoneId = java.util.TimeZone.getDefault().id
 
         // 1) Use coarse device location only if already granted (never blocks TVs without GPS)
         val hasCoarse = ContextCompat.checkSelfPermission(
@@ -76,6 +77,8 @@ object WeatherLocationService {
                             if (lon == null) lon = obj["longitude"]?.jsonPrimitive?.doubleOrNull
                             if (city.isBlank()) city = obj["city"]?.jsonPrimitive?.content.orEmpty()
                             if (country.isBlank()) country = obj["country"]?.jsonPrimitive?.content.orEmpty()
+                            val ipTz = obj["timezone"]?.jsonObject?.get("id")?.jsonPrimitive?.content.orEmpty()
+                            if (ipTz.isNotBlank()) detectedTimezoneId = ipTz
                         }
                     }
                 }
@@ -95,11 +98,14 @@ object WeatherLocationService {
                 val current = root["current"]?.jsonObject ?: return@withContext null
                 val temp = current["temperature_2m"]?.jsonPrimitive?.doubleOrNull?.toInt() ?: return@withContext null
                 val code = current["weather_code"]?.jsonPrimitive?.intOrNull ?: 0
+                val meteoTz = root["timezone"]?.jsonPrimitive?.content.orEmpty()
+                val finalTz = meteoTz.ifBlank { detectedTimezoneId }
                 WeatherInfo(
                     city = city.ifBlank { country }.ifBlank { "Local" },
                     country = country,
                     temperatureC = temp,
                     condition = mapWmoCode(code),
+                    timezoneId = finalTz,
                     fetchedAtMs = System.currentTimeMillis(),
                 )
             }

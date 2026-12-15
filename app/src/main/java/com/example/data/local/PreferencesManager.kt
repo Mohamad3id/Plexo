@@ -1,6 +1,8 @@
 package com.example.data.local
 
+import android.annotation.SuppressLint
 import android.content.Context
+import android.provider.Settings
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -9,6 +11,8 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.data.sync.ControlPanelDeviceBinding
+import com.example.data.sync.ControlPanelService
 import com.example.model.AppLanguage
 import com.example.model.FollowedTeam
 import com.example.model.PlayerEngineMode
@@ -19,9 +23,11 @@ import com.example.model.RemoteColorShortcutsConfig
 import com.example.model.SubtitleColorOption
 import com.example.model.SubtitleStyleConfig
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.util.UUID
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "plexo_prefs")
 
@@ -49,6 +55,10 @@ class PreferencesManager(private val context: Context) {
         val LAST_MOVIE_CATEGORY = stringPreferencesKey("last_movie_category")
         val LAST_SERIES_CATEGORY = stringPreferencesKey("last_series_category")
         val FOLLOWED_TEAMS_JSON = stringPreferencesKey("followed_teams_json")
+        val DEVICE_MAC_ADDRESS = stringPreferencesKey("device_mac_address")
+        val DEVICE_ACTIVATION_KEY = stringPreferencesKey("device_activation_key")
+        val CONTROL_PANEL_REMOTE_URL = stringPreferencesKey("control_panel_remote_url")
+        val CONTROL_PANEL_BINDINGS_JSON = stringPreferencesKey("control_panel_bindings_json")
     }
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -153,6 +163,22 @@ class PreferencesManager(private val context: Context) {
         val raw = prefs[Keys.FOLLOWED_TEAMS_JSON].orEmpty()
         if (raw.isBlank()) emptyList()
         else runCatching { json.decodeFromString<List<FollowedTeam>>(raw) }.getOrDefault(emptyList())
+    }
+
+    val deviceMacAddress: Flow<String> = context.dataStore.data.map { prefs ->
+        prefs[Keys.DEVICE_MAC_ADDRESS].orEmpty()
+    }
+
+    val deviceActivationKey: Flow<String> = context.dataStore.data.map { prefs ->
+        prefs[Keys.DEVICE_ACTIVATION_KEY].orEmpty()
+    }
+
+    val controlPanelRemoteUrl: Flow<String> = context.dataStore.data.map { prefs ->
+        prefs[Keys.CONTROL_PANEL_REMOTE_URL].orEmpty()
+    }
+
+    val controlPanelBindings: Flow<List<ControlPanelDeviceBinding>> = context.dataStore.data.map { prefs ->
+        ControlPanelService.decodeBindingsList(prefs[Keys.CONTROL_PANEL_BINDINGS_JSON].orEmpty())
     }
 
     suspend fun setActiveServer(serverId: Long?) {
@@ -312,6 +338,75 @@ class PreferencesManager(private val context: Context) {
             } else {
                 prefs[Keys.FOLLOWED_TEAMS_JSON] = json.encodeToString(current.take(24))
             }
+        }
+    }
+
+    @SuppressLint("HardwareIds")
+    suspend fun ensureDeviceIdentity(): Pair<String, String> {
+        val currentPrefs = context.dataStore.data.first()
+        var mac = currentPrefs[Keys.DEVICE_MAC_ADDRESS].orEmpty()
+        var key = currentPrefs[Keys.DEVICE_ACTIVATION_KEY].orEmpty()
+        if (!ControlPanelService.isValidMacAddress(mac)) {
+            val androidId = runCatching {
+                Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
+            }.getOrNull().orEmpty()
+            val seed = if (androidId.isNotBlank()) "${context.packageName}:$androidId" else UUID.randomUUID().toString()
+            mac = ControlPanelService.generateDeterministicMac(seed)
+        }
+        if (!ControlPanelService.isValidActivationKey(key)) {
+            key = ControlPanelService.generateRandomActivationKey()
+        }
+        context.dataStore.edit { prefs ->
+            prefs[Keys.DEVICE_MAC_ADDRESS] = mac
+            prefs[Keys.DEVICE_ACTIVATION_KEY] = key
+        }
+        return mac to key
+    }
+
+    suspend fun regenerateDeviceActivationKey(): String {
+        val next = ControlPanelService.generateRandomActivationKey()
+        context.dataStore.edit { prefs ->
+            prefs[Keys.DEVICE_ACTIVATION_KEY] = next
+        }
+        return next
+    }
+
+    suspend fun setControlPanelRemoteUrl(url: String) {
+        val clean = url.trim().trimEnd('/')
+        context.dataStore.edit { prefs ->
+            if (clean.isBlank()) prefs.remove(Keys.CONTROL_PANEL_REMOTE_URL)
+            else prefs[Keys.CONTROL_PANEL_REMOTE_URL] = clean
+        }
+    }
+
+    suspend fun upsertControlPanelBinding(binding: ControlPanelDeviceBinding) {
+        val normalized = binding.copy(
+            id = binding.id.ifBlank {
+                "${ControlPanelService.normalizeMacAddress(binding.macAddress)}_${ControlPanelService.normalizeActivationKey(binding.activationKey)}"
+            },
+            macAddress = ControlPanelService.normalizeMacAddress(binding.macAddress),
+            activationKey = ControlPanelService.normalizeActivationKey(binding.activationKey),
+            updatedAtMs = if (binding.updatedAtMs > 0L) binding.updatedAtMs else System.currentTimeMillis(),
+        )
+        context.dataStore.edit { prefs ->
+            val current = ControlPanelService.decodeBindingsList(prefs[Keys.CONTROL_PANEL_BINDINGS_JSON].orEmpty())
+                .filterNot {
+                    ControlPanelService.normalizeMacAddress(it.macAddress) == normalized.macAddress &&
+                        ControlPanelService.normalizeActivationKey(it.activationKey) == normalized.activationKey
+                }
+                .toMutableList()
+            current.add(0, normalized)
+            prefs[Keys.CONTROL_PANEL_BINDINGS_JSON] = ControlPanelService.encodeBindingsList(current.take(64))
+        }
+    }
+
+    suspend fun removeControlPanelBinding(macAddress: String) {
+        val normMac = ControlPanelService.normalizeMacAddress(macAddress)
+        context.dataStore.edit { prefs ->
+            val updated = ControlPanelService.decodeBindingsList(prefs[Keys.CONTROL_PANEL_BINDINGS_JSON].orEmpty())
+                .filterNot { ControlPanelService.normalizeMacAddress(it.macAddress) == normMac }
+            if (updated.isEmpty()) prefs.remove(Keys.CONTROL_PANEL_BINDINGS_JSON)
+            else prefs[Keys.CONTROL_PANEL_BINDINGS_JSON] = ControlPanelService.encodeBindingsList(updated)
         }
     }
 }

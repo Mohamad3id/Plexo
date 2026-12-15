@@ -71,6 +71,7 @@ data class WeatherInfo(
     val country: String,
     val temperatureC: Int,
     val condition: WeatherCondition,
+    val timezoneId: String = "",
     val fetchedAtMs: Long = System.currentTimeMillis(),
 )
 

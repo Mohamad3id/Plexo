@@ -127,6 +127,7 @@ import com.example.ui.components.ParentalPinDialog
 import com.example.ui.components.PersonFilmographySheet
 import com.example.ui.components.PlexoTopBar
 import com.example.ui.components.ProfileManagerSheet
+import com.example.ui.components.ControlPanelSheet
 import com.example.ui.components.QrPairingSheet
 import com.example.ui.components.QrSheetTab
 import com.example.ui.components.ScreenCastSheet
@@ -347,6 +348,11 @@ fun PlexoRootApp(
     val isRefreshingCatalog by viewModel.isRefreshingCatalog.collectAsStateWithLifecycle()
     val refreshMessage by viewModel.refreshMessage.collectAsStateWithLifecycle()
     val qrPairingState by viewModel.qrPairingState.collectAsStateWithLifecycle()
+    val deviceMacAddress by viewModel.deviceMacAddress.collectAsStateWithLifecycle()
+    val deviceActivationKey by viewModel.deviceActivationKey.collectAsStateWithLifecycle()
+    val controlPanelRemoteUrl by viewModel.controlPanelRemoteUrl.collectAsStateWithLifecycle()
+    val controlPanelBindings by viewModel.controlPanelBindings.collectAsStateWithLifecycle()
+    val controlPanelState by viewModel.controlPanelState.collectAsStateWithLifecycle()
 
     val parentalPin by viewModel.parentalPin.collectAsStateWithLifecycle()
     val lockedCategories by viewModel.lockedCategories.collectAsStateWithLifecycle()
@@ -821,6 +827,8 @@ fun PlexoRootApp(
                         strings = strings,
                         appLanguage = appLanguage,
                         savedServers = savedServers,
+                        deviceMacAddress = deviceMacAddress,
+                        deviceActivationKey = deviceActivationKey,
                         isConnecting = isConnecting,
                         authError = authError,
                         onConnect = { method, name, url, user, pass, code, m3u, uri ->
@@ -834,6 +842,13 @@ fun PlexoRootApp(
                             }
                         },
                         onOpenQrPairing = { openQrModal(QrSheetTab.PAIR_SCAN) },
+                        onActivateViaControlPanel = {
+                            viewModel.syncDeviceFromControlPanel {
+                                currentTab = PlexoTab.HOME
+                            }
+                        },
+                        onOpenControlPanel = viewModel::openControlPanel,
+                        onRegenerateActivationKey = viewModel::regenerateActivationKey,
                         onOpenSpeedTest = { showSpeedTestScreen = true },
                         onUseSavedServer = { sid ->
                             viewModel.useSavedServer(sid) {
@@ -975,6 +990,8 @@ fun PlexoRootApp(
                         appUpdateInfo = appUpdateInfo,
                         isCheckingAppUpdate = isCheckingAppUpdate,
                         appUpdateStatusMessage = appUpdateStatusMessage,
+                        deviceMacAddress = deviceMacAddress,
+                        deviceActivationKey = deviceActivationKey,
                         cursorState = settingsCursorState,
                         onCheckForAppUpdate = { viewModel.checkForAppUpdate(manual = true) },
                         onOpenAppUpdateDialog = viewModel::openAppUpdateDialog,
@@ -989,6 +1006,7 @@ fun PlexoRootApp(
                             showDownloadsScreen = true
                         },
                         onOpenQrPairing = { openQrModal(QrSheetTab.PAIR_SHOW) },
+                        onOpenControlPanel = viewModel::openControlPanel,
                         onOpenShareAppQr = { openQrModal(QrSheetTab.SHARE_APP) },
                         onSaveCategoryConfigs = viewModel::saveCategoryConfigs,
                         onResetCategoryConfigs = viewModel::resetCategoryConfigs,
@@ -1634,6 +1652,33 @@ fun PlexoRootApp(
                     showQrPairingSheet = false
                     viewModel.stopQrPairing()
                 },
+            )
+        }
+
+        if (controlPanelState.showSheet) {
+            ControlPanelSheet(
+                strings = strings,
+                state = controlPanelState,
+                deviceMacAddress = deviceMacAddress,
+                deviceActivationKey = deviceActivationKey,
+                remoteApiUrl = controlPanelRemoteUrl,
+                bindings = controlPanelBindings,
+                onSaveRemoteApiUrl = viewModel::saveRemoteControlPanelUrl,
+                onSaveBinding = { binding, pushOnline ->
+                    viewModel.saveControlPanelBinding(binding, pushOnline)
+                },
+                onDeleteBinding = viewModel::deleteControlPanelBinding,
+                onActivateBinding = { binding ->
+                    viewModel.activateBindingFromControlPanel(binding) {
+                        currentTab = PlexoTab.HOME
+                    }
+                },
+                onFetchRemoteActivationNow = {
+                    viewModel.syncDeviceFromControlPanel {
+                        currentTab = PlexoTab.HOME
+                    }
+                },
+                onDismiss = viewModel::closeControlPanel,
             )
         }
 

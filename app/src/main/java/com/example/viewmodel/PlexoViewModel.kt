@@ -21,6 +21,8 @@ import com.example.data.network.AppUpdateChecker
 import com.example.data.network.MediaGroupingUtils
 import com.example.data.network.WeatherLocationService
 import com.example.data.network.WorldSportsService
+import com.example.data.sync.ControlPanelDeviceBinding
+import com.example.data.sync.ControlPanelService
 import com.example.data.sync.QrMatrixData
 import com.example.data.sync.QrSyncManager
 import com.example.data.translation.LocalMetadataTranslator
@@ -97,6 +99,16 @@ data class QrPairingUiState(
     val statusMessage: String? = null,
     val errorMessage: String? = null,
     val isBusy: Boolean = false,
+)
+
+data class ControlPanelUiState(
+    val showSheet: Boolean = false,
+    val isBusy: Boolean = false,
+    val webPanelUrl: String? = null,
+    val webPanelQr: QrMatrixData? = null,
+    val statusMessage: String? = null,
+    val errorMessage: String? = null,
+    val activatedNonce: Long = 0L,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -568,7 +580,25 @@ class PlexoViewModel @JvmOverloads constructor(
     val inAppUpdateState: StateFlow<InAppUpdateState> = InAppUpdateManager.state
     val pendingUpdateConfirmIntent: StateFlow<Intent?> = InAppUpdateManager.pendingConfirmIntent
 
+    val deviceMacAddress: StateFlow<String> = repository.prefs.deviceMacAddress
+        .stateIn(viewModelScope, SharingStarted.Eagerly, "")
+
+    val deviceActivationKey: StateFlow<String> = repository.prefs.deviceActivationKey
+        .stateIn(viewModelScope, SharingStarted.Eagerly, "")
+
+    val controlPanelRemoteUrl: StateFlow<String> = repository.prefs.controlPanelRemoteUrl
+        .stateIn(viewModelScope, SharingStarted.Eagerly, "")
+
+    val controlPanelBindings: StateFlow<List<ControlPanelDeviceBinding>> = repository.prefs.controlPanelBindings
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _controlPanelState = MutableStateFlow(ControlPanelUiState())
+    val controlPanelState: StateFlow<ControlPanelUiState> = _controlPanelState.asStateFlow()
+
     init {
+        viewModelScope.launch {
+            repository.prefs.ensureDeviceIdentity()
+        }
         viewModelScope.launch {
             _startupProgress.value = 0.25f
             _startupStage.value = 0
@@ -719,6 +749,15 @@ class PlexoViewModel @JvmOverloads constructor(
             val latest = WeatherLocationService.fetchLiveWeatherAndLocation(getApplication())
             if (latest != null) {
                 _weatherInfo.value = latest
+                val currentSports = _worldSportsEvents.value
+                if (currentSports.isNotEmpty()) {
+                    _worldSportsEvents.value = WorldSportsService.relocalizeEventsForLocation(
+                        events = currentSports,
+                        isArabic = strings.value.isArabic,
+                        timezoneId = latest.timezoneId,
+                        locationCity = latest.city,
+                    )
+                }
             }
         }
     }
@@ -732,7 +771,12 @@ class PlexoViewModel @JvmOverloads constructor(
         viewModelScope.launch {
             _isLoadingSportsEvents.value = true
             _sportsEventsError.value = false
-            val res = WorldSportsService.fetchWorldSportsEvents(strings.value.isArabic)
+            val w = _weatherInfo.value
+            val res = WorldSportsService.fetchWorldSportsEvents(
+                isArabic = strings.value.isArabic,
+                timezoneId = w?.timezoneId.orEmpty(),
+                locationCity = w?.city.orEmpty(),
+            )
             _isLoadingSportsEvents.value = false
             res.onSuccess { list ->
                 _worldSportsEvents.value = list
@@ -752,6 +796,7 @@ class PlexoViewModel @JvmOverloads constructor(
     fun openTeamDetails(team: FollowedTeam) {
         teamDetailsJob?.cancel()
         val isAr = strings.value.isArabic
+        val w = _weatherInfo.value
         _selectedTeamDetails.value = TeamDetailsUiState(team = team, isLoading = true)
         teamDetailsJob = viewModelScope.launch {
             val details = runCatching {
@@ -759,6 +804,8 @@ class PlexoViewModel @JvmOverloads constructor(
                     team = team,
                     cachedEvents = _worldSportsEvents.value,
                     isArabic = isAr,
+                    timezoneId = w?.timezoneId.orEmpty(),
+                    locationCity = w?.city.orEmpty(),
                 )
             }.getOrElse { err ->
                 TeamDetailsUiState(
@@ -1976,9 +2023,238 @@ class PlexoViewModel @JvmOverloads constructor(
         }
     }
 
+    fun openControlPanel() {
+        viewModelScope.launch {
+            val (mac, key) = repository.prefs.ensureDeviceIdentity()
+            val isAr = strings.value.isArabic
+            val webUrl = ControlPanelService.startWebControlPanelServer(
+                deviceMac = mac,
+                deviceKey = key,
+                isArabic = isAr,
+                bindingsProvider = { controlPanelBindings.value },
+                onUpsertBinding = { incoming ->
+                    viewModelScope.launch {
+                        repository.prefs.upsertControlPanelBinding(incoming)
+                        val myMac = ControlPanelService.normalizeMacAddress(deviceMacAddress.value.ifBlank { mac })
+                        val myKey = ControlPanelService.normalizeActivationKey(deviceActivationKey.value.ifBlank { key })
+                        if (ControlPanelService.normalizeMacAddress(incoming.macAddress) == myMac &&
+                            ControlPanelService.normalizeActivationKey(incoming.activationKey) == myKey
+                        ) {
+                            connectControlPanelBindingInternal(incoming)
+                        }
+                    }
+                },
+                onDeleteBinding = { macToRemove ->
+                    viewModelScope.launch {
+                        repository.prefs.removeControlPanelBinding(macToRemove)
+                    }
+                },
+            )
+            val qr = webUrl?.let { QrSyncManager.generateQrMatrix(it, 240) }
+            _controlPanelState.value = ControlPanelUiState(
+                showSheet = true,
+                webPanelUrl = webUrl,
+                webPanelQr = qr,
+            )
+        }
+    }
+
+    fun closeControlPanel() {
+        ControlPanelService.stopWebControlPanelServer()
+        _controlPanelState.value = _controlPanelState.value.copy(
+            showSheet = false,
+            isBusy = false,
+            statusMessage = null,
+            errorMessage = null,
+        )
+    }
+
+    fun regenerateActivationKey() {
+        viewModelScope.launch {
+            repository.prefs.regenerateDeviceActivationKey()
+            if (_controlPanelState.value.showSheet) {
+                openControlPanel()
+            }
+        }
+    }
+
+    fun saveRemoteControlPanelUrl(url: String) {
+        viewModelScope.launch {
+            repository.prefs.setControlPanelRemoteUrl(url)
+            val isAr = strings.value.isArabic
+            _controlPanelState.value = _controlPanelState.value.copy(
+                statusMessage = if (url.isBlank()) {
+                    if (isAr) "تم مسح رابط اللوحة الخارجي" else "Cleared remote panel URL"
+                } else {
+                    if (isAr) "تم حفظ رابط لوحة التحكم الخارجي" else "Saved online panel URL"
+                },
+                errorMessage = null,
+            )
+        }
+    }
+
+    fun saveControlPanelBinding(
+        binding: ControlPanelDeviceBinding,
+        pushToRemote: Boolean,
+        autoActivateIfMatches: Boolean = true,
+    ) {
+        viewModelScope.launch {
+            val isAr = strings.value.isArabic
+            if (!ControlPanelService.isValidMacAddress(binding.macAddress) ||
+                !ControlPanelService.isValidActivationKey(binding.activationKey)
+            ) {
+                _controlPanelState.value = _controlPanelState.value.copy(
+                    errorMessage = if (isAr) "يرجى إدخال رقم ماك (MAC) ومفتاح تفعيل صحيحين" else "Please enter a valid MAC address and activation key",
+                )
+                return@launch
+            }
+            _controlPanelState.value = _controlPanelState.value.copy(isBusy = true, errorMessage = null, statusMessage = null)
+            repository.prefs.upsertControlPanelBinding(binding)
+
+            val remoteBase = controlPanelRemoteUrl.value.trim()
+            if (pushToRemote && remoteBase.isNotBlank()) {
+                val pushRes = ControlPanelService.pushBindingToRemotePanel(remoteBase, binding)
+                if (pushRes.isFailure) {
+                    _controlPanelState.value = _controlPanelState.value.copy(
+                        isBusy = false,
+                        errorMessage = if (isAr) {
+                            "تم الحفظ محلياً، لكن تعذر الإرسال إلى رابط اللوحة: ${pushRes.exceptionOrNull()?.localizedMessage.orEmpty()}"
+                        } else {
+                            "Saved locally, but remote push failed: ${pushRes.exceptionOrNull()?.localizedMessage.orEmpty()}"
+                        },
+                    )
+                    return@launch
+                }
+            }
+
+            val myMac = ControlPanelService.normalizeMacAddress(deviceMacAddress.value)
+            val myKey = ControlPanelService.normalizeActivationKey(deviceActivationKey.value)
+            val matchesThisDevice = autoActivateIfMatches &&
+                ControlPanelService.normalizeMacAddress(binding.macAddress) == myMac &&
+                ControlPanelService.normalizeActivationKey(binding.activationKey) == myKey &&
+                activeServerId.value == null
+
+            if (matchesThisDevice) {
+                connectControlPanelBindingInternal(binding)
+            } else {
+                _controlPanelState.value = _controlPanelState.value.copy(
+                    isBusy = false,
+                    statusMessage = if (pushToRemote && remoteBase.isNotBlank()) {
+                        strings.value.panelPushSuccessMsg
+                    } else {
+                        if (isAr) "تم حفظ الجهاز في لوحة التحكم بنجاح!" else "Device binding saved to Control Panel!"
+                    },
+                    errorMessage = null,
+                )
+            }
+        }
+    }
+
+    fun deleteControlPanelBinding(macAddress: String) {
+        viewModelScope.launch {
+            repository.prefs.removeControlPanelBinding(macAddress)
+        }
+    }
+
+    fun activateBindingFromControlPanel(binding: ControlPanelDeviceBinding, onConnected: () -> Unit = {}) {
+        viewModelScope.launch {
+            connectControlPanelBindingInternal(binding, onConnected)
+        }
+    }
+
+    fun syncDeviceFromControlPanel(onConnected: () -> Unit = {}) {
+        viewModelScope.launch {
+            val isAr = strings.value.isArabic
+            val (mac, key) = repository.prefs.ensureDeviceIdentity()
+            val normMac = ControlPanelService.normalizeMacAddress(mac)
+            val normKey = ControlPanelService.normalizeActivationKey(key)
+
+            _controlPanelState.value = _controlPanelState.value.copy(isBusy = true, errorMessage = null, statusMessage = null)
+            _isConnecting.value = true
+            _authError.value = null
+
+            val remoteBase = controlPanelRemoteUrl.value.trim()
+            val remoteMatch = if (remoteBase.isNotBlank()) {
+                ControlPanelService.fetchBindingFromRemotePanel(remoteBase, normMac, normKey).getOrNull()
+            } else null
+
+            if (remoteMatch != null) {
+                repository.prefs.upsertControlPanelBinding(remoteMatch)
+                connectControlPanelBindingInternal(remoteMatch, onConnected)
+                return@launch
+            }
+
+            val localMatch = repository.prefs.controlPanelBindings.first().firstOrNull {
+                ControlPanelService.normalizeMacAddress(it.macAddress) == normMac &&
+                    ControlPanelService.normalizeActivationKey(it.activationKey) == normKey
+            }
+            if (localMatch != null) {
+                connectControlPanelBindingInternal(localMatch, onConnected)
+                return@launch
+            }
+
+            _isConnecting.value = false
+            _controlPanelState.value = _controlPanelState.value.copy(
+                isBusy = false,
+                errorMessage = strings.value.panelNotFoundMsg,
+            )
+            _authError.value = if (isAr) {
+                "${strings.value.panelNotFoundMsg} (MAC: $normMac • Key: $normKey)"
+            } else {
+                "${strings.value.panelNotFoundMsg} (MAC: $normMac • Key: $normKey)"
+            }
+        }
+    }
+
+    private suspend fun connectControlPanelBindingInternal(
+        binding: ControlPanelDeviceBinding,
+        onConnected: () -> Unit = {},
+    ) {
+        val isAr = strings.value.isArabic
+        val method = AuthMethod.entries.firstOrNull {
+            it.name.equals(binding.authMethod.trim(), ignoreCase = true)
+        } ?: AuthMethod.USERNAME_PASSWORD
+
+        _isConnecting.value = true
+        _authError.value = null
+        val res = repository.connectWithCredentials(
+            method = method,
+            serverName = binding.serverName,
+            serverUrl = binding.serverUrl,
+            username = binding.username,
+            password = binding.password,
+            activationCode = binding.activationCode,
+            m3uUrl = binding.m3uUrl,
+            localM3uUri = null,
+            isArabic = isAr,
+        )
+        _isConnecting.value = false
+        res.onSuccess {
+            _manualThemeOverrideInSpecialMode.value = null
+            _showModeSelector.value = true
+            _controlPanelState.value = _controlPanelState.value.copy(
+                isBusy = false,
+                showSheet = false,
+                statusMessage = strings.value.panelActivatedSuccessMsg,
+                errorMessage = null,
+                activatedNonce = System.currentTimeMillis(),
+            )
+            ControlPanelService.stopWebControlPanelServer()
+            onConnected()
+        }.onFailure { err ->
+            val msg = err.localizedMessage ?: if (isAr) "تعذر الاتصال ببيانات التفعيل" else "Failed to connect activation credentials"
+            _authError.value = msg
+            _controlPanelState.value = _controlPanelState.value.copy(
+                isBusy = false,
+                errorMessage = msg,
+            )
+        }
+    }
+
     override fun onCleared() {
         super.onCleared()
         QrSyncManager.stopLanPairingServer()
         QrSyncManager.stopAppShareServer()
+        ControlPanelService.stopWebControlPanelServer()
     }
 }

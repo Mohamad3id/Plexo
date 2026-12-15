@@ -372,6 +372,33 @@ class PlexoStrings(
     val editActiveModeShortAction: String = if (isArabic) "✏️ تعديل الوضع" else "✏️ Edit Mode"
     val watchModesQuickLabel: String = if (isArabic) "أوضاع المشاهدة" else "Watching Modes"
 
+    val allTournamentsLabel: String = if (isArabic) "🏆 كل البطولات" else "🏆 All Tournaments"
+    val googleSportsSourceBadge: String = if (isArabic) "Google رياضة" else "Google Sports"
+    val matchLocationTimeHint: String = if (isArabic) "بتوقيت موقعك" else "Local Time"
+
+    val deviceIdentityTitle: String = if (isArabic) "🛡️ معرف الجهاز للربط والتفعيل (MAC & Key)" else "🛡️ Device Identity (MAC & Activation Key)"
+    val macAddressLabel: String = if (isArabic) "رقم الماك (MAC)" else "MAC Address"
+    val activationKeyLabel: String = if (isArabic) "مفتاح التفعيل" else "Activation Key"
+    val copyAction: String = if (isArabic) "نسخ" else "Copy"
+    val copiedFeedback: String = if (isArabic) "تم النسخ ✓" else "Copied ✓"
+    val regenerateKeyAction: String = if (isArabic) "تجديد المفتاح" else "New Key"
+    val syncFromControlPanelAction: String = if (isArabic) "🌐 تفعيل وجلب من لوحة التحكم" else "🌐 Activate via Control Panel"
+    val openControlPanelAction: String = if (isArabic) "🖥️ لوحة التحكم (MAC)" else "🖥️ Control Panel (MAC)"
+
+    val controlPanelTitle: String = if (isArabic) "🖥️ لوحة تحكم Plexo عبر الإنترنت" else "🖥️ Plexo Web & Online Control Panel"
+    val controlPanelSubtitle: String = if (isArabic) "أضف السيرفر أو ملف M3U واربطه برقم الماك ومفتاح التفعيل من أي متصفح أو عبر رابط لوحة الإنترنت" else "Bind server or M3U credentials to any App MAC + Activation Key from a browser or remote Panel API"
+    val panelRemoteApiUrlHint: String = if (isArabic) "رابط لوحة التحكم على الإنترنت (اختياري - مثال: https://panel.example.com)" else "Online Panel API Base URL (optional, e.g. https://panel.example.com)"
+    val panelWebPortalLabel: String = if (isArabic) "رابط لوحة التحكم على الشبكة (افتحه من أي متصفح أو امسح QR)" else "Live Browser Control Panel (Open in any browser or scan QR)"
+    val panelAddDeviceButton: String = if (isArabic) "✅ حفظ وإضافة للوحة التحكم" else "✅ Save Device to Panel"
+    val panelPushOnlineButton: String = if (isArabic) "☁️ حفظ وإرسال للرابط السحابي" else "☁️ Save & Push Online"
+    val panelFetchRemoteNowButton: String = if (isArabic) "🔄 جلب التفعيل لهذا الجهاز الآن" else "🔄 Fetch Activation for This Device"
+    val panelSavedDevicesLabel: String = if (isArabic) "الأجهزة المفعّلة في اللوحة" else "Devices Registered in Panel"
+    val panelDeviceNotesHint: String = if (isArabic) "ملاحظة أو اسم العميل (اختياري)" else "Device / Customer Note (Optional)"
+    val panelActivatedSuccessMsg: String = if (isArabic) "تم التفعيل وجلب بيانات الاشتراك بنجاح!" else "Activated and connected subscription successfully!"
+    val panelNotFoundMsg: String = if (isArabic) "لم يتم العثور على اشتراك مطابق لرقم الماك ومفتاح التفعيل هذا في اللوحة أو الرابط الخارجي." else "No matching subscription found for this MAC & Activation Key."
+    val panelPushSuccessMsg: String = if (isArabic) "تم حفظ الجهاز وإرساله إلى رابط لوحة التحكم بنجاح!" else "Device saved and pushed to the online panel!"
+    val panelUseThisDeviceButton: String = if (isArabic) "استخدام ماك ومفتاح هذا الجهاز" else "Fill This Device MAC & Key"
+
     override fun equals(other: Any?): Boolean =
         this === other || (other is PlexoStrings && other.isArabic == isArabic)
 

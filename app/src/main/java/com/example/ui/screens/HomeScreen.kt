@@ -234,6 +234,11 @@ fun HomeScreen(
     val setSportsWindow: (Int) -> Unit = { next ->
         if (cursorState != null) cursorState.selectedSportsWindow = next else localSportsWindow = next
     }
+    var localTournamentLeague by remember { mutableStateOf(cursorState?.selectedTournamentLeague ?: "ALL") }
+    val selectedTournamentLeague = cursorState?.selectedTournamentLeague ?: localTournamentLeague
+    val setTournamentLeague: (String) -> Unit = { next ->
+        if (cursorState != null) cursorState.selectedTournamentLeague = next else localTournamentLeague = next
+    }
     var selectedBroadcastEvent by remember { mutableStateOf<WorldSportsEvent?>(null) }
     var topToolsExpanded by remember { mutableStateOf(false) }
 
@@ -826,6 +831,31 @@ fun HomeScreen(
                     }
                     if (base.isEmpty() && selectedSportsWindow != 0) categoryScopedEvents else base
                 }
+                val availableTournaments = remember(filteredSports) {
+                    val map = LinkedHashMap<String, Int>()
+                    for (ev in filteredSports) {
+                        val league = ev.leagueName.trim().ifBlank { continue }
+                        map[league] = (map[league] ?: 0) + 1
+                    }
+                    map.entries.map { it.key to it.value }
+                }
+                LaunchedEffect(availableTournaments) {
+                    if (selectedTournamentLeague != "ALL" && availableTournaments.none { it.first == selectedTournamentLeague }) {
+                        setTournamentLeague("ALL")
+                    }
+                }
+                val tournamentScopedSports = remember(filteredSports, selectedTournamentLeague) {
+                    if (selectedTournamentLeague == "ALL") filteredSports
+                    else filteredSports.filter { it.leagueName.trim() == selectedTournamentLeague }
+                }
+                val groupedByTournament = remember(tournamentScopedSports) {
+                    val groups = LinkedHashMap<String, MutableList<WorldSportsEvent>>()
+                    for (ev in tournamentScopedSports) {
+                        val key = ev.leagueName.trim().ifBlank { strings.allTournamentsLabel }
+                        groups.getOrPut(key) { mutableListOf() }.add(ev)
+                    }
+                    groups.entries.map { it.key to it.value.toList() }
+                }
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MidnightSurface.copy(alpha = 0.94f)),
                     border = BorderStroke(1.2.dp, ElectricSky.copy(alpha = 0.55f)),
@@ -867,12 +897,29 @@ fun HomeScreen(
                                             border = BorderStroke(1.dp, LiveEmerald.copy(alpha = 0.6f)),
                                         ) {
                                             Text(
-                                                text = strings.arabAndWorldSportsTag,
+                                                text = strings.googleSportsSourceBadge,
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = LiveEmerald,
                                                 fontWeight = FontWeight.Bold,
                                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                                             )
+                                        }
+                                        val cityText = weatherInfo?.city.orEmpty()
+                                        if (cityText.isNotBlank()) {
+                                            Surface(
+                                                color = ElectricSky.copy(alpha = 0.16f),
+                                                shape = RoundedCornerShape(8.dp),
+                                                border = BorderStroke(1.dp, ElectricSky.copy(alpha = 0.55f)),
+                                                modifier = Modifier.testTag("sports_location_time_badge"),
+                                            ) {
+                                                Text(
+                                                    text = "📍 $cityText",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = ElectricSky,
+                                                    fontWeight = FontWeight.Bold,
+                                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                                )
+                                            }
                                         }
                                     }
                                     Text(
@@ -1048,6 +1095,77 @@ fun HomeScreen(
                             }
                         }
 
+                        // Tournament / Championship Filter Strip
+                        if (availableTournaments.size > 1) {
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.testTag("world_sports_tournament_strip"),
+                            ) {
+                                item(key = "tournament_all") {
+                                    val isAllSelected = selectedTournamentLeague == "ALL"
+                                    val allTag = "sport_tournament_all"
+                                    Surface(
+                                        onClick = {
+                                            rememberHomeFocus(allTag)
+                                            setTournamentLeague("ALL")
+                                        },
+                                        color = if (isAllSelected) RoyalGold else MidnightSurface,
+                                        border = BorderStroke(1.dp, if (isAllSelected) RoyalGold else BorderSubtle),
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .rememberPageFocus(allTag, activeRestoreKey, restoreFocusRequester, rememberHomeFocus)
+                                            .tvFocusHighlight(RoundedCornerShape(10.dp))
+                                            .testTag(allTag),
+                                    ) {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                        ) {
+                                            Text(
+                                                text = strings.allTournamentsLabel,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = if (isAllSelected) ObsidianBlack else TextPrimary,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                            )
+                                        }
+                                    }
+                                }
+                                itemsIndexed(availableTournaments, key = { idx, item -> "tour_${idx}_${item.first}" }) { idx, (leagueTitle, matchCount) ->
+                                    val isTourSelected = selectedTournamentLeague == leagueTitle
+                                    val tourTag = "sport_tournament_$idx"
+                                    Surface(
+                                        onClick = {
+                                            rememberHomeFocus(tourTag)
+                                            setTournamentLeague(leagueTitle)
+                                        },
+                                        color = if (isTourSelected) RoyalGold else ElevatedSlate,
+                                        border = BorderStroke(1.dp, if (isTourSelected) RoyalGold else BorderSubtle),
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .rememberPageFocus(tourTag, activeRestoreKey, restoreFocusRequester, rememberHomeFocus)
+                                            .tvFocusHighlight(RoundedCornerShape(10.dp))
+                                            .testTag(tourTag),
+                                    ) {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                        ) {
+                                            Text(
+                                                text = "$leagueTitle ($matchCount)",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = if (isTourSelected) ObsidianBlack else TextPrimary,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
                         when {
                             isLoadingSportsEvents && filteredSports.isEmpty() -> {
                                 Row(
@@ -1122,11 +1240,51 @@ fun HomeScreen(
                                 val followedIdsSet = remember(followedTeams) {
                                     followedTeams.map { "${it.leagueSlug}_${it.teamId}" }.toSet()
                                 }
-                                LazyRow(
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    modifier = Modifier.testTag("world_sports_events_row"),
-                                ) {
-                                    items(filteredSports, key = { it.id }) { event ->
+                                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    groupedByTournament.forEachIndexed { groupIdx, (tournamentTitle, groupEvents) ->
+                                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .testTag("tournament_header_$groupIdx"),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.EmojiEvents,
+                                                    contentDescription = null,
+                                                    tint = RoyalGold,
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                                Text(
+                                                    text = tournamentTitle,
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    color = RoyalGold,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f, fill = false),
+                                                )
+                                                Surface(
+                                                    color = ElectricSky.copy(alpha = 0.16f),
+                                                    shape = RoundedCornerShape(6.dp),
+                                                ) {
+                                                    Text(
+                                                        text = "${groupEvents.size}",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = ElectricSky,
+                                                        fontWeight = FontWeight.Bold,
+                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                    )
+                                                }
+                                            }
+                                            LazyRow(
+                                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                                modifier = Modifier.testTag(
+                                                    if (groupIdx == 0) "world_sports_events_row" else "world_sports_row_$groupIdx"
+                                                ),
+                                            ) {
+                                                items(groupEvents, key = { it.id }) { event ->
                                         val statusColor = when {
                                             event.isLiveNow -> PlexoCrimson
                                             event.isCompleted -> LiveEmerald
@@ -1520,6 +1678,9 @@ fun HomeScreen(
                                                         maxLines = 1,
                                                         overflow = TextOverflow.Ellipsis,
                                                     )
+                                                }
+                                            }
+                                        }
                                                 }
                                             }
                                         }

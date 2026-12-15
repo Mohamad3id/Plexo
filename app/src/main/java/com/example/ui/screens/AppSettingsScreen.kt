@@ -167,6 +167,8 @@ fun AppSettingsScreen(
     appUpdateInfo: AppUpdateInfo? = null,
     isCheckingAppUpdate: Boolean = false,
     appUpdateStatusMessage: String? = null,
+    deviceMacAddress: String = "",
+    deviceActivationKey: String = "",
     cursorState: SettingsCursorState = remember { SettingsCursorState() },
     onCheckForAppUpdate: () -> Unit = {},
     onOpenAppUpdateDialog: () -> Unit = {},
@@ -175,6 +177,7 @@ fun AppSettingsScreen(
     onOpenProfileDetails: () -> Unit,
     onOpenDownloads: () -> Unit,
     onOpenQrPairing: () -> Unit,
+    onOpenControlPanel: () -> Unit = {},
     onOpenShareAppQr: () -> Unit = {},
     onSaveCategoryConfigs: (MediaType, List<Pair<String, Boolean>>) -> Unit,
     onResetCategoryConfigs: (MediaType) -> Unit,
@@ -654,6 +657,28 @@ fun AppSettingsScreen(
                             Icon(Icons.Default.Share, contentDescription = null, tint = LiveEmerald)
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(strings.qrShareAppTitle, color = LiveEmerald, fontWeight = FontWeight.Bold)
+                        }
+
+                        OutlinedButton(
+                            onClick = onOpenControlPanel,
+                            border = BorderStroke(1.dp, ElectricSky.copy(alpha = 0.75f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .rememberPageFocus("settings_control_panel_button", restoreSecKey, secFocusRequester, rememberSecFocus)
+                                .tvFocusHighlight(RoundedCornerShape(24.dp))
+                                .testTag("settings_control_panel_button"),
+                        ) {
+                            Icon(Icons.Default.Tune, contentDescription = null, tint = ElectricSky)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            val suffix = if (deviceMacAddress.isNotBlank()) " • $deviceMacAddress ($deviceActivationKey)" else ""
+                            Text(
+                                text = "${strings.openControlPanelAction}$suffix",
+                                color = ElectricSky,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
                 }
