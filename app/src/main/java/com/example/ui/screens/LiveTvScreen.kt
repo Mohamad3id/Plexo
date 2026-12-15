@@ -66,6 +66,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -698,14 +699,15 @@ fun LiveTvScreen(
                                             val firstInBouquet = when (key) {
                                                 favFilterKey -> visibleChannels.firstOrNull { it.id in favoriteIds }
                                                 strings.allLabel -> visibleChannels.firstOrNull()
-                                                else -> channels.firstOrNull { it.categoryName.trim() == key }
+                                                else -> visibleChannels.firstOrNull { it.categoryName.trim() == key }
                                             }
-                                            if (firstInBouquet != null && firstInBouquet.id != previewChannelId) {
-                                                previewChannelId = firstInBouquet.id
+                                            previewChannelId = firstInBouquet?.id
+                                            if (firstInBouquet != null) {
+                                                onPreviewChannelChanged(firstInBouquet)
                                             }
                                             bouquetSwitchNonce++
                                             liveScrollScope.launch {
-                                                runCatching { channelListState.scrollToItem(0) }
+                                                runCatching { channelListState.scrollToItem(0, 0) }
                                             }
                                         }
                                     },
@@ -804,8 +806,16 @@ fun LiveTvScreen(
                                 )
                             }
                         } else {
+                            val activeChannelListState = if (bouquetSwitchNonce == 0) {
+                                channelListState
+                            } else {
+                                remember(selectedCategory, bouquetSwitchNonce) {
+                                    LazyListState(firstVisibleItemIndex = 0, firstVisibleItemScrollOffset = 0)
+                                }
+                            }
+                            key(selectedCategory, bouquetSwitchNonce) {
                             LazyColumn(
-                                state = channelListState,
+                                state = activeChannelListState,
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier
@@ -828,6 +838,11 @@ fun LiveTvScreen(
                                         Surface(
                                             onClick = {
                                                 rememberLiveFocus(chFocusKey)
+                                                if (bouquetSwitchNonce > 0) {
+                                                    liveScrollScope.launch {
+                                                        runCatching { channelListState.scrollToItem(idx.coerceAtLeast(0)) }
+                                                    }
+                                                }
                                                 if (previewChannelId == ch.id) {
                                                     openFullscreenChannel(ch)
                                                 } else {
@@ -921,6 +936,7 @@ fun LiveTvScreen(
                                         }
                                     }
                                 }
+                            }
                             }
                         }
                     }

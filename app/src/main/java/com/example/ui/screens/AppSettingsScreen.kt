@@ -712,6 +712,7 @@ fun AppSettingsScreen(
                                     PlexoAppTheme.KIDS_WONDERLAND -> "🧸"
                                     PlexoAppTheme.SPORTS_ARENA -> "🏆"
                                     PlexoAppTheme.SYMBOL_VERTICAL -> "◈"
+                                    PlexoAppTheme.MODERN_CINEMA -> "🎞️"
                                 }
                                 val navBadge = when (spec.navPlacement) {
                                     ThemeNavPlacement.TOP_PILL -> if (strings.isArabic) "⬆️ علوي" else "⬆️ Top"

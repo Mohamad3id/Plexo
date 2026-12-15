@@ -365,4 +365,5 @@ enum class PlexoAppTheme {
     KIDS_WONDERLAND,
     SPORTS_ARENA,
     SYMBOL_VERTICAL,
+    MODERN_CINEMA,
 }

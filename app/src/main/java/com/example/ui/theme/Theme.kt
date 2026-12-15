@@ -591,7 +591,45 @@ object PlexoThemeCatalog {
         iconOnlyNavButtons = true,
     )
 
+    val modernCinema = PlexoThemeSpec(
+        id = PlexoAppTheme.MODERN_CINEMA,
+        titleAr = "سينما مودرن عصرية (Modern Cinema)",
+        titleEn = "Modern Cinema Noir",
+        shapeStyleAr = "شريط عائم • عرض سينمائي عريض وأضواء ليزر",
+        shapeStyleEn = "Bottom Float • Neo-Noir IMAX Widescreen",
+        navPlacement = ThemeNavPlacement.BOTTOM_FLOAT_BAR,
+        iconStyle = ThemeIconStyle.OUTLINED_FRAME,
+        homeLayout = ThemeHomeLayout.SPOTLIGHT_SPLIT,
+        cardStyle = ThemeCardStyle.WIDESCREEN_CINEMA,
+        heroStyle = ThemeHeroStyle.FULL_BLEED_BANNER,
+        obsidianBlack = Color(0xFF07070D),
+        midnightSurface = Color(0xFF10101C),
+        elevatedSlate = Color(0xFF19192B),
+        surfaceHighlight = Color(0xFF25253E),
+        primary = Color(0xFFFF3366),
+        primaryDark = Color(0xFFC81E4C),
+        secondary = Color(0xFFFFC145),
+        tertiary = Color(0xFF5CE1E6),
+        emerald = Color(0xFF14E0A8),
+        sky = Color(0xFF67E8F9),
+        textPrimary = Color(0xFFF9FAFB),
+        textSecondary = Color(0xFFBCC3D9),
+        textMuted = Color(0xFF727A96),
+        borderSubtle = Color(0xFF2F3152),
+        errorRose = Color(0xFFFF4D6D),
+        warningAmber = Color(0xFFFFB703),
+        shapes = Shapes(
+            small = RoundedCornerShape(10.dp),
+            medium = RoundedCornerShape(16.dp),
+            large = RoundedCornerShape(22.dp),
+            extraLarge = RoundedCornerShape(28.dp),
+        ),
+        badgeLabel = "IMAX 4K",
+        brandGlowTop = Color(0xFFFF3366),
+    )
+
     val allThemes: List<PlexoThemeSpec> = listOf(
+        modernCinema,
         netflixCinema,
         primeVideo,
         shahidVip,
@@ -608,6 +646,7 @@ object PlexoThemeCatalog {
     )
 
     fun resolve(theme: PlexoAppTheme): PlexoThemeSpec = when (theme) {
+        PlexoAppTheme.MODERN_CINEMA -> modernCinema
         PlexoAppTheme.NETFLIX_CINEMA -> netflixCinema
         PlexoAppTheme.PRIME_VIDEO -> primeVideo
         PlexoAppTheme.SHAHID_VIP -> shahidVip

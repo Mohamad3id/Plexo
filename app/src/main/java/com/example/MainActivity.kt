@@ -113,6 +113,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.update.InAppUpdateState
 import com.example.model.AppLanguage
+import com.example.model.CatalogQuickFilter
+import com.example.model.CatalogSortMode
 import com.example.model.CategoryOrderHelper
 import com.example.model.MediaType
 import com.example.model.PicturePreset
@@ -412,6 +414,28 @@ fun PlexoRootApp(
         searchInitialType = null
         searchCursorState.reset()
     }
+    val navigateToTab: (PlexoTab) -> Unit = { targetTab ->
+        showSearchScreen = false
+        searchInitialType = null
+        when (targetTab) {
+            PlexoTab.MOVIES -> {
+                movieCursorState.reset(defaultShowSideCategories = true)
+                movieCursorState.sortMode = CatalogSortMode.LATEST_ADDED
+                movieCursorState.quickFilter = CatalogQuickFilter.ALL
+                movieCursorState.lastFocusedKey = "cat_${strings.allLabel}"
+                viewModel.setLastMovieCategory(strings.allLabel)
+            }
+            PlexoTab.SERIES -> {
+                seriesCursorState.reset(defaultShowSideCategories = true)
+                seriesCursorState.sortMode = CatalogSortMode.LATEST_ADDED
+                seriesCursorState.quickFilter = CatalogQuickFilter.ALL
+                seriesCursorState.lastFocusedKey = "cat_${strings.allLabel}"
+                viewModel.setLastSeriesCategory(strings.allLabel)
+            }
+            else -> Unit
+        }
+        currentTab = targetTab
+    }
 
     val unlockedVisibleCatalog = remember(visibleCatalog, lockedCategories, unlockedCategories) {
         if (lockedCategories.isEmpty()) {
@@ -585,8 +609,7 @@ fun PlexoRootApp(
                     showSettingsScreen = false
                     showDownloadsScreen = false
                     showProfileDetailsScreen = false
-                    showSearchScreen = false
-                    currentTab = PlexoTab.LIVE
+                    navigateToTab(PlexoTab.LIVE)
                 }
             }
             RemoteColorAction.OPEN_MOVIES -> {
@@ -596,8 +619,7 @@ fun PlexoRootApp(
                     showSettingsScreen = false
                     showDownloadsScreen = false
                     showProfileDetailsScreen = false
-                    showSearchScreen = false
-                    currentTab = PlexoTab.MOVIES
+                    navigateToTab(PlexoTab.MOVIES)
                 }
             }
             RemoteColorAction.OPEN_SERIES -> {
@@ -607,8 +629,7 @@ fun PlexoRootApp(
                     showSettingsScreen = false
                     showDownloadsScreen = false
                     showProfileDetailsScreen = false
-                    showSearchScreen = false
-                    currentTab = PlexoTab.SERIES
+                    navigateToTab(PlexoTab.SERIES)
                 }
             }
             RemoteColorAction.OPEN_FAVORITES -> {
@@ -618,8 +639,7 @@ fun PlexoRootApp(
                     showSettingsScreen = false
                     showDownloadsScreen = false
                     showProfileDetailsScreen = false
-                    showSearchScreen = false
-                    currentTab = PlexoTab.FAVORITES
+                    navigateToTab(PlexoTab.FAVORITES)
                 }
             }
             RemoteColorAction.TOGGLE_FAVORITE -> {
@@ -1262,11 +1282,7 @@ fun PlexoRootApp(
                         icon = tab.icon,
                         selected = !showSearchScreen && currentTab == tab,
                         testTag = tab.testTag,
-                        onClick = {
-                            showSearchScreen = false
-                            searchInitialType = null
-                            currentTab = tab
-                        },
+                        onClick = { navigateToTab(tab) },
                     )
                 }
 
@@ -1291,11 +1307,7 @@ fun PlexoRootApp(
                                     PlexoTab.entries.forEach { tab ->
                                         NavigationBarItem(
                                             selected = !showSearchScreen && currentTab == tab,
-                                            onClick = {
-                                                showSearchScreen = false
-                                                searchInitialType = null
-                                                currentTab = tab
-                                            },
+                                            onClick = { navigateToTab(tab) },
                                             icon = { Icon(tab.icon, contentDescription = tabLabels[tab]) },
                                             label = { Text(tabLabels[tab].orEmpty(), maxLines = 1) },
                                             colors = NavigationBarItemDefaults.colors(
@@ -1371,11 +1383,7 @@ fun PlexoRootApp(
                                         val isTabSelected = !showSearchScreen && currentTab == tab
                                         NavigationRailItem(
                                             selected = isTabSelected,
-                                            onClick = {
-                                                showSearchScreen = false
-                                                searchInitialType = null
-                                                currentTab = tab
-                                            },
+                                            onClick = { navigateToTab(tab) },
                                             icon = {
                                                 if (iconOnlyRail) {
                                                     ThemeArtworkBadge(
@@ -1479,10 +1487,10 @@ fun PlexoRootApp(
                                         onResumeHistory = { entry -> viewModel.playFromHistory(entry) },
                                         onToggleFavorite = viewModel::toggleFavorite,
                                         onOpenSmartSearch = { openSmartSearch(null) },
-                                        onSeeAllLive = { currentTab = PlexoTab.LIVE },
-                                        onSeeAllMovies = { currentTab = PlexoTab.MOVIES },
-                                        onSeeAllSeries = { currentTab = PlexoTab.SERIES },
-                                        onOpenFavorites = { currentTab = PlexoTab.FAVORITES },
+                                        onSeeAllLive = { navigateToTab(PlexoTab.LIVE) },
+                                        onSeeAllMovies = { navigateToTab(PlexoTab.MOVIES) },
+                                        onSeeAllSeries = { navigateToTab(PlexoTab.SERIES) },
+                                        onOpenFavorites = { navigateToTab(PlexoTab.FAVORITES) },
                                         onOpenQrPairing = { openQrModal(QrSheetTab.PAIR_SHOW) },
                                         onOpenShareAppQr = { openQrModal(QrSheetTab.SHARE_APP) },
                                         onOpenSpeedTest = { showSpeedTestScreen = true },

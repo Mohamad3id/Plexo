@@ -514,12 +514,13 @@ class ExampleUnitTest {
 
     @Test
     fun appThemesCatalog_providesTwelveDistinctStreamingPalettesAndShapes() {
-        assertEquals(13, PlexoAppTheme.entries.size)
+        assertEquals(14, PlexoAppTheme.entries.size)
         assertEquals(PlexoAppTheme.entries.toSet(), PlexoThemeCatalog.allThemes.map { it.id }.toSet())
         val primaries = PlexoThemeCatalog.allThemes.map { it.primary }.toSet()
         val shapesSet = PlexoThemeCatalog.allThemes.map { it.shapes.medium }.toSet()
-        assertTrue(primaries.size >= 8)
+        assertTrue(primaries.size >= 9)
         assertTrue(shapesSet.size >= 4)
+        assertEquals("IMAX 4K", PlexoThemeCatalog.modernCinema.badgeLabel)
         assertEquals("N • 4K", PlexoThemeCatalog.netflixCinema.badgeLabel)
         assertEquals("PRIME", PlexoThemeCatalog.primeVideo.badgeLabel)
         assertEquals("VIP", PlexoThemeCatalog.shahidVip.badgeLabel)
@@ -1816,7 +1817,7 @@ class ExampleUnitTest {
     @Test
     fun allThirteenThemes_haveDistinctCardStylesHeroStylesAndBackgroundWorlds() {
         val themes = com.example.ui.theme.PlexoThemeCatalog.allThemes
-        assertEquals(13, themes.size)
+        assertEquals(14, themes.size)
         assertEquals(
             com.example.ui.theme.ThemeCardStyle.entries.toSet(),
             themes.map { it.cardStyle }.toSet(),
@@ -1825,8 +1826,13 @@ class ExampleUnitTest {
             com.example.ui.theme.ThemeHeroStyle.entries.toSet(),
             themes.map { it.heroStyle }.toSet(),
         )
-        assertTrue(themes.map { it.obsidianBlack }.toSet().size >= 11)
+        assertTrue(themes.map { it.obsidianBlack }.toSet().size >= 12)
         assertTrue(themes.map { Triple(it.navPlacement, it.cardStyle, it.heroStyle) }.toSet().size >= 10)
+        val cursor = CatalogCursorState()
+        assertEquals(CatalogSortMode.LATEST_ADDED, cursor.sortMode)
+        cursor.sortMode = CatalogSortMode.ALPHABETICAL
+        cursor.reset()
+        assertEquals(CatalogSortMode.LATEST_ADDED, cursor.sortMode)
     }
 
     @Test

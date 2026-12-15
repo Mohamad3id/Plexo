@@ -91,7 +91,7 @@ class CatalogCursorState(defaultShowSideCategories: Boolean = true) {
     val favRowState = LazyListState()
     val latestRowState = LazyListState()
     var showSideCategories by mutableStateOf(defaultShowSideCategories)
-    var sortMode by mutableStateOf(CatalogSortMode.SERVER_ORDER)
+    var sortMode by mutableStateOf(CatalogSortMode.LATEST_ADDED)
     var quickFilter by mutableStateOf(CatalogQuickFilter.ALL)
     var originFilter by mutableStateOf(OriginRegion.ALL)
     var genreFilter by mutableStateOf("ALL")
@@ -101,7 +101,7 @@ class CatalogCursorState(defaultShowSideCategories: Boolean = true) {
 
     fun reset(defaultShowSideCategories: Boolean = true) {
         showSideCategories = defaultShowSideCategories
-        sortMode = CatalogSortMode.SERVER_ORDER
+        sortMode = CatalogSortMode.LATEST_ADDED
         quickFilter = CatalogQuickFilter.ALL
         originFilter = OriginRegion.ALL
         genreFilter = "ALL"
