@@ -57,6 +57,11 @@ data class XtreamVodRichDetails(
     val trailerUrl: String = "",
 )
 
+data class XtreamSeriesRichResult(
+    val details: XtreamVodRichDetails?,
+    val episodes: List<EpisodeEntity>,
+)
+
 class XtreamClient {
     companion object {
         private val relaxedJson = Json { ignoreUnknownKeys = true }
@@ -767,8 +772,8 @@ class XtreamClient {
                                 streamUrl = resolvedVodUrl,
                                 posterUrl = poster,
                                 backdropUrl = poster,
-                                overview = vodPlot.ifBlank { "$catName • $quality" },
-                                overviewAr = if (vodPlot.any { ch -> ch in '\u0600'..'\u06FF' }) vodPlot else "$catName • الجودة: $quality",
+                                overview = vodPlot,
+                                overviewAr = if (vodPlot.any { ch -> ch in '\u0600'..'\u06FF' }) vodPlot else "",
                                 genresCsv = genresCsv,
                                 year = year,
                                 rating = rating.coerceIn(1.0, 10.0),
@@ -847,7 +852,7 @@ class XtreamClient {
                                 streamUrl = "",
                                 posterUrl = cover,
                                 backdropUrl = cover,
-                                overview = plot.ifBlank { "$catName • $quality" },
+                                overview = plot,
                                 overviewAr = if (plot.any { ch -> ch in '\u0600'..'\u06FF' }) plot else "",
                                 genresCsv = genre,
                                 year = year,
@@ -1038,13 +1043,13 @@ class XtreamClient {
         }
     }
 
-    suspend fun fetchSeriesEpisodes(
+    suspend fun fetchSeriesDetailsAndEpisodes(
         serverId: Long,
         rawServerUrl: String,
         username: String,
         password: String,
         seriesId: String,
-    ): List<EpisodeEntity> = withContext(Dispatchers.IO) {
+    ): XtreamSeriesRichResult = withContext(Dispatchers.IO) {
         try {
             val baseUrl = normalizeBaseUrl(rawServerUrl)
             val encUser = encodeParam(username)
@@ -1052,8 +1057,9 @@ class XtreamClient {
             val pathUser = encodePathSegment(username)
             val pathPass = encodePathSegment(password)
             val rawBody = fetchRaw("$baseUrl/player_api.php?username=$encUser&password=$encPass&action=get_series_info&series_id=$seriesId")
-                ?: return@withContext emptyList()
-            parseSeriesEpisodesRaw(
+                ?: return@withContext XtreamSeriesRichResult(null, emptyList())
+            val details = parseSeriesDetailsRaw(rawBody)
+            val eps = parseSeriesEpisodesRaw(
                 rawJson = rawBody,
                 serverId = serverId,
                 baseUrl = baseUrl,
@@ -1061,9 +1067,85 @@ class XtreamClient {
                 pathPass = pathPass,
                 seriesId = seriesId,
             )
+            XtreamSeriesRichResult(details = details, episodes = eps)
         } catch (_: Exception) {
-            emptyList()
+            XtreamSeriesRichResult(null, emptyList())
         }
+    }
+
+    suspend fun fetchSeriesEpisodes(
+        serverId: Long,
+        rawServerUrl: String,
+        username: String,
+        password: String,
+        seriesId: String,
+    ): List<EpisodeEntity> = fetchSeriesDetailsAndEpisodes(
+        serverId = serverId,
+        rawServerUrl = rawServerUrl,
+        username = username,
+        password = password,
+        seriesId = seriesId,
+    ).episodes
+
+    internal fun parseSeriesDetailsRaw(rawJson: String): XtreamVodRichDetails? {
+        if (rawJson.isBlank()) return null
+        return runCatching {
+            val root = relaxedJson.parseToJsonElement(rawJson) as? JsonObject ?: return null
+            val info = root["info"] as? JsonObject ?: return null
+
+            fun JsonObject.cleanStr(key: String): String {
+                val prim = this[key] as? JsonPrimitive ?: return ""
+                val v = prim.contentOrNull?.trim().orEmpty()
+                return if (v.isEmpty() || v.equals("null", ignoreCase = true)) "" else v
+            }
+
+            val backdrop = when (val bEl = info["backdrop_path"]) {
+                is JsonArray -> bEl.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim() }
+                    .firstOrNull { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
+                    .orEmpty()
+                is JsonPrimitive -> bEl.contentOrNull?.trim()
+                    ?.takeUnless { it.equals("null", ignoreCase = true) }
+                    .orEmpty()
+                else -> ""
+            }.ifBlank { info.cleanStr("cover") }
+
+            val rawCast = info.cleanStr("cast")
+                .ifBlank { info.cleanStr("actors") }
+                .ifBlank { info.cleanStr("stars") }
+            val cast = rawCast.split(Regex("[,،|/]"))
+                .map { it.trim() }
+                .filter { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
+            val genres = info.cleanStr("genre")
+                .split(Regex("[,،|/]"))
+                .map { it.trim() }
+                .filter { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
+            val rawTrailer = info.cleanStr("youtube_trailer").ifBlank { info.cleanStr("trailer") }
+            val normalizedTrailer = when {
+                rawTrailer.isBlank() -> ""
+                rawTrailer.startsWith("http://") || rawTrailer.startsWith("https://") -> rawTrailer
+                else -> "https://www.youtube.com/watch?v=$rawTrailer"
+            }
+            val plot = info.cleanStr("plot").ifBlank { info.cleanStr("description") }
+            val year = MediaGroupingUtils.extractYear(
+                info.cleanStr("releaseDate").ifBlank { info.cleanStr("releasedate") }
+            )
+            val rating = info.cleanStr("rating").toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 }
+                ?: ((info.cleanStr("rating_5based").toDoubleOrNull() ?: 0.0) * 2.0).takeIf { it > 0.0 }
+                ?: 0.0
+            val epMins = info.cleanStr("episode_run_time").toIntOrNull()?.takeIf { it > 0 } ?: 45
+
+            XtreamVodRichDetails(
+                overview = plot,
+                cast = cast,
+                director = info.cleanStr("director"),
+                genres = genres,
+                year = year,
+                rating = rating,
+                durationMinutes = epMins,
+                backdropUrl = backdrop,
+                trailerUrl = normalizedTrailer,
+            )
+        }.getOrNull()
     }
 
     internal fun parseSeriesEpisodesRaw(

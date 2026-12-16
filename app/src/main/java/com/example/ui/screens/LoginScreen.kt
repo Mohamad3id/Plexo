@@ -746,14 +746,31 @@ fun LoginScreen(
                                                         )
                                                     }
                                                 }
-                                                IconButton(
-                                                    onClick = onRegenerateActivationKey,
-                                                    modifier = Modifier
-                                                        .size(48.dp)
-                                                        .tvFocusHighlight(CircleShape)
-                                                        .testTag("login_regenerate_key_button"),
-                                                ) {
-                                                    Icon(Icons.Default.Refresh, contentDescription = strings.regenerateKeyAction, tint = RoyalGold, modifier = Modifier.size(18.dp))
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    IconButton(
+                                                        onClick = {
+                                                            if (deviceActivationKey.isNotBlank()) {
+                                                                val idText = "MAC: $deviceMacAddress | Key: $deviceActivationKey"
+                                                                clipboardManager.setText(AnnotatedString(idText))
+                                                                Toast.makeText(context, strings.copiedFeedback, Toast.LENGTH_SHORT).show()
+                                                            }
+                                                        },
+                                                        modifier = Modifier
+                                                            .size(48.dp)
+                                                            .tvFocusHighlight(CircleShape)
+                                                            .testTag("login_copy_key_button"),
+                                                    ) {
+                                                        Icon(Icons.Default.ContentCopy, contentDescription = strings.copyAction, tint = LiveEmerald, modifier = Modifier.size(18.dp))
+                                                    }
+                                                    IconButton(
+                                                        onClick = onRegenerateActivationKey,
+                                                        modifier = Modifier
+                                                            .size(48.dp)
+                                                            .tvFocusHighlight(CircleShape)
+                                                            .testTag("login_regenerate_key_button"),
+                                                    ) {
+                                                        Icon(Icons.Default.Refresh, contentDescription = strings.regenerateKeyAction, tint = RoyalGold, modifier = Modifier.size(18.dp))
+                                                    }
                                                 }
                                             }
                                         }

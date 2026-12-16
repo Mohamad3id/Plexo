@@ -395,6 +395,7 @@ object ControlPanelService {
             serverUrl = params["serverUrl"].orEmpty(),
             username = params["username"].orEmpty(),
             password = params["password"].orEmpty(),
+            activationCode = params["activationCode"].orEmpty(),
             m3uUrl = params["m3uUrl"].orEmpty(),
             notes = params["notes"].orEmpty(),
             updatedAtMs = System.currentTimeMillis(),
@@ -466,15 +467,17 @@ object ControlPanelService {
 
     private fun buildWebPanelHtml(deviceMac: String, deviceKey: String, isArabic: Boolean): String {
         val dir = if (isArabic) "rtl" else "ltr"
-        val title = if (isArabic) "لوحة تحكم Plexo • التفعيل عبر MAC" else "Plexo Control Panel • MAC Activation"
-        val heading = if (isArabic) "🖥️ لوحة تحكم Plexo لإضافة الاشتراكات" else "🖥️ Plexo Device Control Panel"
-        val sub = if (isArabic) "أضف السيرفر أو M3U لأي جهاز عبر رقم الماك ومفتاح التفعيل" else "Bind server or M3U credentials by App MAC Address & Activation Key"
+        val title = if (isArabic) "لوحة تحكم Plexo الموحدة • التفعيل عبر MAC" else "Plexo Unified Control Panel • MAC Activation"
+        val heading = if (isArabic) "🖥️ لوحة تحكم Plexo الموحدة بـ MAC" else "🖥️ Plexo Unified MAC Control Panel"
+        val sub = if (isArabic) "استلم رقم الماك ومفتاح التفعيل وأدخل أو عدّل اشتراك المشترك فوراً" else "Receive subscriber MAC + Activation Key and provision or edit subscriptions"
         val macLbl = if (isArabic) "رقم الماك (MAC Address)" else "MAC Address"
         val keyLbl = if (isArabic) "مفتاح التفعيل" else "Activation Key"
         val methodLbl = if (isArabic) "نوع الاشتراك" else "Subscription Type"
-        val saveLbl = if (isArabic) "حفظ وتفعيل الجهاز" else "Save & Activate Device"
+        val saveLbl = if (isArabic) "حفظ وتفعيل المشترك" else "Save & Activate Subscriber"
         val fillLbl = if (isArabic) "تعبئة هذا الجهاز تلقائياً" else "Use This Screen MAC & Key"
-        val devicesLbl = if (isArabic) "الأجهزة المفعّلة" else "Registered Devices"
+        val devicesLbl = if (isArabic) "الأجهزة والمشتركون المسجّلون" else "Registered Subscribers"
+        val editLbl = if (isArabic) "تعديل" else "Edit"
+        val delLbl = if (isArabic) "حذف" else "Delete"
         return """
 <!doctype html>
 <html dir="$dir">
@@ -484,17 +487,19 @@ object ControlPanelService {
 <title>$title</title>
 <style>
 body{margin:0;background:#0a0b10;color:#f5f6fa;font-family:system-ui,-apple-system,sans-serif;padding:20px}
-.wrap{max-width:720px;margin:0 auto;display:grid;gap:16px}
+.wrap{max-width:740px;margin:0 auto;display:grid;gap:16px}
 .card{background:#151822;border:1px solid #2b3145;border-radius:16px;padding:18px}
 h1{margin:0 0 6px;color:#ffd166;font-size:22px}
 .sub{margin:0;color:#9aa3b8;font-size:13px}
 .badge{display:inline-block;background:#1f2536;border:1px solid #38bdf8;color:#38bdf8;padding:6px 10px;border-radius:10px;font-weight:700;font-size:13px;margin:6px 6px 0 0}
 label{display:block;font-size:12px;color:#b8c1d9;margin:10px 0 4px}
 input,select{width:100%;box-sizing:border-box;padding:11px;border-radius:10px;border:1px solid #313952;background:#0e1118;color:#fff;font-size:14px}
-button{cursor:pointer;border:0;border-radius:10px;padding:12px 16px;font-weight:700;font-size:14px}
-.btn-primary{background:#e50914;color:#fff;width:100%;margin-top:14px}
+button{cursor:pointer;border:0;border-radius:10px;padding:10px 14px;font-weight:700;font-size:13px}
+.btn-primary{background:#e50914;color:#fff;width:100%;margin-top:14px;padding:12px 16px;font-size:14px}
 .btn-sec{background:#1e2638;color:#ffd166;border:1px solid #ffd166;margin-top:8px}
 .item{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px;border-radius:10px;background:#0e1118;border:1px solid #252b3d;margin-top:8px}
+.actions{display:flex;gap:6px}
+.edit{background:#1e3a5f;color:#7dd3fc;padding:6px 10px;font-size:12px}
 .del{background:#7f1d1d;color:#fecaca;padding:6px 10px;font-size:12px}
 #status{margin-top:10px;font-size:13px;color:#34d399;font-weight:700}
 </style>
@@ -520,12 +525,14 @@ button{cursor:pointer;border:0;border-radius:10px;padding:12px 16px;font-weight:
       <select id="method" onchange="toggleFields()">
         <option value="USERNAME_PASSWORD">User & Password</option>
         <option value="XTREAM_SERVER">Xtream URL + User + Pass</option>
+        <option value="ACTIVATION_CODE_12">12-Digit Activation Code</option>
         <option value="M3U_PLAYLIST">M3U / M3U8 URL</option>
       </select>
       <label>Server Name</label>
       <input id="srvName" placeholder="Plexo VIP"/>
       <div id="urlWrap"><label>Server URL</label><input id="srvUrl" placeholder="http://host:8080"/></div>
       <div id="userWrap"><label>Username</label><input id="user"/><label>Password</label><input id="pass" type="password"/></div>
+      <div id="codeWrap" style="display:none"><label>12-Digit Code</label><input id="actCode" placeholder="123456789012"/></div>
       <div id="m3uWrap" style="display:none"><label>M3U URL</label><input id="m3u" placeholder="https://.../playlist.m3u"/></div>
       <label>Notes</label>
       <input id="notes"/>
@@ -539,20 +546,39 @@ button{cursor:pointer;border:0;border-radius:10px;padding:12px 16px;font-weight:
   </div>
 </div>
 <script>
+let cachedDevices=[];
 function fillThisDevice(){document.getElementById('mac').value='$deviceMac';document.getElementById('key').value='$deviceKey';}
 function toggleFields(){
   var m=document.getElementById('method').value;
   document.getElementById('m3uWrap').style.display=(m==='M3U_PLAYLIST')?'block':'none';
-  document.getElementById('userWrap').style.display=(m==='M3U_PLAYLIST')?'none':'block';
+  document.getElementById('codeWrap').style.display=(m==='ACTIVATION_CODE_12')?'block':'none';
+  document.getElementById('userWrap').style.display=(m==='USERNAME_PASSWORD'||m==='XTREAM_SERVER')?'block':'none';
   document.getElementById('urlWrap').style.display=(m==='XTREAM_SERVER')?'block':'none';
+}
+function editDev(idx){
+  var d=cachedDevices[idx]; if(!d) return;
+  document.getElementById('mac').value=d.macAddress||'';
+  document.getElementById('key').value=d.activationKey||'';
+  document.getElementById('method').value=d.authMethod||'USERNAME_PASSWORD';
+  document.getElementById('srvName').value=d.serverName||'';
+  document.getElementById('srvUrl').value=d.serverUrl||'';
+  document.getElementById('user').value=d.username||'';
+  document.getElementById('pass').value=d.password||'';
+  document.getElementById('actCode').value=d.activationCode||'';
+  document.getElementById('m3u').value=d.m3uUrl||'';
+  document.getElementById('notes').value=d.notes||'';
+  toggleFields();
+  window.scrollTo({top:0,behavior:'smooth'});
 }
 async function loadDevices(){
   const r=await fetch('/api/devices'); const arr=await r.json();
+  cachedDevices=arr||[];
   const el=document.getElementById('list'); el.innerHTML='';
-  arr.forEach(d=>{
+  cachedDevices.forEach((d,idx)=>{
     const div=document.createElement('div'); div.className='item';
-    div.innerHTML='<div><b>'+d.macAddress+'</b> ('+d.activationKey+')<br><small>'+(d.serverName||d.authMethod)+'</small></div>'
-      +'<button class="del" onclick="delDev(\''+encodeURIComponent(d.macAddress)+'\')">Delete</button>';
+    div.innerHTML='<div><b>'+d.macAddress+'</b> ('+d.activationKey+')<br><small>'+(d.serverName||d.authMethod)+(d.notes?' • '+d.notes:'')+'</small></div>'
+      +'<div class="actions"><button type="button" class="edit" onclick="editDev('+idx+')">$editLbl</button>'
+      +'<button type="button" class="del" onclick="delDev(\''+encodeURIComponent(d.macAddress)+'\')">$delLbl</button></div>';
     el.appendChild(div);
   });
 }
@@ -567,6 +593,7 @@ async function submitForm(e){
     serverUrl:document.getElementById('srvUrl').value,
     username:document.getElementById('user').value,
     password:document.getElementById('pass').value,
+    activationCode:document.getElementById('actCode').value,
     m3uUrl:document.getElementById('m3u').value,
     notes:document.getElementById('notes').value
   };

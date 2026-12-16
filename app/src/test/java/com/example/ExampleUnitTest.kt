@@ -1970,7 +1970,104 @@ class ExampleUnitTest {
         val enStrings = com.example.localization.resolveStrings(com.example.model.AppLanguage.ENGLISH)
         assertTrue(arStrings.allTournamentsLabel.isNotBlank() && enStrings.allTournamentsLabel.isNotBlank())
         assertTrue(arStrings.macAddressLabel.isNotBlank() && enStrings.activationKeyLabel.isNotBlank())
+        assertTrue(arStrings.screensaverTitle.isNotBlank() && enStrings.screensaverTitle.isNotBlank())
+        assertTrue(arStrings.aiSearchModeTab.contains("Gemini") && enStrings.aiSearchModeTab.contains("Gemini"))
+    }
+
+    @Test
+    fun syntheticOverviewDetection_andCardGenreBadges_andSeriesInfoParsingWork() {
+        assertTrue(LocalMetadataTranslator.isSyntheticOverview("أفلام أكشن • الجودة: 4K UHD", "أفلام أكشن"))
+        assertTrue(LocalMetadataTranslator.isSyntheticOverview("Drama • FHD 1080p", "Drama"))
+        assertFalse(
+            LocalMetadataTranslator.isSyntheticOverview(
+                "A thief who steals corporate secrets through dream-sharing technology is given the inverse task.",
+                "Action",
+            ),
+        )
+
+        val movie = sampleItem(
+            id = "mov_real_plot",
+            title = "Inception",
+            category = "Action",
+            type = MediaType.MOVIE,
+            genres = listOf("Action", "Sci-Fi"),
+            overview = "A thief enters the subconscious of his targets.",
+            overviewAr = "لص يدخل إلى أحلام أهدافه لسرقة الأسرار.",
+        )
+        val arBadges = LocalMetadataTranslator.resolveCardGenreBadges(movie, targetArabic = true)
+        assertTrue(arBadges.any { it.contains("أكشن") })
+        val enBadges = LocalMetadataTranslator.resolveCardGenreBadges(movie, targetArabic = false)
+        assertTrue(enBadges.any { it.equals("Action", ignoreCase = true) })
+
+        val synopsis = LocalMetadataTranslator.buildDisplaySynopsis(movie, targetArabic = true)
+        assertEquals("لص يدخل إلى أحلام أهدافه لسرقة الأسرار.", synopsis)
+
+        val seriesJson = """
+            {
+              "info": {
+                "name": "Breaking Bad",
+                "plot": "A high school chemistry teacher turned methamphetamine manufacturer partners with a former student.",
+                "cast": "Bryan Cranston, Aaron Paul",
+                "director": "Vince Gilligan",
+                "genre": "Crime / Drama / Thriller",
+                "rating": "9.5",
+                "releaseDate": "2008-01-20",
+                "episode_run_time": "47"
+              },
+              "episodes": {}
+            }
+        """.trimIndent()
+        val parsedSeries = XtreamClient().parseSeriesDetailsRaw(seriesJson)
+        assertNotNull(parsedSeries)
+        assertTrue(parsedSeries!!.overview.contains("chemistry teacher"))
+        assertTrue(parsedSeries.genres.contains("Crime"))
+        assertEquals(2008, parsedSeries.year)
+        assertEquals(9.5, parsedSeries.rating, 0.05)
+    }
+
+    @Test
+    fun geminiMovieSearch_parsesStructuredJson_andMatchesCatalogItems() {
+        val rawAiJson = """
+            {
+              "reply": "إليك ترشيحاتي لأفضل أفلام الأكشن والخيال العلمي:",
+              "recommendations": [
+                {
+                  "title": "Inception",
+                  "alternateTitle": "بداية",
+                  "year": 2010,
+                  "mediaType": "MOVIE",
+                  "reason": "فيلم خيال علمي وأكشن عبقري لكريستوفر نولان",
+                  "actors": "Leonardo DiCaprio, Tom Hardy",
+                  "genres": "Action, Sci-Fi, Thriller",
+                  "ratingHint": "8.8/10"
+                },
+                {
+                  "title": "Dark",
+                  "alternateTitle": "دارك",
+                  "year": 2017,
+                  "mediaType": "SERIES",
+                  "reason": "مسلسل غموض وسفر عبر الزمن بتقييم مرتفع",
+                  "actors": "Louis Hofmann",
+                  "genres": "Mystery, Drama",
+                  "ratingHint": "8.7/10"
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val parsed = com.example.ai.GeminiMovieSearchService.parseRecommendationJson(rawAiJson)
+        assertEquals(2, parsed.recommendations.size)
+        assertEquals("Inception", parsed.recommendations[0].title)
+        assertEquals("MOVIE", parsed.recommendations[0].mediaType)
+        assertEquals("SERIES", parsed.recommendations[1].mediaType)
+
+        val catalog = listOf(
+            sampleItem("m_inc", "Inception (2010) 4K", "Foreign Movies", MediaType.MOVIE, listOf("Action", "Sci-Fi"), year = 2010),
+            sampleItem("live_1", "Inception News", "News", MediaType.LIVE, emptyList()),
+        )
+        val matched = com.example.ai.GeminiMovieSearchService.matchRecommendationsToCatalog(parsed.recommendations, catalog)
+        assertEquals(2, matched.size)
+        assertEquals("m_inc", matched[0].matchedCatalogItem?.id)
+        assertNull(matched[1].matchedCatalogItem)
     }
 }
-
-

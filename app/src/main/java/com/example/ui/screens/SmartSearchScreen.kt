@@ -18,15 +18,19 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -38,12 +42,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.KeyboardHide
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -55,13 +64,13 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -75,6 +84,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import com.example.ai.GeminiMatchedRecommendation
 import com.example.data.translation.LocalMetadataTranslator
 import com.example.data.translation.LocalMetadataTranslator.Companion.PreparedCatalogSearchIndex
 import com.example.data.translation.LocalMetadataTranslator.Companion.PreparedPersonDoc
@@ -95,15 +106,20 @@ import com.example.ui.state.rememberOneShotFocusRestorer
 import com.example.ui.state.rememberPageFocus
 import com.example.ui.theme.BorderSubtle
 import com.example.ui.theme.ElevatedSlate
+import com.example.ui.theme.LiveEmerald
+import com.example.ui.theme.MidnightSurface
 import com.example.ui.theme.ObsidianBlack
 import com.example.ui.theme.PlexoCrimson
 import com.example.ui.theme.RoyalGold
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.viewmodel.AiChatMessageUi
+import com.example.viewmodel.AiSearchChatUiState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SmartSearchScreen(
     strings: PlexoStrings,
@@ -115,6 +131,9 @@ fun SmartSearchScreen(
     cursorState: SmartSearchCursorState = remember(initialTypeFilter) {
         SmartSearchCursorState().apply { selectedMediaTypeFilter = initialTypeFilter }
     },
+    aiChatState: AiSearchChatUiState = AiSearchChatUiState(),
+    onSendAiMessage: (String) -> Unit = {},
+    onResetAiChat: () -> Unit = {},
     voiceSearchTriggerNonce: Int = 0,
     onWarmUpActors: () -> Unit = {},
     onBack: () -> Unit = {},
@@ -159,7 +178,12 @@ fun SmartSearchScreen(
                 ?.trim()
                 .orEmpty()
             if (spoken.isNotEmpty()) {
-                cursorState.query = spoken
+                if (cursorState.useAiChatMode) {
+                    cursorState.aiInputDraft = ""
+                    onSendAiMessage(spoken)
+                } else {
+                    cursorState.query = spoken
+                }
                 voiceStatusMessage = null
             }
         }
@@ -207,7 +231,12 @@ fun SmartSearchScreen(
                     ?.trim()
                     .orEmpty()
                 if (spoken.isNotEmpty()) {
-                    cursorState.query = spoken
+                    if (cursorState.useAiChatMode) {
+                        cursorState.aiInputDraft = ""
+                        onSendAiMessage(spoken)
+                    } else {
+                        cursorState.query = spoken
+                    }
                     voiceStatusMessage = null
                 }
             }
@@ -219,7 +248,11 @@ fun SmartSearchScreen(
                     ?.trim()
                     .orEmpty()
                 if (partial.isNotEmpty()) {
-                    cursorState.query = partial
+                    if (cursorState.useAiChatMode) {
+                        cursorState.aiInputDraft = partial
+                    } else {
+                        cursorState.query = partial
+                    }
                 }
             }
 
@@ -517,8 +550,125 @@ fun SmartSearchScreen(
                 fontWeight = FontWeight.ExtraBold,
                 modifier = Modifier.weight(1f),
             )
+            if (cursorState.useAiChatMode && aiChatState.messages.isNotEmpty()) {
+                OutlinedButton(
+                    onClick = onResetAiChat,
+                    border = BorderStroke(1.dp, BorderSubtle),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .tvFocusHighlight(RoundedCornerShape(12.dp))
+                        .testTag("ai_search_reset_button"),
+                ) {
+                    Icon(Icons.Default.Refresh, contentDescription = strings.aiSearchResetChat, tint = RoyalGold, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(strings.aiSearchResetChat, color = TextPrimary, style = MaterialTheme.typography.labelMedium)
+                }
+            }
         }
 
+        // Top Mode Switcher: Conversational Gemini AI Search vs Quick Catalog Search
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            FilterChip(
+                selected = cursorState.useAiChatMode,
+                onClick = {
+                    cursorState.useAiChatMode = true
+                    showOpenKeyboard = false
+                },
+                label = {
+                    Text(
+                        text = strings.aiSearchModeTab,
+                        fontWeight = if (cursorState.useAiChatMode) FontWeight.Bold else FontWeight.Medium,
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.AutoAwesome,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                        tint = if (cursorState.useAiChatMode) ObsidianBlack else RoyalGold,
+                    )
+                },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = RoyalGold,
+                    selectedLabelColor = ObsidianBlack,
+                    containerColor = ElevatedSlate,
+                    labelColor = TextSecondary,
+                ),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .tvFocusHighlight(RoundedCornerShape(12.dp))
+                    .testTag("search_mode_ai"),
+            )
+            FilterChip(
+                selected = !cursorState.useAiChatMode,
+                onClick = {
+                    cursorState.useAiChatMode = false
+                    showOpenKeyboard = false
+                },
+                label = {
+                    Text(
+                        text = strings.classicSearchModeTab,
+                        fontWeight = if (!cursorState.useAiChatMode) FontWeight.Bold else FontWeight.Medium,
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.Search,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                        tint = if (!cursorState.useAiChatMode) Color.White else TextSecondary,
+                    )
+                },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = PlexoCrimson,
+                    selectedLabelColor = Color.White,
+                    containerColor = ElevatedSlate,
+                    labelColor = TextSecondary,
+                ),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .tvFocusHighlight(RoundedCornerShape(12.dp))
+                    .testTag("search_mode_classic"),
+            )
+        }
+
+        if (cursorState.useAiChatMode) {
+            GeminiAiSearchConversationPane(
+                strings = strings,
+                aiChatState = aiChatState,
+                inputDraft = cursorState.aiInputDraft,
+                onInputDraftChange = { cursorState.aiInputDraft = it },
+                showOpenKeyboard = showOpenKeyboard,
+                onToggleKeyboard = { showOpenKeyboard = !showOpenKeyboard },
+                isListeningVoice = isListeningVoice,
+                voiceStatusMessage = voiceStatusMessage,
+                onLaunchVoice = launchVoiceSearch,
+                chatListState = cursorState.chatListState,
+                onSendPrompt = { prompt ->
+                    cursorState.aiInputDraft = ""
+                    showOpenKeyboard = false
+                    onSendAiMessage(prompt)
+                },
+                onSelectCatalogItem = { item ->
+                    if (item.type == MediaType.LIVE) onPlayLiveChannel(item)
+                    else onSelectMedia(item.id)
+                },
+                onFallbackSearchServer = { titleQuery ->
+                    cursorState.query = titleQuery
+                    cursorState.searchByPeople = false
+                    cursorState.selectedMediaTypeFilter = null
+                    cursorState.useAiChatMode = false
+                },
+                modifier = Modifier.weight(1f),
+            )
+        } else {
         // Search Input Row: OK-first Input + Clear + Voice Search (Remote Integrated)
         Row(
             modifier = Modifier
@@ -1011,6 +1161,7 @@ fun SmartSearchScreen(
                 }
             }
         }
+        }
     }
 
     if (showUnifiedFilterModal) {
@@ -1046,3 +1197,563 @@ fun SmartSearchScreen(
         )
     }
 }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun GeminiAiSearchConversationPane(
+    strings: PlexoStrings,
+    aiChatState: AiSearchChatUiState,
+    inputDraft: String,
+    onInputDraftChange: (String) -> Unit,
+    showOpenKeyboard: Boolean,
+    onToggleKeyboard: () -> Unit,
+    isListeningVoice: Boolean,
+    voiceStatusMessage: String?,
+    onLaunchVoice: () -> Unit,
+    chatListState: androidx.compose.foundation.lazy.LazyListState,
+    onSendPrompt: (String) -> Unit,
+    onSelectCatalogItem: (MediaItem) -> Unit,
+    onFallbackSearchServer: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    LaunchedEffect(aiChatState.messages.size, aiChatState.isLoading, aiChatState.errorMessage) {
+        val total = aiChatState.messages.size +
+            (if (aiChatState.isLoading) 1 else 0) +
+            (if (!aiChatState.errorMessage.isNullOrBlank()) 1 else 0)
+        if (total > 0) {
+            chatListState.animateScrollToItem(total - 1)
+        }
+    }
+
+    val starterPrompts = remember(strings.isArabic) {
+        if (strings.isArabic) {
+            listOf(
+                "اقترح لي فيلم أكشن وإثارة تقييمه فوق 8",
+                "أفضل أفلام توم كروز أو ليوناردو دي كابريو",
+                "مسلسل دراما وغموض قصير وممتع",
+                "فيلم رعب نفسي مشوق للسهرة",
+            )
+        } else {
+            listOf(
+                "Suggest a thriller action movie rated above 8",
+                "Best movies starring Tom Cruise or Leonardo DiCaprio",
+                "Short gripping mystery drama series",
+                "Suspenseful psychological horror movie for tonight",
+            )
+        }
+    }
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        LazyColumn(
+            state = chatListState,
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .testTag("ai_chat_messages_list"),
+        ) {
+            if (aiChatState.messages.isEmpty()) {
+                item(key = "ai_welcome_hero") {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = ElevatedSlate),
+                        border = BorderStroke(1.2.dp, RoyalGold.copy(alpha = 0.5f)),
+                        shape = RoundedCornerShape(18.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("ai_search_welcome_card"),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(42.dp)
+                                        .clip(CircleShape)
+                                        .background(RoyalGold.copy(alpha = 0.18f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.AutoAwesome,
+                                        contentDescription = strings.aiSearchWelcomeTitle,
+                                        tint = RoyalGold,
+                                    )
+                                }
+                                Text(
+                                    text = strings.aiSearchWelcomeTitle,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = RoyalGold,
+                                    fontWeight = FontWeight.ExtraBold,
+                                )
+                            }
+                            Text(
+                                text = strings.aiSearchWelcomeSubtitle,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = TextSecondary,
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                starterPrompts.forEachIndexed { idx, promptText ->
+                                    Surface(
+                                        onClick = { onSendPrompt(promptText) },
+                                        color = MidnightSurface,
+                                        border = BorderStroke(1.dp, BorderSubtle),
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .tvFocusHighlight(RoundedCornerShape(12.dp), borderColor = RoyalGold)
+                                            .testTag("ai_starter_prompt_$idx"),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                            contentAlignment = Alignment.CenterStart,
+                                        ) {
+                                            Text(
+                                                text = promptText,
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = TextPrimary,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            items(aiChatState.messages, key = { it.id }) { msg ->
+                AiChatMessageBubble(
+                    strings = strings,
+                    message = msg,
+                    onSelectCatalogItem = onSelectCatalogItem,
+                    onFallbackSearchServer = onFallbackSearchServer,
+                )
+            }
+
+            if (aiChatState.isLoading) {
+                item(key = "ai_loading_indicator") {
+                    Surface(
+                        color = ElevatedSlate,
+                        border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.5f)),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("ai_search_loading"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            CircularProgressIndicator(
+                                color = RoyalGold,
+                                strokeWidth = 2.5.dp,
+                                modifier = Modifier.size(22.dp),
+                            )
+                            Text(
+                                text = strings.aiSearchThinkingLabel,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = RoyalGold,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (!aiChatState.errorMessage.isNullOrBlank()) {
+                item(key = "ai_error_banner") {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = PlexoCrimson.copy(alpha = 0.16f)),
+                        border = BorderStroke(1.dp, PlexoCrimson),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("ai_search_error"),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.ErrorOutline,
+                                    contentDescription = null,
+                                    tint = PlexoCrimson,
+                                )
+                                Text(
+                                    text = aiChatState.errorMessage.orEmpty(),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = TextPrimary,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            if (!aiChatState.lastFailedPrompt.isNullOrBlank()) {
+                                OutlinedButton(
+                                    onClick = { onSendPrompt(aiChatState.lastFailedPrompt) },
+                                    border = BorderStroke(1.dp, RoyalGold),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .tvFocusHighlight(RoundedCornerShape(10.dp))
+                                        .testTag("ai_search_retry_button"),
+                                ) {
+                                    Icon(Icons.Default.Refresh, contentDescription = null, tint = RoyalGold, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(if (strings.isArabic) "إعادة المحاولة" else "Retry", color = RoyalGold)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        AnimatedVisibility(visible = showOpenKeyboard) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+            ) {
+                OpenVirtualKeyboardPanel(
+                    strings = strings,
+                    numericOnly = false,
+                    onCharInput = { onInputDraftChange(inputDraft + it) },
+                    onBackspace = { if (inputDraft.isNotEmpty()) onInputDraftChange(inputDraft.dropLast(1)) },
+                    onClear = { onInputDraftChange("") },
+                    onSubmitDone = {
+                        if (inputDraft.isNotBlank() && !aiChatState.isLoading) {
+                            onSendPrompt(inputDraft)
+                        } else {
+                            onToggleKeyboard()
+                        }
+                    },
+                    onHideKeyboard = onToggleKeyboard,
+                )
+            }
+        }
+
+        if (!voiceStatusMessage.isNullOrBlank()) {
+            Text(
+                text = voiceStatusMessage,
+                style = MaterialTheme.typography.labelSmall,
+                color = RoyalGold,
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 2.dp),
+            )
+        }
+
+        Surface(
+            color = MidnightSurface,
+            border = BorderStroke(1.dp, BorderSubtle),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                TvOkTextField(
+                    value = inputDraft,
+                    onValueChange = onInputDraftChange,
+                    label = strings.aiSearchInputHint,
+                    strings = strings,
+                    leadingIcon = Icons.Default.AutoAwesome,
+                    isTargetActive = showOpenKeyboard,
+                    useOpenVirtualKeyboard = showOpenKeyboard,
+                    testTag = "ai_search_input",
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(
+                    onClick = onToggleKeyboard,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(if (showOpenKeyboard) PlexoCrimson else ElevatedSlate)
+                        .tvFocusHighlight(CircleShape)
+                        .testTag("ai_search_keyboard_toggle"),
+                ) {
+                    Icon(
+                        imageVector = if (showOpenKeyboard) Icons.Default.KeyboardHide else Icons.Default.Keyboard,
+                        contentDescription = strings.openKeyboardLabel,
+                        tint = if (showOpenKeyboard) Color.White else RoyalGold,
+                    )
+                }
+                IconButton(
+                    onClick = onLaunchVoice,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(if (isListeningVoice) PlexoCrimson else ElevatedSlate)
+                        .tvFocusHighlight(CircleShape)
+                        .testTag("ai_search_voice_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Mic,
+                        contentDescription = strings.voiceSearchLabel,
+                        tint = if (isListeningVoice) Color.White else PlexoCrimson,
+                    )
+                }
+                Button(
+                    onClick = { onSendPrompt(inputDraft) },
+                    enabled = inputDraft.isNotBlank() && !aiChatState.isLoading,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = PlexoCrimson,
+                        contentColor = Color.White,
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .tvFocusHighlight(RoundedCornerShape(12.dp), borderColor = RoyalGold)
+                        .testTag("ai_search_send_button"),
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = strings.aiSearchSendAction, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(strings.aiSearchSendAction, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AiChatMessageBubble(
+    strings: PlexoStrings,
+    message: AiChatMessageUi,
+    onSelectCatalogItem: (MediaItem) -> Unit,
+    onFallbackSearchServer: (String) -> Unit,
+) {
+    if (message.isUser) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+        ) {
+            Surface(
+                color = PlexoCrimson.copy(alpha = 0.90f),
+                shape = RoundedCornerShape(topStart = 16.dp, topEnd = 4.dp, bottomStart = 16.dp, bottomEnd = 16.dp),
+                modifier = Modifier
+                    .widthIn(max = 520.dp)
+                    .testTag("ai_chat_user_${message.id}"),
+            ) {
+                Text(
+                    text = message.text,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = Color.White,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                )
+            }
+        }
+    } else {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("ai_chat_model_${message.id}"),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Surface(
+                color = ElevatedSlate,
+                border = BorderStroke(1.dp, BorderSubtle),
+                shape = RoundedCornerShape(topStart = 4.dp, topEnd = 16.dp, bottomStart = 16.dp, bottomEnd = 16.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.AutoAwesome,
+                        contentDescription = null,
+                        tint = RoyalGold,
+                        modifier = Modifier
+                            .padding(top = 2.dp)
+                            .size(20.dp),
+                    )
+                    Text(
+                        text = message.text,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = TextPrimary,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+
+            message.recommendations.forEachIndexed { idx, recMatch ->
+                AiRecommendationCard(
+                    strings = strings,
+                    matchedRec = recMatch,
+                    onSelectCatalogItem = onSelectCatalogItem,
+                    onFallbackSearchServer = onFallbackSearchServer,
+                    testTag = "ai_rec_card_${message.id}_$idx",
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AiRecommendationCard(
+    strings: PlexoStrings,
+    matchedRec: GeminiMatchedRecommendation,
+    onSelectCatalogItem: (MediaItem) -> Unit,
+    onFallbackSearchServer: (String) -> Unit,
+    testTag: String,
+) {
+    val rec = matchedRec.recommendation
+    val catalogItem = matchedRec.matchedCatalogItem
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MidnightSurface),
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (catalogItem != null) LiveEmerald.copy(alpha = 0.7f) else BorderSubtle,
+        ),
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (catalogItem != null) {
+                    Modifier
+                        .tvFocusHighlight(RoundedCornerShape(14.dp), borderColor = LiveEmerald)
+                        .clickable { onSelectCatalogItem(catalogItem) }
+                } else {
+                    Modifier
+                },
+            )
+            .testTag(testTag),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            if (catalogItem != null && catalogItem.posterUrl.isNotBlank()) {
+                AsyncImage(
+                    model = catalogItem.posterUrl,
+                    contentDescription = rec.title,
+                    modifier = Modifier
+                        .width(72.dp)
+                        .height(104.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(ElevatedSlate),
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    val displayTitle = if (rec.alternateTitle.isNotBlank() && rec.alternateTitle != rec.title) {
+                        if (strings.isArabic) "${rec.alternateTitle} (${rec.title})" else "${rec.title} (${rec.alternateTitle})"
+                    } else {
+                        rec.title
+                    }
+                    Text(
+                        text = displayTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = TextPrimary,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (rec.year > 1900) {
+                        Surface(color = ElevatedSlate, shape = RoundedCornerShape(6.dp)) {
+                            Text(
+                                text = rec.year.toString(),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = RoyalGold,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                }
+
+                val metaLine = buildList {
+                    add(
+                        if (rec.mediaType == "SERIES") {
+                            if (strings.isArabic) "مسلسل" else "Series"
+                        } else {
+                            if (strings.isArabic) "فيلم" else "Movie"
+                        },
+                    )
+                    if (rec.genres.isNotBlank()) add(rec.genres)
+                    if (rec.ratingHint.isNotBlank()) add("★ ${rec.ratingHint}")
+                }.joinToString(" • ")
+
+                if (metaLine.isNotBlank()) {
+                    Text(
+                        text = metaLine,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = RoyalGold,
+                    )
+                }
+                if (rec.actors.isNotBlank()) {
+                    Text(
+                        text = "🎭 ${rec.actors}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (rec.reason.isNotBlank()) {
+                    Text(
+                        text = rec.reason,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextPrimary.copy(alpha = 0.9f),
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (catalogItem != null) {
+                        Button(
+                            onClick = { onSelectCatalogItem(catalogItem) },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = LiveEmerald,
+                                contentColor = ObsidianBlack,
+                            ),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .tvFocusHighlight(RoundedCornerShape(10.dp), borderColor = RoyalGold),
+                        ) {
+                            Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(strings.aiSearchMatchedOnServer, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = { onFallbackSearchServer(rec.title) },
+                        border = BorderStroke(1.dp, BorderSubtle),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .tvFocusHighlight(RoundedCornerShape(10.dp)),
+                    ) {
+                        Text(strings.aiSearchSearchServerBtn, color = RoyalGold)
+                    }
+                }
+            }
+        }
+    }
+}
+

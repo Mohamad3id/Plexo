@@ -64,6 +64,7 @@ object ImdbArabicMetadataFetcher {
     private val json = Json { ignoreUnknownKeys = true }
 
     private val cache = ConcurrentHashMap<String, ImdbMetadataResult>()
+    private val plotTranslationCache = ConcurrentHashMap<String, String>()
     private val NO_MATCH = ImdbMetadataResult(ttId = "")
 
     private val YEAR_REGEX = Regex("\\b(19[5-9]\\d|20[0-3]\\d)\\b")
@@ -129,7 +130,12 @@ object ImdbArabicMetadataFetcher {
             val resolvedYear = titleParsed?.year?.takeIf { it > 1900 }
                 ?: candidate.year.takeIf { it > 1900 }
                 ?: item.year
-            val resolvedEnOverview = titleParsed?.description?.takeIf { it.isNotBlank() } ?: item.overview
+            val rawServerRealOverview = item.overview.trim()
+                .takeUnless { LocalMetadataTranslator.isSyntheticOverview(it, item.categoryName) }
+                .orEmpty()
+            val resolvedEnOverview = titleParsed?.description?.trim()
+                ?.takeIf { it.isNotBlank() && !LocalMetadataTranslator.isSyntheticOverview(it, item.categoryName) }
+                ?: rawServerRealOverview
             val resolvedPoster = titleParsed?.imageUrl?.takeIf { it.startsWith("http") }
                 ?: candidate.posterUrl.takeIf { it.startsWith("http") }
                 ?: item.backdropUrl
@@ -367,6 +373,38 @@ object ImdbArabicMetadataFetcher {
         }.getOrNull()
     }
 
+    suspend fun translatePlotToArabic(englishPlot: String): String = withContext(Dispatchers.IO) {
+        translatePlotToArabicBlocking(englishPlot)
+    }
+
+    internal fun translatePlotToArabicBlocking(englishPlot: String): String {
+        val clean = englishPlot.trim()
+        if (clean.length < 8) return ""
+        if (containsArabic(clean)) return clean
+        plotTranslationCache[clean]?.let { return it }
+        val snippet = if (clean.length > 700) clean.take(697).trimEnd() + "..." else clean
+        val translated = runCatching {
+            val encoded = URLEncoder.encode(snippet, "UTF-8")
+            val url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=ar&dt=t&q=$encoded"
+            val body = executeGet(url, arabicHeaders = true).orEmpty()
+            if (body.isBlank()) return@runCatching ""
+            val root = json.parseToJsonElement(body) as? JsonArray ?: return@runCatching ""
+            val segments = root.getOrNull(0) as? JsonArray ?: return@runCatching ""
+            buildString {
+                for (seg in segments) {
+                    val segArr = seg as? JsonArray ?: continue
+                    val piece = (segArr.getOrNull(0) as? JsonPrimitive)?.contentOrNull.orEmpty()
+                    append(piece)
+                }
+            }.trim()
+        }.getOrNull().orEmpty()
+        if (translated.isNotBlank() && containsArabic(translated)) {
+            plotTranslationCache[clean] = translated
+            return translated
+        }
+        return ""
+    }
+
     private fun composeArabicOverview(
         item: MediaItem,
         titleAr: String,
@@ -380,11 +418,22 @@ object ImdbArabicMetadataFetcher {
         year: Int,
     ): String {
         val sb = StringBuilder()
+        val realImdbDesc = imdbDesc.trim().takeUnless {
+            LocalMetadataTranslator.isSyntheticOverview(it, item.categoryName)
+        }.orEmpty()
+        val translatedImdbPlot = if (wikiSummaryAr.isBlank() && realImdbDesc.isNotBlank() && !containsArabic(realImdbDesc)) {
+            translatePlotToArabicBlocking(realImdbDesc)
+        } else ""
+
         if (wikiSummaryAr.isNotBlank()) {
-            val cleaned = wikiSummaryAr.trim().let { if (it.length > 360) it.take(357).trimEnd() + "..." else it }
+            val cleaned = wikiSummaryAr.trim().let { if (it.length > 420) it.take(417).trimEnd() + "..." else it }
             sb.append(cleaned)
-        } else if (containsArabic(imdbDesc)) {
-            sb.append(imdbDesc.trim())
+        } else if (containsArabic(realImdbDesc)) {
+            sb.append(realImdbDesc)
+        } else if (translatedImdbPlot.isNotBlank()) {
+            sb.append(translatedImdbPlot)
+        } else if (realImdbDesc.isNotBlank()) {
+            sb.append(realImdbDesc)
         } else {
             val typeWord = if (item.type == MediaType.SERIES) "مسلسل" else "فيلم"
             val displayName = if (titleAr.isNotBlank()) "$titleAr (${item.title})" else item.title

@@ -984,6 +984,8 @@ fun HomeScreen(
                                                     logoUrl = team.logoUrl,
                                                     teamName = team.displayName(strings.isArabic),
                                                     size = 26.dp,
+                                                    sportSlug = team.sportSlug,
+                                                    teamId = team.teamId,
                                                 )
                                                 Text(
                                                     text = team.displayName(strings.isArabic),
@@ -1408,6 +1410,8 @@ fun HomeScreen(
                                                                     logoUrl = event.homeTeamLogo,
                                                                     teamName = event.homeTeamName,
                                                                     size = 38.dp,
+                                                                    sportSlug = event.sportSlug,
+                                                                    teamId = event.homeTeamId,
                                                                 )
                                                                 Spacer(modifier = Modifier.height(4.dp))
                                                                 Text(
@@ -1461,6 +1465,8 @@ fun HomeScreen(
                                                                     logoUrl = event.awayTeamLogo,
                                                                     teamName = event.awayTeamName,
                                                                     size = 38.dp,
+                                                                    sportSlug = event.sportSlug,
+                                                                    teamId = event.awayTeamId,
                                                                 )
                                                                 Spacer(modifier = Modifier.height(4.dp))
                                                                 Text(
@@ -2508,8 +2514,20 @@ private fun SportsEventBroadcastersDialog(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     if (event.homeTeamName.isNotBlank() && event.awayTeamName.isNotBlank()) {
-                        TeamLogoBadge(logoUrl = event.homeTeamLogo, teamName = event.homeTeamName, size = 38.dp)
-                        TeamLogoBadge(logoUrl = event.awayTeamLogo, teamName = event.awayTeamName, size = 38.dp)
+                        TeamLogoBadge(
+                            logoUrl = event.homeTeamLogo,
+                            teamName = event.homeTeamName,
+                            size = 38.dp,
+                            sportSlug = event.sportSlug,
+                            teamId = event.homeTeamId,
+                        )
+                        TeamLogoBadge(
+                            logoUrl = event.awayTeamLogo,
+                            teamName = event.awayTeamName,
+                            size = 38.dp,
+                            sportSlug = event.sportSlug,
+                            teamId = event.awayTeamId,
+                        )
                     } else {
                         Icon(
                             imageVector = Icons.Default.LiveTv,
@@ -2733,15 +2751,38 @@ private fun TeamLogoBadge(
     logoUrl: String,
     size: androidx.compose.ui.unit.Dp,
     teamName: String = "",
+    sportSlug: String = "soccer",
+    teamId: String = "",
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    var loadFailed by remember(logoUrl) { mutableStateOf(false) }
-    val showImage = logoUrl.isNotBlank() && !loadFailed
+    val staticFallback = remember(teamName, sportSlug, teamId) {
+        com.example.data.network.WorldSportsService.resolveTeamCrest(teamName, sportSlug, teamId)
+    }
+    var asyncFallback by remember(teamName, sportSlug, teamId) { mutableStateOf("") }
+    var candidateIdx by remember(logoUrl, staticFallback, asyncFallback) { mutableIntStateOf(0) }
+
+    val candidates = remember(logoUrl, staticFallback, asyncFallback) {
+        listOf(logoUrl, staticFallback, asyncFallback)
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+    }
+    val activeUrl = candidates.getOrNull(candidateIdx).orEmpty()
+
+    LaunchedEffect(logoUrl, staticFallback, candidateIdx, candidates.size, teamName, sportSlug, teamId) {
+        val exhaustedStatic = activeUrl.isBlank() || candidateIdx >= candidates.size
+        if (exhaustedStatic && asyncFallback.isBlank() && teamName.isNotBlank()) {
+            val fetched = com.example.data.network.WorldSportsService.resolveOrFetchTeamCrest(teamName, sportSlug, teamId)
+            if (fetched.isNotBlank()) {
+                asyncFallback = fetched
+            }
+        }
+    }
 
     Surface(
-        color = Color.White.copy(alpha = 0.92f),
-        border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.55f)),
+        color = Color.White.copy(alpha = 0.94f),
+        border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.6f)),
         shape = CircleShape,
         modifier = modifier.size(size),
     ) {
@@ -2749,10 +2790,10 @@ private fun TeamLogoBadge(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center,
         ) {
-            if (showImage) {
-                val request = remember(logoUrl, context) {
+            if (activeUrl.isNotBlank()) {
+                val request = remember(activeUrl, context) {
                     ImageRequest.Builder(context)
-                        .data(logoUrl)
+                        .data(activeUrl)
                         .size(128, 128)
                         .crossfade(false)
                         .build()
@@ -2761,8 +2802,11 @@ private fun TeamLogoBadge(
                     model = request,
                     contentDescription = teamName.ifBlank { null },
                     contentScale = ContentScale.Fit,
-                    onError = { loadFailed = true },
-                    onSuccess = { loadFailed = false },
+                    onError = {
+                        if (candidateIdx < candidates.size) {
+                            candidateIdx += 1
+                        }
+                    },
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(3.dp),
@@ -2831,6 +2875,8 @@ private fun TeamDetailsModalDialog(
                         logoUrl = details.team.logoUrl,
                         teamName = details.team.displayName(strings.isArabic),
                         size = 54.dp,
+                        sportSlug = details.team.sportSlug,
+                        teamId = details.team.teamId,
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
@@ -2999,7 +3045,7 @@ private fun TeamDetailsModalDialog(
                                     Text(strings.teamNoUpcoming, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
                                 } else {
                                     details.upcomingMatches.forEach { item ->
-                                        TeamScheduleRow(item = item)
+                                        TeamScheduleRow(item = item, sportSlug = details.team.sportSlug)
                                     }
                                 }
                             }
@@ -3009,7 +3055,7 @@ private fun TeamDetailsModalDialog(
                                     Text(strings.teamNoResults, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
                                 } else {
                                     details.recentResults.forEach { item ->
-                                        TeamScheduleRow(item = item)
+                                        TeamScheduleRow(item = item, sportSlug = details.team.sportSlug)
                                     }
                                 }
                             }
@@ -3022,7 +3068,10 @@ private fun TeamDetailsModalDialog(
 }
 
 @Composable
-private fun TeamScheduleRow(item: TeamScheduleItem) {
+private fun TeamScheduleRow(
+    item: TeamScheduleItem,
+    sportSlug: String = "",
+) {
     Surface(
         color = ElevatedSlate,
         border = BorderStroke(1.dp, BorderSubtle),
@@ -3067,6 +3116,7 @@ private fun TeamScheduleRow(item: TeamScheduleItem) {
                         logoUrl = item.homeTeamLogo,
                         teamName = item.homeTeamName.ifBlank { item.title },
                         size = 26.dp,
+                        sportSlug = sportSlug,
                     )
                     Text(
                         text = item.homeTeamName.ifBlank { item.title },
@@ -3104,6 +3154,7 @@ private fun TeamScheduleRow(item: TeamScheduleItem) {
                         logoUrl = item.awayTeamLogo,
                         teamName = item.awayTeamName,
                         size = 26.dp,
+                        sportSlug = sportSlug,
                     )
                 }
             }

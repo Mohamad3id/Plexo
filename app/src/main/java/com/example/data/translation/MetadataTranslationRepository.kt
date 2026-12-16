@@ -765,6 +765,74 @@ class LocalMetadataTranslator : MetadataTranslationRepository {
             return sb.toString().replaceFirstChar { it.uppercase() }.ifBlank { word }
         }
 
+        fun isSyntheticOverview(text: String, categoryName: String = ""): Boolean {
+            val clean = text.trim()
+            if (clean.isEmpty()) return true
+            if (clean.startsWith("Available to stream", ignoreCase = true) ||
+                clean.startsWith("عمل متاح للمشاهدة")
+            ) return true
+            if (clean.contains("• الجودة:") && clean.length < 110) return true
+            val cat = categoryName.trim()
+            if (cat.isNotEmpty() && clean.startsWith(cat, ignoreCase = true) && clean.contains("•") && clean.length < 95) {
+                return true
+            }
+            return false
+        }
+
+        private val genreInferenceKeywords: List<Pair<List<String>, Pair<String, String>>> = listOf(
+            listOf("action", "أكشن", "اكشن", "قتال") to ("Action" to "أكشن"),
+            listOf("drama", "دراما", "درامي") to ("Drama" to "دراما"),
+            listOf("horror", "رعب", "مرعب") to ("Horror" to "رعب"),
+            listOf("comedy", "كوميديا", "كوميدي") to ("Comedy" to "كوميديا"),
+            listOf("thriller", "إثارة", "اثارة", "تشويق") to ("Thriller" to "إثارة"),
+            listOf("sci-fi", "science fiction", "خيال علمي") to ("Sci-Fi" to "خيال علمي"),
+            listOf("romance", "رومانسي", "رومانسية", "حب") to ("Romance" to "رومانسي"),
+            listOf("crime", "جريمة", "جرائم", "مافيا") to ("Crime" to "جريمة"),
+            listOf("adventure", "مغامرة", "مغامرات") to ("Adventure" to "مغامرة"),
+            listOf("mystery", "غموض", "غامض") to ("Mystery" to "غموض"),
+            listOf("fantasy", "فانتازيا", "خيال") to ("Fantasy" to "فانتازيا"),
+            listOf("animation", "anime", "cartoon", "أنيمي", "انمي", "كرتون", "أطفال", "kids") to ("Animation" to "أنيمي"),
+            listOf("family", "عائلي", "عائلية") to ("Family" to "عائلي"),
+            listOf("documentary", "وثائقي", "وثائقية") to ("Documentary" to "وثائقي"),
+            listOf("war", "حرب", "حربي") to ("War" to "حرب"),
+            listOf("history", "historical", "تاريخي", "تاريخ") to ("History" to "تاريخي"),
+            listOf("sport", "sports", "رياضة", "رياضي") to ("Sports" to "رياضة"),
+        )
+
+        fun inferGenresFromText(rawText: String, targetArabic: Boolean): List<String> {
+            val clean = rawText.trim()
+            if (clean.isEmpty()) return emptyList()
+            val lower = clean.lowercase(Locale.ROOT)
+            val norm = normalizeArabic(clean)
+            val found = LinkedHashSet<String>(3)
+            for ((triggers, labels) in genreInferenceKeywords) {
+                val matched = triggers.any { trigger ->
+                    if (containsArabic(trigger)) norm.contains(normalizeArabic(trigger))
+                    else Regex("\\b${Regex.escape(trigger)}\\b", RegexOption.IGNORE_CASE).containsMatchIn(lower)
+                }
+                if (matched) {
+                    found += if (targetArabic) labels.second else labels.first
+                    if (found.size >= 3) break
+                }
+            }
+            return found.toList()
+        }
+
+        fun resolveCardGenreBadges(item: MediaItem, targetArabic: Boolean): List<String> {
+            val genericNonGenreLabels = setOf(
+                "general", "عام", "vod", "movies", "movie", "series", "أفلام", "مسلسلات",
+                "all", "الكل", "4k", "fhd", "hd", "sd", "uhd", "hevc",
+            )
+            val translated = translateGenres(item.genres, targetArabic)
+                .map { it.trim() }
+                .filter { it.isNotEmpty() && it.lowercase(Locale.ROOT) !in genericNonGenreLabels }
+                .distinct()
+            if (translated.isNotEmpty()) return translated.take(2)
+            val inferred = inferGenresFromText("${item.categoryName} ${item.title} ${item.overview}", targetArabic)
+            if (inferred.isNotEmpty()) return inferred.take(2)
+            return emptyList()
+        }
+
         fun translateGenres(genres: List<String>, targetArabic: Boolean): List<String> {
             return genres.map { g ->
                 if (!targetArabic) return@map g
@@ -786,14 +854,17 @@ class LocalMetadataTranslator : MetadataTranslationRepository {
 
         fun buildDisplaySynopsis(item: MediaItem, targetArabic: Boolean): String {
             val localizedGenres = translateGenres(item.genres, targetArabic)
+            val realOverviewAr = item.overviewAr.trim().takeUnless { isSyntheticOverview(it, item.categoryName) }.orEmpty()
+            val realOverviewEn = item.overview.trim().takeUnless { isSyntheticOverview(it, item.categoryName) }.orEmpty()
             val raw = if (targetArabic) {
                 when {
-                    item.overviewAr.isNotBlank() -> item.overviewAr
-                    containsArabic(item.overview) -> item.overview
+                    realOverviewAr.isNotBlank() -> realOverviewAr
+                    containsArabic(realOverviewEn) -> realOverviewEn
+                    realOverviewEn.isNotBlank() -> "${buildArabicSummary(item, localizedGenres)}\n\n$realOverviewEn"
                     else -> buildArabicSummary(item, localizedGenres)
                 }
             } else {
-                item.overview.ifBlank { item.overviewAr }
+                realOverviewEn.ifBlank { realOverviewAr }
             }
             return raw.ifBlank {
                 if (targetArabic) "عمل متاح للمشاهدة الآن عبر سيرفرات Plexo بجودة عالية."

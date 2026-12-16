@@ -112,6 +112,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
@@ -262,6 +263,8 @@ fun PlayerScreen(
     val rootFocusRequester = remember { FocusRequester() }
     val centerPlayFocusRequester = remember { FocusRequester() }
     val sliderFocusRequester = remember { FocusRequester() }
+    val nextEpisodePlayFocusRequester = remember { FocusRequester() }
+    var nextEpisodeCardHasFocus by remember(config.mediaId, config.streamUrl) { mutableStateOf(false) }
     var showChannelHud by remember(config.mediaId, config.isLive) { mutableStateOf(config.isLive) }
     var channelHudSeq by remember { mutableIntStateOf(0) }
     var seekOverlayLabel by remember(config.mediaId) { mutableStateOf<String?>(null) }
@@ -451,15 +454,33 @@ fun PlayerScreen(
         }
     }
 
-    // Preserve TV remote D-pad focus on center button when controls appear AND back onto root Box when controls hide
-    LaunchedEffect(showControls, activeSheet, isLocked) {
+    val nextEpisodeThresholdMs = if (durationMs > 10_000L) {
+        minOf(30_000L, (durationMs * 0.25f).toLong().coerceAtLeast(8_000L))
+    } else 0L
+    val remainingMs = (durationMs - currentPosMs).coerceAtLeast(0L)
+    val showNextEpisodePrompt = !isInPipMode &&
+        !config.isLive &&
+        config.nextEpisodeUrl != null &&
+        !nextEpisodeDismissed &&
+        nextEpisodeThresholdMs > 0L &&
+        remainingMs in 1L..nextEpisodeThresholdMs
+
+    // Preserve TV remote D-pad focus: prioritize Next Episode card when visible, else center play or root Box
+    LaunchedEffect(showControls, activeSheet, isLocked, showNextEpisodePrompt) {
         if (activeSheet == null) {
-            if (showControls && !isLocked) {
-                delay(50)
-                runCatching { centerPlayFocusRequester.requestFocus() }
-            } else if (!showControls) {
-                delay(50)
-                runCatching { rootFocusRequester.requestFocus() }
+            when {
+                showNextEpisodePrompt && !isLocked -> {
+                    delay(80)
+                    runCatching { nextEpisodePlayFocusRequester.requestFocus() }
+                }
+                showControls && !isLocked -> {
+                    delay(50)
+                    runCatching { centerPlayFocusRequester.requestFocus() }
+                }
+                !showControls -> {
+                    delay(50)
+                    runCatching { rootFocusRequester.requestFocus() }
+                }
             }
         }
     }
@@ -915,22 +936,40 @@ fun PlayerScreen(
                                 true
                             } else false
                         }
+                        Key.Back, Key.Escape -> {
+                            if (showNextEpisodePrompt) {
+                                nextEpisodeDismissed = true
+                                runCatching { rootFocusRequester.requestFocus() }
+                                true
+                            } else false
+                        }
                         Key.DirectionUp -> {
-                            if (!showControls && config.isLive) {
+                            if (showNextEpisodePrompt && !showControls && !nextEpisodeCardHasFocus) {
+                                runCatching { nextEpisodePlayFocusRequester.requestFocus() }
+                                true
+                            } else if (showNextEpisodePrompt && !showControls && nextEpisodeCardHasFocus) {
+                                showControls = true
+                                true
+                            } else if (!showControls && config.isLive) {
                                 onNextChannel?.invoke()
                                 channelHudSeq++
                                 true
                             } else false
                         }
                         Key.DirectionDown -> {
-                            if (!showControls && config.isLive) {
+                            if (showNextEpisodePrompt && !nextEpisodeCardHasFocus) {
+                                runCatching { nextEpisodePlayFocusRequester.requestFocus() }
+                                true
+                            } else if (!showControls && config.isLive) {
                                 onPreviousChannel?.invoke()
                                 channelHudSeq++
                                 true
                             } else false
                         }
                         Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
-                            if (!showControls) {
+                            if (showNextEpisodePrompt && nextEpisodeCardHasFocus) {
+                                false
+                            } else if (!showControls) {
                                 if (config.isLive && liveChannels.isNotEmpty()) {
                                     activeSheet = PlayerSheetType.CHANNELS
                                 } else {
@@ -940,7 +979,9 @@ fun PlayerScreen(
                             } else false
                         }
                         Key.DirectionLeft -> {
-                            if (!showControls) {
+                            if (showNextEpisodePrompt && nextEpisodeCardHasFocus) {
+                                false
+                            } else if (!showControls) {
                                 if (config.isLive) {
                                     activeSheet = PlayerSheetType.LIVE_CONTROLS
                                 } else {
@@ -955,7 +996,9 @@ fun PlayerScreen(
                             } else false
                         }
                         Key.DirectionRight -> {
-                            if (!showControls) {
+                            if (showNextEpisodePrompt && nextEpisodeCardHasFocus) {
+                                false
+                            } else if (!showControls) {
                                 if (config.isLive) {
                                     activeSheet = PlayerSheetType.LIVE_CONTROLS
                                 } else {
@@ -1003,16 +1046,6 @@ fun PlayerScreen(
             },
     ) {
         val currentEpgSummary = epgMap[config.mediaId]
-        val nextEpisodeThresholdMs = if (durationMs > 10_000L) {
-            minOf(30_000L, (durationMs * 0.25f).toLong().coerceAtLeast(8_000L))
-        } else 0L
-        val remainingMs = (durationMs - currentPosMs).coerceAtLeast(0L)
-        val showNextEpisodePrompt = !isInPipMode &&
-            !config.isLive &&
-            config.nextEpisodeUrl != null &&
-            !nextEpisodeDismissed &&
-            nextEpisodeThresholdMs > 0L &&
-            remainingMs in 1L..nextEpisodeThresholdMs
 
         val isHdrActive = picturePreset == PicturePreset.ULTRA_HDR || picturePreset == PicturePreset.VIVID_CINEMA
         val effectiveContrast = if (picturePreset == PicturePreset.ULTRA_HDR) {
@@ -1348,66 +1381,6 @@ fun PlayerScreen(
                                 color = LiveEmerald,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                             )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Netflix-style Next Episode Countdown Floating Card (last 30s)
-        AnimatedVisibility(
-            visible = showNextEpisodePrompt,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = 18.dp, bottom = if (showControls) 128.dp else 22.dp),
-        ) {
-            val secLeft = ((remainingMs + 999L) / 1000L).coerceAtLeast(1L)
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MidnightSurface.copy(alpha = 0.96f)),
-                border = BorderStroke(1.2.dp, RoyalGold),
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier
-                    .widthIn(max = 330.dp)
-                    .testTag("next_episode_countdown_card"),
-            ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = "${strings.nextEpisodeInLabel} ${secLeft}s",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = RoyalGold,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        text = config.nextEpisodeTitle.orEmpty(),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = TextPrimary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = { onPlayNextEpisode?.invoke(config) },
-                            colors = ButtonDefaults.buttonColors(containerColor = PlexoCrimson),
-                            modifier = Modifier
-                                .weight(1f)
-                                .tvFocusHighlight(RoundedCornerShape(10.dp))
-                                .testTag("next_episode_play_now"),
-                        ) {
-                            Icon(Icons.Default.SkipNext, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(strings.playNextNowLabel, color = Color.White)
-                        }
-                        OutlinedButton(
-                            onClick = { nextEpisodeDismissed = true },
-                            border = BorderStroke(1.dp, BorderSubtle),
-                            modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
-                        ) {
-                            Text(strings.cancelLabel, color = TextSecondary)
                         }
                     }
                 }
@@ -1937,6 +1910,76 @@ fun PlayerScreen(
                                     )
                                 }
                             }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Netflix-style Next Episode Countdown Floating Card (drawn above controls scrim so buttons are always reachable & clickable)
+        AnimatedVisibility(
+            visible = showNextEpisodePrompt && activeSheet == null,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .systemBarsPadding()
+                .padding(end = 18.dp, bottom = if (showControls) 136.dp else 22.dp),
+        ) {
+            val secLeft = ((remainingMs + 999L) / 1000L).coerceAtLeast(1L)
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MidnightSurface.copy(alpha = 0.97f)),
+                border = BorderStroke(1.5.dp, RoyalGold),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .widthIn(min = 270.dp, max = 350.dp)
+                    .onFocusChanged { nextEpisodeCardHasFocus = it.hasFocus }
+                    .testTag("next_episode_countdown_card"),
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = "${strings.nextEpisodeInLabel} ${secLeft}s",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = RoyalGold,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = config.nextEpisodeTitle.orEmpty(),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = TextPrimary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Button(
+                            onClick = { onPlayNextEpisode?.invoke(config) },
+                            colors = ButtonDefaults.buttonColors(containerColor = PlexoCrimson),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .focusRequester(nextEpisodePlayFocusRequester)
+                                .tvFocusHighlight(RoundedCornerShape(10.dp), borderColor = RoyalGold)
+                                .testTag("next_episode_play_now"),
+                        ) {
+                            Icon(Icons.Default.SkipNext, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(strings.playNextNowLabel, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                nextEpisodeDismissed = true
+                                runCatching { rootFocusRequester.requestFocus() }
+                            },
+                            border = BorderStroke(1.dp, BorderSubtle),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .tvFocusHighlight(RoundedCornerShape(10.dp), borderColor = RoyalGold)
+                                .testTag("next_episode_cancel"),
+                        ) {
+                            Text(strings.cancelLabel, color = TextSecondary, maxLines = 1)
                         }
                     }
                 }

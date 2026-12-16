@@ -169,9 +169,16 @@ fun AppSettingsScreen(
     appUpdateStatusMessage: String? = null,
     deviceMacAddress: String = "",
     deviceActivationKey: String = "",
+    screensaverEnabled: Boolean = true,
+    screensaverIdleSeconds: Int = 120,
+    screensaverSlideSeconds: Int = 8,
     cursorState: SettingsCursorState = remember { SettingsCursorState() },
     onCheckForAppUpdate: () -> Unit = {},
     onOpenAppUpdateDialog: () -> Unit = {},
+    onSetScreensaverEnabled: (Boolean) -> Unit = {},
+    onSetScreensaverIdleSeconds: (Int) -> Unit = {},
+    onSetScreensaverSlideSeconds: (Int) -> Unit = {},
+    onPreviewScreensaver: () -> Unit = {},
     onBack: () -> Unit,
     onOpenProfileSwitcher: () -> Unit,
     onOpenProfileDetails: () -> Unit,
@@ -1164,6 +1171,127 @@ fun AppSettingsScreen(
                                     modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
                                 )
                             }
+                        }
+                    }
+                }
+            }
+
+            // 2B. Cinematic Screensaver Configuration
+            item(key = "settings_screensaver") {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MidnightSurface),
+                    border = BorderStroke(1.dp, ElectricSky.copy(alpha = 0.45f)),
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.testTag("settings_screensaver_card"),
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Icon(Icons.Default.Tv, contentDescription = null, tint = ElectricSky)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Column {
+                                    Text(
+                                        text = strings.screensaverTitle,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = TextPrimary,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                    Text(
+                                        text = strings.screensaverSubtitle,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TextSecondary,
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Switch(
+                                checked = screensaverEnabled,
+                                onCheckedChange = onSetScreensaverEnabled,
+                                colors = SwitchDefaults.colors(checkedTrackColor = LiveEmerald),
+                                modifier = Modifier
+                                    .tvFocusHighlight(RoundedCornerShape(16.dp))
+                                    .testTag("screensaver_enable_switch"),
+                            )
+                        }
+
+                        HorizontalDivider(color = BorderSubtle)
+
+                        Text(
+                            text = strings.screensaverIdleTimeoutLabel,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = RoyalGold,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(
+                                30 to (if (strings.isArabic) "30 ثانية" else "30 sec"),
+                                60 to (if (strings.isArabic) "دقيقة واحدة" else "1 min"),
+                                120 to (if (strings.isArabic) "دقيقتان" else "2 min"),
+                                300 to (if (strings.isArabic) "5 دقائق" else "5 min"),
+                                600 to (if (strings.isArabic) "10 دقائق" else "10 min"),
+                            ).forEach { (secs, label) ->
+                                FilterChip(
+                                    selected = screensaverIdleSeconds == secs,
+                                    onClick = { onSetScreensaverIdleSeconds(secs) },
+                                    label = { Text(label) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = ElectricSky,
+                                        selectedLabelColor = ObsidianBlack,
+                                        containerColor = ElevatedSlate,
+                                        labelColor = TextSecondary,
+                                    ),
+                                    modifier = Modifier
+                                        .tvFocusHighlight(RoundedCornerShape(10.dp))
+                                        .testTag("screensaver_idle_$secs"),
+                                )
+                            }
+                        }
+
+                        Text(
+                            text = strings.screensaverSlideDurationLabel,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = RoyalGold,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(5, 8, 12, 15, 20).forEach { secs ->
+                                val label = if (strings.isArabic) "$secs ثوانٍ" else "${secs}s"
+                                FilterChip(
+                                    selected = screensaverSlideSeconds == secs,
+                                    onClick = { onSetScreensaverSlideSeconds(secs) },
+                                    label = { Text(label) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = LiveEmerald,
+                                        selectedLabelColor = ObsidianBlack,
+                                        containerColor = ElevatedSlate,
+                                        labelColor = TextSecondary,
+                                    ),
+                                    modifier = Modifier
+                                        .tvFocusHighlight(RoundedCornerShape(10.dp))
+                                        .testTag("screensaver_slide_$secs"),
+                                )
+                            }
+                        }
+
+                        OutlinedButton(
+                            onClick = onPreviewScreensaver,
+                            border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.7f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .tvFocusHighlight(RoundedCornerShape(24.dp))
+                                .testTag("screensaver_preview_button"),
+                        ) {
+                            Icon(Icons.Default.PlayArrow, contentDescription = null, tint = RoyalGold)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(strings.screensaverPreviewAction, color = RoyalGold, fontWeight = FontWeight.Bold)
                         }
                     }
                 }

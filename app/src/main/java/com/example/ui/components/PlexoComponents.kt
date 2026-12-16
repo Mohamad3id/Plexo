@@ -917,6 +917,13 @@ fun MediaPosterCard(
     val localizedCategory = remember(item.categoryName, isRtl) {
         LocalMetadataTranslator.translateLabel(item.categoryName, isRtl)
     }
+    val cardGenres = remember(item.id, item.genres, item.categoryName, item.title, item.type, isRtl) {
+        if (item.type == MediaType.MOVIE || item.type == MediaType.SERIES) {
+            LocalMetadataTranslator.resolveCardGenreBadges(item, isRtl)
+        } else {
+            emptyList()
+        }
+    }
     val ratingFormatted = remember(item.rating) {
         String.format(java.util.Locale.US, "%.1f", item.rating.takeIf { it.isFinite() } ?: 0.0)
     }
@@ -1117,7 +1124,7 @@ fun MediaPosterCard(
                         }
                     )
                     .padding(horizontal = 9.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
                 Text(
                     text = item.title,
@@ -1149,6 +1156,33 @@ fun MediaPosterCard(
                             color = themeSpec.secondary,
                             fontWeight = FontWeight.Bold,
                         )
+                    }
+                }
+                if (cardGenres.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("media_genres_${item.id}"),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        cardGenres.forEach { genreLabel ->
+                            Surface(
+                                color = themeSpec.primary.copy(alpha = 0.18f),
+                                border = BorderStroke(0.6.dp, themeSpec.secondary.copy(alpha = 0.45f)),
+                                shape = RoundedCornerShape(6.dp),
+                            ) {
+                                Text(
+                                    text = genreLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = themeSpec.secondary,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                )
+                            }
+                        }
                     }
                 }
                 if (!creditsLine.isNullOrBlank()) {

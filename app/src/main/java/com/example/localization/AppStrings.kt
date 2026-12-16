@@ -399,6 +399,28 @@ class PlexoStrings(
     val panelPushSuccessMsg: String = if (isArabic) "تم حفظ الجهاز وإرساله إلى رابط لوحة التحكم بنجاح!" else "Device saved and pushed to the online panel!"
     val panelUseThisDeviceButton: String = if (isArabic) "استخدام ماك ومفتاح هذا الجهاز" else "Fill This Device MAC & Key"
 
+    // Screensaver settings & overlay
+    val screensaverTitle: String = if (isArabic) "🖼️ شاشة التوقف السينمائية" else "🖼️ Cinematic Screensaver"
+    val screensaverSubtitle: String = if (isArabic) "عرض أحدث الأفلام والمسلسلات بصور متحركة عند التوقف عن استخدام التطبيق" else "Show animated showcase of latest added movies & series when idle"
+    val screensaverEnableLabel: String = if (isArabic) "تفعيل شاشة التوقف التلقائية" else "Enable Automatic Screensaver"
+    val screensaverIdleTimeoutLabel: String = if (isArabic) "زمن التشغيل بعد التوقف" else "Start After Idle Time"
+    val screensaverSlideDurationLabel: String = if (isArabic) "مدة التبديل بين المحتوى" else "Content Switch Interval"
+    val screensaverPreviewAction: String = if (isArabic) "▶️ معاينة شاشة التوقف الآن" else "▶️ Preview Screensaver Now"
+    val screensaverLatestBadge: String = if (isArabic) "🆕 أحدث الإضافات" else "🆕 LATEST ADDED"
+    val screensaverWakeHint: String = if (isArabic) "اضغط أي زر في الريموت أو المس الشاشة للمتابعة" else "Press any remote key or tap screen to continue"
+
+    // Gemini AI Smart Search chat
+    val aiSearchModeTab: String = if (isArabic) "✨ محادثة Gemini الذكية" else "✨ Gemini AI Chat"
+    val classicSearchModeTab: String = if (isArabic) "🔍 البحث السريع" else "🔍 Quick Search"
+    val aiSearchWelcomeTitle: String = if (isArabic) "🤖 مساعد Plexo السينمائي (Gemini)" else "🤖 Plexo Cinema AI (Gemini)"
+    val aiSearchWelcomeSubtitle: String = if (isArabic) "اسألني عن فيلم أو مسلسل حسب الممثل، النوع (دراما، أكشن، رعب)، التقييم، أو المزاج وسأقترح لك فوراً من مكتبتك!" else "Ask by actor, genre, rating, or mood and I'll recommend movies & series with direct matches from your server!"
+    val aiSearchInputHint: String = if (isArabic) "اسأل Gemini: مثلاً اقترح فيلم أكشن لتوم كروز تقييمه فوق 8..." else "Ask Gemini: e.g. Suggest a thrilling Tom Cruise movie rated 8+..."
+    val aiSearchSendAction: String = if (isArabic) "إرسال" else "Send"
+    val aiSearchThinkingLabel: String = if (isArabic) "✨ جاري التفكير والبحث..." else "✨ Thinking & matching..."
+    val aiSearchResetChat: String = if (isArabic) "محادثة جديدة" else "New Chat"
+    val aiSearchMatchedOnServer: String = if (isArabic) "✅ متوفر في سيرفرك" else "✅ Available on Your Server"
+    val aiSearchSearchServerBtn: String = if (isArabic) "🔍 بحث في السيرفر" else "🔍 Search Server"
+
     override fun equals(other: Any?): Boolean =
         this === other || (other is PlexoStrings && other.isArabic == isArabic)
 

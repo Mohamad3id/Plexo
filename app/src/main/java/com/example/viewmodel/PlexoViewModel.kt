@@ -4,9 +4,13 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.BuildConfig
+import com.example.ai.AiConversationTurn
+import com.example.ai.GeminiMatchedRecommendation
+import com.example.ai.GeminiMovieSearchService
 import com.example.data.PlexoRepository
 import com.example.data.local.EpisodeEntity
 import com.example.data.local.OfflineDownloadEntity
@@ -63,6 +67,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -111,6 +116,20 @@ data class ControlPanelUiState(
     val activatedNonce: Long = 0L,
 )
 
+data class AiChatMessageUi(
+    val id: String,
+    val isUser: Boolean,
+    val text: String,
+    val recommendations: List<GeminiMatchedRecommendation> = emptyList(),
+)
+
+data class AiSearchChatUiState(
+    val messages: List<AiChatMessageUi> = emptyList(),
+    val isLoading: Boolean = false,
+    val errorMessage: String? = null,
+    val lastFailedPrompt: String? = null,
+)
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class PlexoViewModel @JvmOverloads constructor(
     application: Application,
@@ -128,6 +147,9 @@ class PlexoViewModel @JvmOverloads constructor(
     private val _modeEditorTargetProfileId = MutableStateFlow<Long?>(null)
     val modeEditorTargetProfileId: StateFlow<Long?> = _modeEditorTargetProfileId.asStateFlow()
     private val _optimisticProfileId = MutableStateFlow<Long?>(null)
+    private val _aiSearchChatState = MutableStateFlow(AiSearchChatUiState())
+    val aiSearchChatState: StateFlow<AiSearchChatUiState> = _aiSearchChatState.asStateFlow()
+    private val aiConversationHistory = mutableListOf<AiConversationTurn>()
 
     val strings: StateFlow<PlexoStrings> = appLanguage
         .map { resolveStrings(it) }
@@ -158,6 +180,15 @@ class PlexoViewModel @JvmOverloads constructor(
 
     val remoteShortcuts: StateFlow<RemoteColorShortcutsConfig> = repository.prefs.remoteShortcuts
         .stateIn(viewModelScope, SharingStarted.Eagerly, RemoteColorShortcutsConfig())
+
+    val screensaverEnabled: StateFlow<Boolean> = repository.prefs.screensaverEnabled
+        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
+    val screensaverIdleSeconds: StateFlow<Int> = repository.prefs.screensaverIdleSeconds
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 120)
+
+    val screensaverSlideSeconds: StateFlow<Int> = repository.prefs.screensaverSlideSeconds
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 8)
 
     val lastLiveChannelId: StateFlow<String?> = repository.prefs.lastLiveChannelId
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
@@ -1118,7 +1149,9 @@ class PlexoViewModel @JvmOverloads constructor(
 
     fun enrichMoviePromoMetadata(item: MediaItem) {
         if (item.type == MediaType.LIVE) return
-        val needsEnrichment = item.overviewAr.isBlank() || (item.director.isBlank() && item.cast.isEmpty())
+        val hasRealAr = item.overviewAr.isNotBlank() &&
+            !LocalMetadataTranslator.isSyntheticOverview(item.overviewAr, item.categoryName)
+        val needsEnrichment = !hasRealAr || (item.director.isBlank() && item.cast.isEmpty())
         if (!needsEnrichment) return
         if (promoEnrichedIds.putIfAbsent(item.id, true) != null) return
         viewModelScope.launch(Dispatchers.IO) {
@@ -1921,6 +1954,24 @@ class PlexoViewModel @JvmOverloads constructor(
         }
     }
 
+    fun setScreensaverEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.prefs.setScreensaverEnabled(enabled)
+        }
+    }
+
+    fun setScreensaverIdleSeconds(seconds: Int) {
+        viewModelScope.launch {
+            repository.prefs.setScreensaverIdleSeconds(seconds)
+        }
+    }
+
+    fun setScreensaverSlideSeconds(seconds: Int) {
+        viewModelScope.launch {
+            repository.prefs.setScreensaverSlideSeconds(seconds)
+        }
+    }
+
     fun testActiveServerSpeed() {
         val sid = activeServerId.value ?: return
         viewModelScope.launch {
@@ -2249,6 +2300,86 @@ class PlexoViewModel @JvmOverloads constructor(
                 errorMessage = msg,
             )
         }
+    }
+
+    fun sendAiSearchMessage(rawPrompt: String) {
+        val cleanPrompt = rawPrompt.trim()
+        if (cleanPrompt.isEmpty() || _aiSearchChatState.value.isLoading) return
+        val isAr = strings.value.isArabic
+        val userMessage = AiChatMessageUi(
+            id = "u_${System.currentTimeMillis()}_${_aiSearchChatState.value.messages.size}",
+            isUser = true,
+            text = cleanPrompt,
+        )
+        _aiSearchChatState.value = _aiSearchChatState.value.copy(
+            messages = _aiSearchChatState.value.messages + userMessage,
+            isLoading = true,
+            errorMessage = null,
+            lastFailedPrompt = null,
+        )
+
+        viewModelScope.launch {
+            try {
+                val historySnapshot = aiConversationHistory.toList()
+                val catalogSnapshot = visibleCatalog.value
+                val result = GeminiMovieSearchService.askMovieAssistant(
+                    userPrompt = cleanPrompt,
+                    history = historySnapshot,
+                    catalog = catalogSnapshot,
+                    isArabic = isAr,
+                )
+                val matched = withContext(Dispatchers.Default) {
+                    GeminiMovieSearchService.matchRecommendationsToCatalog(result.recommendations, catalogSnapshot)
+                }
+                aiConversationHistory.add(AiConversationTurn(role = "user", text = cleanPrompt))
+                aiConversationHistory.add(AiConversationTurn(role = "model", text = result.rawJson))
+
+                val replyText = result.reply.ifBlank {
+                    if (isAr) "إليك أفضل الاقتراحات المناسبة لطلبك:" else "Here are the best picks matching your request:"
+                }
+                val assistantMessage = AiChatMessageUi(
+                    id = "m_${System.currentTimeMillis()}_${_aiSearchChatState.value.messages.size}",
+                    isUser = false,
+                    text = replyText,
+                    recommendations = matched,
+                )
+                _aiSearchChatState.value = _aiSearchChatState.value.copy(
+                    messages = _aiSearchChatState.value.messages + assistantMessage,
+                    isLoading = false,
+                    errorMessage = null,
+                    lastFailedPrompt = null,
+                )
+            } catch (e: TimeoutCancellationException) {
+                Log.e("PlexoAiSearch", "Gemini search timed out", e)
+                _aiSearchChatState.value = _aiSearchChatState.value.copy(
+                    isLoading = false,
+                    errorMessage = if (isAr) {
+                        "انتهت مهلة الاتصال بمساعد Gemini. يرجى المحاولة مرة أخرى."
+                    } else {
+                        "Gemini AI request timed out. Please try again."
+                    },
+                    lastFailedPrompt = cleanPrompt,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("PlexoAiSearch", "Gemini movie search failed", e)
+                _aiSearchChatState.value = _aiSearchChatState.value.copy(
+                    isLoading = false,
+                    errorMessage = e.localizedMessage?.takeIf { it.isNotBlank() } ?: if (isAr) {
+                        "تعذر الاتصال بخدمة Gemini الذكية. تحقق من الاتصال وإعدادات التطبيق."
+                    } else {
+                        "Unable to reach Gemini AI service."
+                    },
+                    lastFailedPrompt = cleanPrompt,
+                )
+            }
+        }
+    }
+
+    fun resetAiSearchChat() {
+        aiConversationHistory.clear()
+        _aiSearchChatState.value = AiSearchChatUiState()
     }
 
     override fun onCleared() {

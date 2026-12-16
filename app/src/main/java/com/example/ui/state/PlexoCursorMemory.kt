@@ -146,7 +146,9 @@ class FavoritesCursorState {
 
 @Stable
 class SmartSearchCursorState {
+    var useAiChatMode by mutableStateOf(true)
     var query by mutableStateOf("")
+    var aiInputDraft by mutableStateOf("")
     var searchByPeople by mutableStateOf(false)
     var selectedMediaTypeFilter by mutableStateOf<MediaType?>(null)
     var selectedOrigin by mutableStateOf(OriginRegion.ALL)
@@ -156,10 +158,12 @@ class SmartSearchCursorState {
     val resultsGridState = LazyGridState()
     val peopleListState = LazyListState()
     val actorsRowState = LazyListState()
+    val chatListState = LazyListState()
     var lastFocusedKey by mutableStateOf<String?>(null)
 
     fun reset(initialType: MediaType? = null) {
         query = ""
+        aiInputDraft = ""
         searchByPeople = false
         selectedMediaTypeFilter = initialType
         selectedOrigin = OriginRegion.ALL

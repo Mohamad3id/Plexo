@@ -1031,7 +1031,10 @@ class PlexoRepository(private val context: Context) {
         fetchImdbArabic: Boolean = true,
     ): MediaItem = withContext(Dispatchers.IO) {
         val server = dao.getServerById(item.serverId) ?: return@withContext item
-        var working = item
+        var working = item.copy(
+            overview = item.overview.takeUnless { LocalMetadataTranslator.isSyntheticOverview(it, item.categoryName) }.orEmpty(),
+            overviewAr = item.overviewAr.takeUnless { LocalMetadataTranslator.isSyntheticOverview(it, item.categoryName) }.orEmpty(),
+        )
 
         if (!server.isDemo && item.type == MediaType.MOVIE && item.id.startsWith("xtream_vod_")) {
             val vodId = item.id.substringAfterLast('_')
@@ -1039,8 +1042,9 @@ class PlexoRepository(private val context: Context) {
             if (rich != null) {
                 val safeRating = rich.rating.takeIf { it.isFinite() && it > 0.0 } ?: working.rating
                 val safeDuration = rich.durationMinutes.takeIf { it > 0 } ?: working.durationMinutes
+                val cleanRichOverview = rich.overview.takeUnless { LocalMetadataTranslator.isSyntheticOverview(it, item.categoryName) }.orEmpty()
                 working = working.copy(
-                    overview = rich.overview.ifBlank { working.overview },
+                    overview = cleanRichOverview.ifBlank { working.overview },
                     cast = rich.cast.ifEmpty { working.cast },
                     director = rich.director.ifBlank { working.director },
                     genres = rich.genres.ifEmpty { working.genres },
@@ -1056,21 +1060,40 @@ class PlexoRepository(private val context: Context) {
             !item.seriesId.startsWith("m3u_series_") &&
             server.serverUrl.isNotBlank()
         ) {
-            val eps = xtreamClient.fetchSeriesEpisodes(
+            val seriesResult = xtreamClient.fetchSeriesDetailsAndEpisodes(
                 serverId = item.serverId,
                 rawServerUrl = server.serverUrl,
                 username = server.username,
                 password = server.password,
                 seriesId = item.seriesId,
             )
-            if (eps.isNotEmpty()) {
-                dao.replaceEpisodesForSeries(item.serverId, item.seriesId, eps)
+            if (seriesResult.episodes.isNotEmpty()) {
+                dao.replaceEpisodesForSeries(item.serverId, item.seriesId, seriesResult.episodes)
+            }
+            seriesResult.details?.let { rich ->
+                val safeRating = rich.rating.takeIf { it.isFinite() && it > 0.0 } ?: working.rating
+                val safeDuration = rich.durationMinutes.takeIf { it > 0 } ?: working.durationMinutes
+                val cleanRichOverview = rich.overview.takeUnless { LocalMetadataTranslator.isSyntheticOverview(it, item.categoryName) }.orEmpty()
+                working = working.copy(
+                    overview = cleanRichOverview.ifBlank { working.overview },
+                    cast = rich.cast.ifEmpty { working.cast },
+                    director = rich.director.ifBlank { working.director },
+                    genres = rich.genres.ifEmpty { working.genres },
+                    year = if (rich.year > 1900) rich.year else working.year,
+                    rating = safeRating,
+                    durationMinutes = safeDuration,
+                    backdropUrl = rich.backdropUrl.ifBlank { working.backdropUrl },
+                    trailerUrl = rich.trailerUrl.ifBlank { working.trailerUrl },
+                )
             }
         }
 
+        val hasDistinctGenres = working.genres.any { g ->
+            g.isNotBlank() && !g.trim().equals(working.categoryName.trim(), ignoreCase = true)
+        }
         if (fetchImdbArabic &&
             (working.type == MediaType.MOVIE || working.type == MediaType.SERIES) &&
-            (working.overviewAr.isBlank() || working.cast.isEmpty() || working.genres.isEmpty())
+            (working.overviewAr.isBlank() || working.overview.isBlank() || working.cast.isEmpty() || !hasDistinctGenres)
         ) {
             val imdb = ImdbArabicMetadataFetcher.fetchArabicMetadata(working)
             if (imdb != null) {
@@ -1079,11 +1102,24 @@ class PlexoRepository(private val context: Context) {
                     overviewAr = imdb.overviewAr.ifBlank { working.overviewAr },
                     cast = working.cast.ifEmpty { imdb.cast },
                     director = working.director.ifBlank { imdb.director },
-                    genres = working.genres.ifEmpty { imdb.genres },
+                    genres = if (hasDistinctGenres) working.genres else imdb.genres.ifEmpty { working.genres },
                     rating = if (working.rating <= 0.0 && imdb.rating > 0.0) imdb.rating else working.rating,
                     year = if (working.year <= 1900 && imdb.year > 1900) imdb.year else working.year,
                     backdropUrl = working.backdropUrl.ifBlank { imdb.backdropUrl },
                 )
+            }
+        }
+
+        // If server provided a real English plot (e.g. niche regional movie/series) and Arabic plot is still missing,
+        // translate the real plot cleanly into Arabic instead of falling back to generic filler.
+        if (fetchImdbArabic &&
+            (working.type == MediaType.MOVIE || working.type == MediaType.SERIES) &&
+            working.overviewAr.isBlank() &&
+            working.overview.isNotBlank()
+        ) {
+            val translated = ImdbArabicMetadataFetcher.translatePlotToArabic(working.overview)
+            if (translated.isNotBlank()) {
+                working = working.copy(overviewAr = translated)
             }
         }
 

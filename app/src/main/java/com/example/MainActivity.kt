@@ -93,10 +93,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.nativeKeyCode
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalContext
@@ -125,6 +128,7 @@ import com.example.model.RemoteColorButton
 import com.example.ui.components.NotificationsSheet
 import com.example.ui.components.ParentalPinDialog
 import com.example.ui.components.PersonFilmographySheet
+import com.example.ui.components.PlexoScreensaverOverlay
 import com.example.ui.components.PlexoTopBar
 import com.example.ui.components.ProfileManagerSheet
 import com.example.ui.components.ControlPanelSheet
@@ -133,6 +137,7 @@ import com.example.ui.components.QrSheetTab
 import com.example.ui.components.ScreenCastSheet
 import com.example.ui.components.ThemeArtworkBadge
 import com.example.ui.components.TopNavTabItem
+import kotlinx.coroutines.delay
 import com.example.ui.components.rememberIsTvDevice
 import com.example.ui.components.tvFocusHighlight
 import com.example.ui.screens.AppSettingsScreen
@@ -185,6 +190,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        com.example.ai.configureAppCheck(this, intent)
         enableEdgeToEdge()
         Coil.setImageLoader {
             ImageLoader.Builder(applicationContext)
@@ -277,6 +283,9 @@ fun PlexoRootApp(
     val activeServer by viewModel.activeServer.collectAsStateWithLifecycle()
     val playerEngine by viewModel.playerEngine.collectAsStateWithLifecycle()
     val remoteShortcuts by viewModel.remoteShortcuts.collectAsStateWithLifecycle()
+    val screensaverEnabled by viewModel.screensaverEnabled.collectAsStateWithLifecycle()
+    val screensaverIdleSeconds by viewModel.screensaverIdleSeconds.collectAsStateWithLifecycle()
+    val screensaverSlideSeconds by viewModel.screensaverSlideSeconds.collectAsStateWithLifecycle()
     val lastLiveChannelId by viewModel.lastLiveChannelId.collectAsStateWithLifecycle()
     val lastLiveCategory by viewModel.lastLiveCategory.collectAsStateWithLifecycle()
     val lastMovieCategory by viewModel.lastMovieCategory.collectAsStateWithLifecycle()
@@ -398,6 +407,9 @@ fun PlexoRootApp(
     var pendingEnterFromModeSelector by remember { mutableStateOf(false) }
     var pinDialogError by remember { mutableStateOf<String?>(null) }
     var lastHomeBackPressMs by remember { mutableLongStateOf(0L) }
+    var lastInteractionMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var isScreensaverActive by remember { mutableStateOf(false) }
+    var manualScreensaverPreview by remember { mutableStateOf(false) }
 
     val homeCursorState = remember { HomeCursorState() }
     val movieCursorState = remember { CatalogCursorState(defaultShowSideCategories = true) }
@@ -730,6 +742,32 @@ fun PlexoRootApp(
         }
     }
 
+    val screensaverEligible = isAppStartupReady &&
+        screensaverEnabled &&
+        activeServerId != null &&
+        activePlayback == null &&
+        !isInPipMode &&
+        !isConnecting &&
+        !showQrPairingSheet &&
+        !controlPanelState.showSheet &&
+        latestCatalogShowcase.isNotEmpty()
+
+    LaunchedEffect(screensaverEligible, screensaverIdleSeconds, isScreensaverActive) {
+        if (!screensaverEligible) {
+            isScreensaverActive = false
+            return@LaunchedEffect
+        }
+        val idleLimitMs = screensaverIdleSeconds.coerceIn(30, 1800) * 1000L
+        while (!isScreensaverActive) {
+            val remaining = idleLimitMs - (System.currentTimeMillis() - lastInteractionMs)
+            if (remaining <= 0L) {
+                isScreensaverActive = true
+                break
+            }
+            delay(minOf(remaining, 2_000L))
+        }
+    }
+
     val canEnterPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !isTvDevice
 
     PlexoTheme(appTheme = appTheme) {
@@ -737,7 +775,19 @@ fun PlexoRootApp(
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        awaitPointerEvent(PointerEventPass.Initial)
+                        lastInteractionMs = System.currentTimeMillis()
+                    }
+                }
                 .onPreviewKeyEvent { keyEvent ->
+                    lastInteractionMs = System.currentTimeMillis()
+                    if (keyEvent.type == KeyEventType.KeyDown && (isScreensaverActive || manualScreensaverPreview)) {
+                        isScreensaverActive = false
+                        manualScreensaverPreview = false
+                        return@onPreviewKeyEvent true
+                    }
                     if (activePlayback == null && keyEvent.type == KeyEventType.KeyDown) {
                         val nativeCode = keyEvent.nativeKeyEvent.keyCode
                         if (activeServerId != null && (
@@ -992,9 +1042,27 @@ fun PlexoRootApp(
                         appUpdateStatusMessage = appUpdateStatusMessage,
                         deviceMacAddress = deviceMacAddress,
                         deviceActivationKey = deviceActivationKey,
+                        screensaverEnabled = screensaverEnabled,
+                        screensaverIdleSeconds = screensaverIdleSeconds,
+                        screensaverSlideSeconds = screensaverSlideSeconds,
                         cursorState = settingsCursorState,
                         onCheckForAppUpdate = { viewModel.checkForAppUpdate(manual = true) },
                         onOpenAppUpdateDialog = viewModel::openAppUpdateDialog,
+                        onSetScreensaverEnabled = viewModel::setScreensaverEnabled,
+                        onSetScreensaverIdleSeconds = viewModel::setScreensaverIdleSeconds,
+                        onSetScreensaverSlideSeconds = viewModel::setScreensaverSlideSeconds,
+                        onPreviewScreensaver = {
+                            val previewPool = latestCatalogShowcase.ifEmpty { unlockedVisibleCatalog }
+                            if (previewPool.isNotEmpty()) {
+                                manualScreensaverPreview = true
+                            } else {
+                                Toast.makeText(
+                                    context,
+                                    if (strings.isArabic) "لا توجد إضافات لعرضها بعد" else "No additions available to preview yet",
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            }
+                        },
                         onBack = { showSettingsScreen = false },
                         onOpenProfileSwitcher = { showProfileSheet = true },
                         onOpenProfileDetails = {
@@ -1084,6 +1152,7 @@ fun PlexoRootApp(
             }
         } else if (showSearchScreen) {
             val catalogSearchIndex by viewModel.catalogSearchIndex.collectAsStateWithLifecycle()
+            val aiSearchChatState by viewModel.aiSearchChatState.collectAsStateWithLifecycle()
             BackHandler {
                 closeSmartSearch()
             }
@@ -1102,6 +1171,9 @@ fun PlexoRootApp(
                         precomputedIndex = catalogSearchIndex,
                         initialTypeFilter = searchInitialType,
                         cursorState = searchCursorState,
+                        aiChatState = aiSearchChatState,
+                        onSendAiMessage = viewModel::sendAiSearchMessage,
+                        onResetAiChat = viewModel::resetAiSearchChat,
                         voiceSearchTriggerNonce = voiceSearchTriggerNonce,
                         onWarmUpActors = { viewModel.warmUpVodActorsForSearch() },
                         onBack = closeSmartSearch,
@@ -2019,6 +2091,27 @@ fun PlexoRootApp(
                             Text(strings.remindLaterAction, color = TextPrimary)
                         }
                     }
+                },
+            )
+        }
+
+        val screensaverPool = latestCatalogShowcase.ifEmpty {
+            unlockedVisibleCatalog.filter { it.type != MediaType.LIVE }.take(14)
+        }
+        if ((isScreensaverActive || manualScreensaverPreview) &&
+            activePlayback == null &&
+            !isInPipMode &&
+            screensaverPool.isNotEmpty()
+        ) {
+            PlexoScreensaverOverlay(
+                items = screensaverPool,
+                slideDurationSeconds = screensaverSlideSeconds,
+                weatherInfo = weatherInfo,
+                strings = strings,
+                onDismiss = {
+                    lastInteractionMs = System.currentTimeMillis()
+                    isScreensaverActive = false
+                    manualScreensaverPreview = false
                 },
             )
         }

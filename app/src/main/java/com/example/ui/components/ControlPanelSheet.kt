@@ -30,10 +30,12 @@ import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Pin
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Save
@@ -116,6 +118,7 @@ fun ControlPanelSheet(
     var serverUrlInput by remember { mutableStateOf("") }
     var usernameInput by remember { mutableStateOf("") }
     var passwordInput by remember { mutableStateOf("") }
+    var activationCodeInput by remember { mutableStateOf("") }
     var m3uUrlInput by remember { mutableStateOf("") }
     var notesInput by remember { mutableStateOf("") }
 
@@ -168,6 +171,50 @@ fun ControlPanelSheet(
                             .testTag("control_panel_close_button"),
                     ) {
                         Icon(Icons.Default.Close, contentDescription = strings.cancelLabel, tint = TextPrimary)
+                    }
+                }
+
+                // Unified This-Device MAC + Activation Key Identity Strip
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = ElevatedSlate),
+                    border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.55f)),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.testTag("panel_this_device_identity_card"),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = strings.deviceIdentityTitle,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = RoyalGold,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = "${strings.macAddressLabel}: $deviceMacAddress  •  ${strings.activationKeyLabel}: $deviceActivationKey",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ElectricSky,
+                                fontWeight = FontWeight.ExtraBold,
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                val combined = "MAC: $deviceMacAddress | Key: $deviceActivationKey"
+                                clipboardManager.setText(AnnotatedString(combined))
+                                Toast.makeText(context, strings.copiedFeedback, Toast.LENGTH_SHORT).show()
+                            },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .tvFocusHighlight(CircleShape)
+                                .testTag("panel_copy_identity_button"),
+                        ) {
+                            Icon(Icons.Default.ContentCopy, contentDescription = strings.copyAction, tint = RoyalGold, modifier = Modifier.size(18.dp))
+                        }
                     }
                 }
 
@@ -347,6 +394,7 @@ fun ControlPanelSheet(
                             listOf(
                                 AuthMethod.USERNAME_PASSWORD to strings.tabUserPass,
                                 AuthMethod.XTREAM_SERVER to strings.tabServerSettings,
+                                AuthMethod.ACTIVATION_CODE_12 to strings.tabCode12,
                                 AuthMethod.M3U_PLAYLIST to strings.tabM3u,
                             ).forEach { (method, label) ->
                                 FilterChip(
@@ -387,6 +435,18 @@ fun ControlPanelSheet(
                                     keyboardType = KeyboardType.Uri,
                                     useOpenVirtualKeyboard = false,
                                     testTag = "panel_m3u_input",
+                                )
+                            }
+                            AuthMethod.ACTIVATION_CODE_12 -> {
+                                TvOkTextField(
+                                    value = activationCodeInput,
+                                    onValueChange = { activationCodeInput = it.filter { ch -> ch.isDigit() }.take(12) },
+                                    label = strings.code12Hint,
+                                    strings = strings,
+                                    leadingIcon = Icons.Default.Pin,
+                                    keyboardType = KeyboardType.Number,
+                                    useOpenVirtualKeyboard = false,
+                                    testTag = "panel_code12_input",
                                 )
                             }
                             AuthMethod.XTREAM_SERVER -> {
@@ -478,6 +538,7 @@ fun ControlPanelSheet(
                                 serverUrl = serverUrlInput,
                                 username = usernameInput,
                                 password = passwordInput,
+                                activationCode = activationCodeInput,
                                 m3uUrl = m3uUrlInput,
                                 notes = notesInput,
                                 updatedAtMs = System.currentTimeMillis(),
@@ -565,6 +626,28 @@ fun ControlPanelSheet(
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            macInput = item.macAddress
+                                            keyInput = item.activationKey
+                                            selectedAuthMethod = AuthMethod.entries.firstOrNull {
+                                                it.name.equals(item.authMethod, ignoreCase = true)
+                                            } ?: AuthMethod.USERNAME_PASSWORD
+                                            serverNameInput = item.serverName
+                                            serverUrlInput = item.serverUrl
+                                            usernameInput = item.username
+                                            passwordInput = item.password
+                                            activationCodeInput = item.activationCode
+                                            m3uUrlInput = item.m3uUrl
+                                            notesInput = item.notes
+                                        },
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .tvFocusHighlight(CircleShape)
+                                            .testTag("panel_edit_${item.macAddress}"),
+                                    ) {
+                                        Icon(Icons.Default.Edit, contentDescription = strings.editServerTitle, tint = ElectricSky)
                                     }
                                     IconButton(
                                         onClick = { onActivateBinding(item) },

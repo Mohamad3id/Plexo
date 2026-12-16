@@ -37,6 +37,8 @@ object WorldSportsService {
 
     private val json = Json { ignoreUnknownKeys = true }
     private val dynamicArabicCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val dynamicLogoCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val fetchedLeagueTeamsDirs = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
 
     private data class SportFeedSpec(
         val category: SportCategory,
@@ -185,6 +187,8 @@ object WorldSportsService {
             } else ev.leagueName
             val updatedHome = if (isArabic) localizeTeamName(ev.homeTeamName, true) else ev.homeTeamName
             val updatedAway = if (isArabic) localizeTeamName(ev.awayTeamName, true) else ev.awayTeamName
+            val updatedHomeLogo = ev.homeTeamLogo.ifBlank { resolveTeamCrest(updatedHome, ev.sportSlug, ev.homeTeamId) }
+            val updatedAwayLogo = ev.awayTeamLogo.ifBlank { resolveTeamCrest(updatedAway, ev.sportSlug, ev.awayTeamId) }
             val updatedTitle = if (updatedHome.isNotBlank() && updatedAway.isNotBlank()) {
                 if ((ev.isLiveNow || ev.isCompleted) && ev.homeScore.isNotBlank() && ev.awayScore.isNotBlank()) {
                     "$updatedHome  ${ev.homeScore} - ${ev.awayScore}  $updatedAway"
@@ -196,6 +200,8 @@ object WorldSportsService {
                 leagueName = updatedLeague,
                 homeTeamName = updatedHome,
                 awayTeamName = updatedAway,
+                homeTeamLogo = updatedHomeLogo,
+                awayTeamLogo = updatedAwayLogo,
                 title = updatedTitle,
                 subtitle = updatedSubtitle.ifBlank { ev.subtitle },
                 isTodayEvent = today,
@@ -271,10 +277,11 @@ object WorldSportsService {
                 primaryEvents = espnLists.flatten(),
                 googleEvents = googleLists.flatten(),
             )
+            val withCrests = enrichMissingTeamLogos(merged)
             val translated = if (isArabic) {
-                translateUnknownTeamNamesToArabic(merged)
+                translateUnknownTeamNamesToArabic(withCrests)
             } else {
-                merged
+                withCrests
             }
             val sorted = deduplicateAndSortEvents(translated)
             if (!anyNetworkSuccess && sorted.isEmpty()) {
@@ -374,8 +381,8 @@ object WorldSportsService {
             .map { it.trim() }
             .filter { it.isNotBlank() }
 
-        // Look for patterns like: Team A \n 2 \n - \n 1 \n Team B OR "Team A vs Team B" OR "Team A ضد Team B"
-        val vsRegex = Regex("^(.{2,36})\\s+(?:vs\\.?|VS|ضد|-)\\s+(.{2,36})$")
+        // Match explicit fixture separators ("Team A vs Team B" or "Team A ضد Team B") — avoid plain '-' noise in headlines
+        val vsRegex = Regex("^(.{2,34})\\s+(?:vs\\.?|VS|ضد|أمام)\\s+(.{2,34})$")
         val timeRegex = Regex("\\b(\\d{1,2}:\\d{2})\\b")
         val scoreRegex = Regex("^(\\d{1,2})\\s*[-:]\\s*(\\d{1,2})$")
 
@@ -384,10 +391,11 @@ object WorldSportsService {
             val line = cleanText[i]
             val vsMatch = vsRegex.find(line)
             if (vsMatch != null) {
-                val rawHome = vsMatch.groupValues[1].trim()
-                val rawAway = vsMatch.groupValues[2].trim()
-                if (rawHome.length in 2..32 && rawAway.length in 2..32 &&
-                    !rawHome.contains("Google", true) && !rawAway.contains("Google", true)
+                val rawHome = WorldSportsDictionary.sanitizeParsedTeamName(vsMatch.groupValues[1])
+                val rawAway = WorldSportsDictionary.sanitizeParsedTeamName(vsMatch.groupValues[2])
+                if (WorldSportsDictionary.isPlausibleTeamName(rawHome) &&
+                    WorldSportsDictionary.isPlausibleTeamName(rawAway) &&
+                    !rawHome.equals(rawAway, ignoreCase = true)
                 ) {
                     val nearby = cleanText.subList((i - 1).coerceAtLeast(0), (i + 4).coerceAtMost(cleanText.size)).joinToString(" ")
                     val scoreMatch = scoreRegex.find(cleanText.getOrNull(i + 1).orEmpty())
@@ -397,6 +405,9 @@ object WorldSportsService {
                     val timeMatch = timeRegex.find(nearby)?.groupValues?.getOrNull(1).orEmpty()
                     val locHome = localizeTeamName(rawHome, isArabic)
                     val locAway = localizeTeamName(rawAway, isArabic)
+                    val sportSlug = if (category == SportCategory.BASKETBALL) "basketball" else "soccer"
+                    val homeLogo = resolveTeamCrest(rawHome, sportSlug).ifBlank { resolveTeamCrest(locHome, sportSlug) }
+                    val awayLogo = resolveTeamCrest(rawAway, sportSlug).ifBlank { resolveTeamCrest(locAway, sportSlug) }
                     val locLeague = localizeLeagueName(leagueName, leagueSlug, isArabic)
                     val title = if (homeScore.isNotBlank() && awayScore.isNotBlank()) {
                         "$locHome  $homeScore - $awayScore  $locAway"
@@ -426,9 +437,11 @@ object WorldSportsService {
                             venue = "Google Sports",
                             homeTeamName = locHome,
                             awayTeamName = locAway,
+                            homeTeamLogo = homeLogo,
+                            awayTeamLogo = awayLogo,
                             homeScore = homeScore,
                             awayScore = awayScore,
-                            sportSlug = "soccer",
+                            sportSlug = sportSlug,
                             leagueSlug = leagueSlug,
                             isArabEvent = isArabEvent,
                             isCompleted = false,
@@ -458,17 +471,27 @@ object WorldSportsService {
     ): List<WorldSportsEvent> {
         if (xml.isBlank()) return emptyList()
         val itemRegex = Regex("<item>[\\s\\S]*?<title>(?:<!\\[CDATA\\[)?([\\s\\S]*?)(?:\\]\\]>)?</title>[\\s\\S]*?<pubDate>([\\s\\S]*?)</pubDate>[\\s\\S]*?</item>")
-        val matchupRegex = Regex("([\\p{L}A-Za-z0-9\\s]{2,28})\\s+(?:vs\\.?|ضد|أمام|و)\\s+([\\p{L}A-Za-z0-9\\s]{2,28})")
+        // Use only explicit fixture separators (never bare 'و' which breaks inside ordinary Arabic sentences)
+        val matchupRegex = Regex("([\\p{L}A-Za-z0-9.\\s'-]{2,28})\\s+(?:vs\\.?|VS|ضد|أمام)\\s+([\\p{L}A-Za-z0-9.\\s'-]{2,28})")
         val out = mutableListOf<WorldSportsEvent>()
+        val sportSlug = if (category == SportCategory.BASKETBALL) "basketball" else "soccer"
         for (m in itemRegex.findAll(xml)) {
             if (out.size >= 4) break
             val rawTitle = m.groupValues[1].replace(Regex("<[^>]+>"), "").trim()
             val pubDate = m.groupValues[2].trim()
-            val cleanHeadline = rawTitle.substringBefore(" - ").trim()
+            val cleanHeadline = rawTitle.substringBefore(" - ").substringBefore("|").trim()
             val matchup = matchupRegex.find(cleanHeadline) ?: continue
-            val t1 = localizeTeamName(matchup.groupValues[1].trim(), isArabic)
-            val t2 = localizeTeamName(matchup.groupValues[2].trim(), isArabic)
+            val cleanRaw1 = WorldSportsDictionary.sanitizeParsedTeamName(matchup.groupValues[1])
+            val cleanRaw2 = WorldSportsDictionary.sanitizeParsedTeamName(matchup.groupValues[2])
+            if (!WorldSportsDictionary.isPlausibleTeamName(cleanRaw1) ||
+                !WorldSportsDictionary.isPlausibleTeamName(cleanRaw2) ||
+                cleanRaw1.equals(cleanRaw2, ignoreCase = true)
+            ) continue
+            val t1 = localizeTeamName(cleanRaw1, isArabic)
+            val t2 = localizeTeamName(cleanRaw2, isArabic)
             if (t1.length < 2 || t2.length < 2) continue
+            val homeLogo = resolveTeamCrest(cleanRaw1, sportSlug).ifBlank { resolveTeamCrest(t1, sportSlug) }
+            val awayLogo = resolveTeamCrest(cleanRaw2, sportSlug).ifBlank { resolveTeamCrest(t2, sportSlug) }
             val ts = parseRfc822Ms(pubDate)
             val dateLabel = formatMatchDate(ts, isArabic, timezoneId, locationCity)
             out.add(
@@ -485,7 +508,9 @@ object WorldSportsService {
                     venue = "Google Sports",
                     homeTeamName = t1,
                     awayTeamName = t2,
-                    sportSlug = "soccer",
+                    homeTeamLogo = homeLogo,
+                    awayTeamLogo = awayLogo,
+                    sportSlug = sportSlug,
                     leagueSlug = leagueSlug,
                     isArabEvent = isArabEvent,
                     isTodayEvent = isTimestampSameLocalDay(ts, timezoneId = timezoneId),
@@ -759,8 +784,16 @@ object WorldSportsService {
                 val competitors = comp0?.arr("competitors")
                 val c0 = competitors?.getOrNull(0) as? JsonObject
                 val c1 = competitors?.getOrNull(1) as? JsonObject
-                val n0 = localizeTeamName(c0?.extractTeamName().orEmpty(), isArabic)
-                val n1 = localizeTeamName(c1?.extractTeamName().orEmpty(), isArabic)
+                val raw0 = c0?.extractTeamName().orEmpty()
+                val raw1 = c1?.extractTeamName().orEmpty()
+                val id0 = c0?.obj("team")?.str("id").orEmpty()
+                val id1 = c1?.obj("team")?.str("id").orEmpty()
+                val n0 = localizeTeamName(raw0, isArabic)
+                val n1 = localizeTeamName(raw1, isArabic)
+                val logo0 = c0?.extractLogoUrl(sportSlug).orEmpty().ifBlank { resolveTeamCrest(raw0, sportSlug, id0) }
+                val logo1 = c1?.extractLogoUrl(sportSlug).orEmpty().ifBlank { resolveTeamCrest(raw1, sportSlug, id1) }
+                if (raw0.isNotBlank() && logo0.isNotBlank()) registerTeamCrest(raw0, logo0, id0)
+                if (raw1.isNotBlank() && logo1.isNotBlank()) registerTeamCrest(raw1, logo1, id1)
                 val s0 = c0?.extractScore().orEmpty()
                 val s1 = c1?.extractScore().orEmpty()
                 val scoreLine = if (s0.isNotBlank() && s1.isNotBlank()) "$s0 - $s1" else "vs"
@@ -778,8 +811,8 @@ object WorldSportsService {
                         scoreLine = scoreLine,
                         homeTeamName = n0,
                         awayTeamName = n1,
-                        homeTeamLogo = c0?.extractLogoUrl(sportSlug).orEmpty(),
-                        awayTeamLogo = c1?.extractLogoUrl(sportSlug).orEmpty(),
+                        homeTeamLogo = logo0,
+                        awayTeamLogo = logo1,
                         isCompleted = isCompleted,
                         isLiveNow = isLive,
                     )
@@ -834,27 +867,227 @@ object WorldSportsService {
             if (athleteFlag.isNotBlank()) add(athleteFlag to false)
         }
 
-        val preferredNonSvg = candidates
-            .sortedBy { (href, isDark) ->
-                val svgPenalty = if (href.endsWith(".svg", ignoreCase = true)) 10 else 0
-                val darkPenalty = if (isDark) 2 else 0
-                svgPenalty + darkPenalty
-            }
-            .firstOrNull { !it.first.endsWith(".svg", ignoreCase = true) }
-            ?.first
-        if (!preferredNonSvg.isNullOrBlank()) return preferredNonSvg
-
         val teamId = t?.str("id").orEmpty()
         val cdnSport = when (sportSlug.lowercase(Locale.ROOT)) {
             "basketball" -> "nba"
             "soccer", "" -> "soccer"
             else -> ""
         }
+        val preferredPng = candidates
+            .sortedBy { (href, isDark) ->
+                val svgPenalty = if (href.endsWith(".svg", ignoreCase = true)) 100 else 0
+                val darkPenalty = if (isDark) 2 else 0
+                svgPenalty + darkPenalty
+            }
+            .firstOrNull { !it.first.endsWith(".svg", ignoreCase = true) }
+            ?.first
+        if (!preferredPng.isNullOrBlank()) return preferredPng
+
         if (cdnSport.isNotBlank() && teamId.isNotBlank() && teamId.all { it.isDigit() }) {
             return "https://a.espncdn.com/i/teamlogos/$cdnSport/500/$teamId.png"
         }
 
-        return candidates.firstOrNull()?.first.orEmpty()
+        val fallbackSvg = candidates.firstOrNull()?.first.orEmpty()
+        if (fallbackSvg.endsWith(".svg", ignoreCase = true)) {
+            val espnPathIdx = fallbackSvg.indexOf("/i/teamlogos/")
+            if (espnPathIdx >= 0) {
+                val relPath = fallbackSvg.substring(espnPathIdx)
+                return "https://a.espncdn.com/combiner/i?img=$relPath&w=128&h=128"
+            }
+            val teamName = extractTeamName()
+            return WorldSportsDictionary.resolveStaticFallbackLogoUrl(teamName, sportSlug)
+        }
+        return fallbackSvg
+    }
+
+    private fun registerTeamCrest(rawTeamName: String, logoUrl: String, teamId: String = "") {
+        val cleanLogo = normalizeImageUrl(logoUrl)
+        if (cleanLogo.isBlank() || cleanLogo.endsWith(".svg", ignoreCase = true)) return
+        val keys = buildSet {
+            add(rawTeamName.trim().lowercase(Locale.ROOT))
+            WorldSportsDictionary.normalizeAsciiKey(rawTeamName, stripAffixes = true).takeIf { it.isNotBlank() }?.let { add(it) }
+            WorldSportsDictionary.normalizeAsciiKey(rawTeamName, stripAffixes = false).takeIf { it.isNotBlank() }?.let { add(it) }
+            WorldSportsDictionary.findArabicTeamName(rawTeamName)?.let { ar ->
+                add(ar.lowercase(Locale.ROOT))
+                add(WorldSportsDictionary.normalizeArabicKey(ar))
+            }
+            WorldSportsDictionary.canonicalizeEnglishLookup(rawTeamName).takeIf { it.isNotBlank() }?.let { add(it) }
+        }
+        for (k in keys) {
+            if (k.length >= 2) dynamicLogoCache[k] = cleanLogo
+        }
+    }
+
+    fun resolveTeamCrest(teamName: String, sportSlug: String = "soccer", teamId: String = ""): String {
+        val clean = WorldSportsDictionary.sanitizeParsedTeamName(teamName).ifBlank { teamName.trim() }
+        if (clean.isNotBlank()) {
+            val candidates = listOfNotNull(
+                clean.lowercase(Locale.ROOT),
+                WorldSportsDictionary.normalizeAsciiKey(clean, stripAffixes = true).takeIf { it.isNotBlank() },
+                WorldSportsDictionary.normalizeAsciiKey(clean, stripAffixes = false).takeIf { it.isNotBlank() },
+                WorldSportsDictionary.normalizeArabicKey(clean).takeIf { it.isNotBlank() },
+                WorldSportsDictionary.canonicalizeEnglishLookup(clean).takeIf { it.isNotBlank() },
+                WorldSportsDictionary.findArabicTeamName(clean)?.let { WorldSportsDictionary.normalizeArabicKey(it) },
+            )
+            for (k in candidates) {
+                dynamicLogoCache[k]?.let { return it }
+            }
+            val staticFallback = WorldSportsDictionary.resolveStaticFallbackLogoUrl(clean, sportSlug)
+            if (staticFallback.isNotBlank()) return staticFallback
+        }
+        if (teamId.isNotBlank() && teamId.all { it.isDigit() }) {
+            val cdnSport = if (sportSlug.equals("basketball", true)) "nba" else "soccer"
+            return "https://a.espncdn.com/i/teamlogos/$cdnSport/500/$teamId.png"
+        }
+        return ""
+    }
+
+    suspend fun resolveOrFetchTeamCrest(
+        teamName: String,
+        sportSlug: String = "soccer",
+        teamId: String = "",
+    ): String {
+        val local = resolveTeamCrest(teamName, sportSlug, teamId)
+        if (local.isNotBlank()) return local
+        val clean = WorldSportsDictionary.sanitizeParsedTeamName(teamName).ifBlank { teamName.trim() }
+        if (clean.length < 2) return ""
+        return withContext(Dispatchers.IO) {
+            val badge = fetchTheSportsDbTeamBadge(clean)
+            if (!badge.isNullOrBlank()) {
+                registerTeamCrest(clean, badge, teamId)
+                badge
+            } else {
+                ""
+            }
+        }
+    }
+
+    private suspend fun fetchLeagueTeamsDirectoryIntoCache(sportSlug: String, leagueSlug: String) {
+        if (leagueSlug.isBlank() || leagueSlug == "all") return
+        val cacheKey = "${sportSlug}_$leagueSlug"
+        if (fetchedLeagueTeamsDirs.putIfAbsent(cacheKey, true) != null) return
+        runCatching {
+            val url = "https://site.api.espn.com/apis/site/v2/sports/$sportSlug/$leagueSlug/teams"
+            val req = Request.Builder().url(url).header("User-Agent", "Plexo-Android/1.0").get().build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use
+                val body = resp.body?.string().orEmpty()
+                if (body.isBlank()) return@use
+                val root = json.parseToJsonElement(body).jsonObject
+                val sports = root.arr("sports") ?: return@use
+                for (si in 0 until sports.size) {
+                    val leagues = (sports[si] as? JsonObject)?.arr("leagues") ?: continue
+                    for (li in 0 until leagues.size) {
+                        val teams = (leagues[li] as? JsonObject)?.arr("teams") ?: continue
+                        for (ti in 0 until teams.size) {
+                            val tObj = (teams[ti] as? JsonObject)?.obj("team") ?: continue
+                            val tId = tObj.str("id")
+                            val tName = tObj.str("shortDisplayName").ifBlank { tObj.str("displayName").ifBlank { tObj.str("name") } }
+                            val tFullName = tObj.str("displayName")
+                            val firstLogo = (tObj.arr("logos")?.firstOrNull() as? JsonObject)?.str("href").orEmpty()
+                            val pngLogo = if (firstLogo.isNotBlank() && !firstLogo.endsWith(".svg", true)) {
+                                normalizeImageUrl(firstLogo)
+                            } else if (tId.isNotBlank() && tId.all { it.isDigit() }) {
+                                val cdn = if (sportSlug.equals("basketball", true)) "nba" else "soccer"
+                                "https://a.espncdn.com/i/teamlogos/$cdn/500/$tId.png"
+                            } else ""
+                            if (pngLogo.isNotBlank()) {
+                                if (tName.isNotBlank()) registerTeamCrest(tName, pngLogo, tId)
+                                if (tFullName.isNotBlank() && tFullName != tName) registerTeamCrest(tFullName, pngLogo, tId)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun fetchTheSportsDbTeamBadge(teamQuery: String): String? {
+        val canonical = WorldSportsDictionary.canonicalizeEnglishLookup(teamQuery).ifBlank { teamQuery.trim() }
+        if (canonical.length < 3 || !WorldSportsDictionary.containsLatinLetters(canonical)) return null
+        return runCatching {
+            val encoded = java.net.URLEncoder.encode(canonical, "UTF-8")
+            val url = "https://www.thesportsdb.com/api/v1/json/3/searchteams.php?t=$encoded"
+            val req = Request.Builder().url(url).header("User-Agent", "Plexo-Android/1.0").get().build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return null
+                val body = resp.body?.string().orEmpty()
+                if (body.isBlank()) return null
+                val root = json.parseToJsonElement(body).jsonObject
+                val firstTeam = root.arr("teams")?.firstOrNull() as? JsonObject ?: return null
+                val badge = normalizeImageUrl(
+                    firstTeam.str("strBadge").ifBlank { firstTeam.str("strTeamBadge").ifBlank { firstTeam.str("strLogo") } }
+                )
+                badge.takeIf { it.isNotBlank() && !it.endsWith(".svg", ignoreCase = true) }
+            }
+        }.getOrNull()
+    }
+
+    private suspend fun enrichMissingTeamLogos(events: List<WorldSportsEvent>): List<WorldSportsEvent> {
+        if (events.isEmpty()) return events
+        val missingLeagueDirs = buildList {
+            for (ev in events) {
+                if ((ev.homeTeamLogo.isBlank() || ev.awayTeamLogo.isBlank()) &&
+                    ev.leagueSlug.isNotBlank() &&
+                    ev.leagueSlug != "all"
+                ) {
+                    add((ev.sportSlug.ifBlank { "soccer" }) to ev.leagueSlug)
+                }
+            }
+            // Ensure major regional & European league directories are seeded when any crest is missing
+            if (events.any { it.homeTeamLogo.isBlank() || it.awayTeamLogo.isBlank() }) {
+                add("soccer" to "ksa.1")
+                add("soccer" to "egy.1")
+                add("soccer" to "afc.cl")
+                add("soccer" to "eng.1")
+                add("soccer" to "esp.1")
+                add("soccer" to "uefa.champions")
+            }
+        }.distinct().take(10)
+
+        if (missingLeagueDirs.isNotEmpty()) {
+            coroutineScope {
+                missingLeagueDirs.map { (sSlug, lSlug) ->
+                    async { fetchLeagueTeamsDirectoryIntoCache(sSlug, lSlug) }
+                }.awaitAll()
+            }
+        }
+
+        // First pass resolve from cached ESPN/league/static maps
+        val firstPass = events.map { ev ->
+            val hLogo = ev.homeTeamLogo.ifBlank { resolveTeamCrest(ev.homeTeamName, ev.sportSlug, ev.homeTeamId) }
+            val aLogo = ev.awayTeamLogo.ifBlank { resolveTeamCrest(ev.awayTeamName, ev.sportSlug, ev.awayTeamId) }
+            if (hLogo != ev.homeTeamLogo || aLogo != ev.awayTeamLogo) {
+                ev.copy(homeTeamLogo = hLogo, awayTeamLogo = aLogo)
+            } else ev
+        }
+
+        // Second pass: resolve up to 16 remaining team names via TheSportsDB PNG badges
+        val stillMissingTeams = LinkedHashSet<String>()
+        for (ev in firstPass) {
+            if (ev.homeTeamLogo.isBlank() && ev.homeTeamName.isNotBlank()) stillMissingTeams.add(ev.homeTeamName)
+            if (ev.awayTeamLogo.isBlank() && ev.awayTeamName.isNotBlank()) stillMissingTeams.add(ev.awayTeamName)
+        }
+        if (stillMissingTeams.isEmpty()) return firstPass
+
+        coroutineScope {
+            stillMissingTeams.take(16).map { tName ->
+                async {
+                    val badge = fetchTheSportsDbTeamBadge(tName)
+                    if (!badge.isNullOrBlank()) {
+                        registerTeamCrest(tName, badge)
+                    }
+                }
+            }.awaitAll()
+        }
+
+        return firstPass.map { ev ->
+            val hLogo = ev.homeTeamLogo.ifBlank { resolveTeamCrest(ev.homeTeamName, ev.sportSlug, ev.homeTeamId) }
+            val aLogo = ev.awayTeamLogo.ifBlank { resolveTeamCrest(ev.awayTeamName, ev.sportSlug, ev.awayTeamId) }
+            if (hLogo != ev.homeTeamLogo || aLogo != ev.awayTeamLogo) {
+                ev.copy(homeTeamLogo = hLogo, awayTeamLogo = aLogo)
+            } else ev
+        }
     }
 
     private fun JsonObject.extractScore(): String {
@@ -938,8 +1171,16 @@ object WorldSportsService {
                 val rawAwayName = c1?.extractTeamName().orEmpty()
                 val homeId = c0?.obj("team")?.str("id").orEmpty()
                 val awayId = c1?.obj("team")?.str("id").orEmpty()
-                val homeLogo = c0?.extractLogoUrl(detectedSportSlug).orEmpty()
-                val awayLogo = c1?.extractLogoUrl(detectedSportSlug).orEmpty()
+                val extractedHomeLogo = c0?.extractLogoUrl(detectedSportSlug).orEmpty()
+                val extractedAwayLogo = c1?.extractLogoUrl(detectedSportSlug).orEmpty()
+                if (rawHomeName.isNotBlank() && extractedHomeLogo.isNotBlank()) {
+                    registerTeamCrest(rawHomeName, extractedHomeLogo, homeId)
+                }
+                if (rawAwayName.isNotBlank() && extractedAwayLogo.isNotBlank()) {
+                    registerTeamCrest(rawAwayName, extractedAwayLogo, awayId)
+                }
+                val homeLogo = extractedHomeLogo.ifBlank { resolveTeamCrest(rawHomeName, detectedSportSlug, homeId) }
+                val awayLogo = extractedAwayLogo.ifBlank { resolveTeamCrest(rawAwayName, detectedSportSlug, awayId) }
                 val s0 = c0?.extractScore().orEmpty()
                 val s1 = c1?.extractScore().orEmpty()
                 val homeRec = c0?.extractRecord().orEmpty()
@@ -1031,14 +1272,15 @@ object WorldSportsService {
     }
 
     fun localizeTeamName(rawName: String, isArabic: Boolean): String {
-        val clean = rawName.trim()
+        val clean = WorldSportsDictionary.sanitizeParsedTeamName(rawName)
         if (!isArabic || clean.isEmpty()) return clean
+        WorldSportsDictionary.findArabicTeamName(clean)?.let { return it }
         val lower = clean.lowercase(Locale.ROOT)
-        teamArabicMap[lower]?.let { return it }
         dynamicArabicCache[lower]?.let { return it }
-        teamArabicMap.entries.firstOrNull { (k, _) ->
-            k.length >= 4 && lower.contains(k)
-        }?.let { return it.value }
+        val normAscii = WorldSportsDictionary.normalizeAsciiKey(clean, stripAffixes = true)
+        if (normAscii.isNotBlank()) {
+            dynamicArabicCache[normAscii]?.let { return it }
+        }
         return if (WorldSportsDictionary.containsLatinLetters(clean)) {
             WorldSportsDictionary.phoneticTransliterateToArabic(clean)
         } else {

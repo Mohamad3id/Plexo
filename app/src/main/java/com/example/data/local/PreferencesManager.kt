@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -59,6 +60,9 @@ class PreferencesManager(private val context: Context) {
         val DEVICE_ACTIVATION_KEY = stringPreferencesKey("device_activation_key")
         val CONTROL_PANEL_REMOTE_URL = stringPreferencesKey("control_panel_remote_url")
         val CONTROL_PANEL_BINDINGS_JSON = stringPreferencesKey("control_panel_bindings_json")
+        val SCREENSAVER_ENABLED = booleanPreferencesKey("screensaver_enabled")
+        val SCREENSAVER_IDLE_SECONDS = intPreferencesKey("screensaver_idle_seconds")
+        val SCREENSAVER_SLIDE_SECONDS = intPreferencesKey("screensaver_slide_seconds")
     }
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -179,6 +183,18 @@ class PreferencesManager(private val context: Context) {
 
     val controlPanelBindings: Flow<List<ControlPanelDeviceBinding>> = context.dataStore.data.map { prefs ->
         ControlPanelService.decodeBindingsList(prefs[Keys.CONTROL_PANEL_BINDINGS_JSON].orEmpty())
+    }
+
+    val screensaverEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[Keys.SCREENSAVER_ENABLED] ?: true
+    }
+
+    val screensaverIdleSeconds: Flow<Int> = context.dataStore.data.map { prefs ->
+        (prefs[Keys.SCREENSAVER_IDLE_SECONDS] ?: 120).coerceIn(30, 1800)
+    }
+
+    val screensaverSlideSeconds: Flow<Int> = context.dataStore.data.map { prefs ->
+        (prefs[Keys.SCREENSAVER_SLIDE_SECONDS] ?: 8).coerceIn(4, 60)
     }
 
     suspend fun setActiveServer(serverId: Long?) {
@@ -407,6 +423,24 @@ class PreferencesManager(private val context: Context) {
                 .filterNot { ControlPanelService.normalizeMacAddress(it.macAddress) == normMac }
             if (updated.isEmpty()) prefs.remove(Keys.CONTROL_PANEL_BINDINGS_JSON)
             else prefs[Keys.CONTROL_PANEL_BINDINGS_JSON] = ControlPanelService.encodeBindingsList(updated)
+        }
+    }
+
+    suspend fun setScreensaverEnabled(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.SCREENSAVER_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setScreensaverIdleSeconds(seconds: Int) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.SCREENSAVER_IDLE_SECONDS] = seconds.coerceIn(30, 1800)
+        }
+    }
+
+    suspend fun setScreensaverSlideSeconds(seconds: Int) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.SCREENSAVER_SLIDE_SECONDS] = seconds.coerceIn(4, 60)
         }
     }
 }
