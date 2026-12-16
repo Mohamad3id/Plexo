@@ -18,9 +18,11 @@ import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
 import com.google.firebase.ai.type.thinkingConfig
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -129,7 +131,7 @@ object GeminiMovieSearchService {
     private fun buildGenerationConfig(level: ThinkingLevel) = generationConfig {
         responseMimeType = "application/json"
         responseSchema = this@GeminiMovieSearchService.responseSchema
-        maxOutputTokens = 4096
+        maxOutputTokens = 6144
         thinkingConfig = thinkingConfig {
             thinkingLevel = level
         }
@@ -194,14 +196,16 @@ object GeminiMovieSearchService {
         isArabic: Boolean,
     ): GeminiRecommendationResult {
         val cleanPrompt = userPrompt.trim()
-        val libraryHint = buildRelevantLibrarySnippet(cleanPrompt, catalog)
+        val libraryHint = withContext(Dispatchers.Default) {
+            buildRelevantLibrarySnippet(cleanPrompt, catalog)
+        }
         val augmentedPrompt = if (libraryHint.isNotBlank()) {
             "$cleanPrompt\n\n[User Server Catalog Hints (prefer matching from these if fitting, or also include best cinema matches):\n$libraryHint]"
         } else {
             cleanPrompt
         }
 
-        val chatHistory = history.map { turn ->
+        val chatHistory = history.takeLast(6).map { turn ->
             content(turn.role) { text(turn.text) }
         }
 
@@ -212,6 +216,23 @@ object GeminiMovieSearchService {
                 val delta = chunk.text
                 if (!delta.isNullOrEmpty()) {
                     accumulated.append(delta)
+                }
+            }
+            if (accumulated.isBlank()) {
+                val unaryReply = model.generateContent(
+                    content {
+                        for (turn in chatHistory) {
+                            turn.parts.forEach { part ->
+                                if (part is com.google.firebase.ai.type.TextPart) {
+                                    text("${turn.role}: ${part.text}")
+                                }
+                            }
+                        }
+                        text(augmentedPrompt)
+                    },
+                ).text.orEmpty()
+                if (unaryReply.isNotBlank()) {
+                    accumulated.append(unaryReply)
                 }
             }
             accumulated.toString()
@@ -231,8 +252,20 @@ object GeminiMovieSearchService {
 
     fun parseRecommendationJson(rawJson: String): GeminiRecommendationResult {
         val trimmed = rawJson.trim()
-        val root = relaxedJson.parseToJsonElement(trimmed) as? JsonObject
-            ?: return GeminiRecommendationResult(reply = "", recommendations = emptyList(), rawJson = trimmed)
+        val parsedDirect = runCatching { relaxedJson.parseToJsonElement(trimmed) as? JsonObject }.getOrNull()
+        val root = parsedDirect ?: run {
+            val startIdx = trimmed.indexOf('{')
+            val endIdx = trimmed.lastIndexOf('}')
+            if (startIdx >= 0 && endIdx > startIdx) {
+                runCatching {
+                    relaxedJson.parseToJsonElement(trimmed.substring(startIdx, endIdx + 1)) as? JsonObject
+                }.getOrNull()
+            } else null
+        } ?: return GeminiRecommendationResult(
+            reply = trimmed.take(300),
+            recommendations = emptyList(),
+            rawJson = trimmed,
+        )
 
         fun JsonObject.str(key: String): String =
             (this[key] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()

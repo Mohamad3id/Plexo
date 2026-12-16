@@ -21,6 +21,7 @@ import com.example.model.PlexoAppTheme
 import com.example.model.RemoteColorAction
 import com.example.model.RemoteColorButton
 import com.example.model.RemoteColorShortcutsConfig
+import com.example.model.ServerUpdateInterval
 import com.example.model.SubtitleColorOption
 import com.example.model.SubtitleStyleConfig
 import kotlinx.coroutines.flow.Flow
@@ -63,6 +64,12 @@ class PreferencesManager(private val context: Context) {
         val SCREENSAVER_ENABLED = booleanPreferencesKey("screensaver_enabled")
         val SCREENSAVER_IDLE_SECONDS = intPreferencesKey("screensaver_idle_seconds")
         val SCREENSAVER_SLIDE_SECONDS = intPreferencesKey("screensaver_slide_seconds")
+        val SERVER_UPDATE_INTERVAL = stringPreferencesKey("server_update_interval")
+        val LAST_AUTO_SYNC_MS = longPreferencesKey("last_auto_sync_ms")
+        val NOTIF_MOVIES_ENABLED = booleanPreferencesKey("notif_movies_enabled")
+        val NOTIF_SERIES_ENABLED = booleanPreferencesKey("notif_series_enabled")
+        val NOTIF_NEW_MOVIES_ENABLED = booleanPreferencesKey("notif_new_movies_enabled")
+        val NOTIF_NEW_EPISODES_ENABLED = booleanPreferencesKey("notif_new_episodes_enabled")
     }
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -195,6 +202,31 @@ class PreferencesManager(private val context: Context) {
 
     val screensaverSlideSeconds: Flow<Int> = context.dataStore.data.map { prefs ->
         (prefs[Keys.SCREENSAVER_SLIDE_SECONDS] ?: 8).coerceIn(4, 60)
+    }
+
+    val serverUpdateInterval: Flow<ServerUpdateInterval> = context.dataStore.data.map { prefs ->
+        val raw = prefs[Keys.SERVER_UPDATE_INTERVAL] ?: ServerUpdateInterval.EVERY_12_HOURS.name
+        ServerUpdateInterval.entries.firstOrNull { it.name == raw } ?: ServerUpdateInterval.EVERY_12_HOURS
+    }
+
+    val lastAutoSyncMs: Flow<Long> = context.dataStore.data.map { prefs ->
+        prefs[Keys.LAST_AUTO_SYNC_MS] ?: 0L
+    }
+
+    val notifMoviesEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[Keys.NOTIF_MOVIES_ENABLED] ?: true
+    }
+
+    val notifSeriesEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[Keys.NOTIF_SERIES_ENABLED] ?: true
+    }
+
+    val notifNewMoviesEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[Keys.NOTIF_NEW_MOVIES_ENABLED] ?: true
+    }
+
+    val notifNewEpisodesEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[Keys.NOTIF_NEW_EPISODES_ENABLED] ?: true
     }
 
     suspend fun setActiveServer(serverId: Long?) {
@@ -441,6 +473,42 @@ class PreferencesManager(private val context: Context) {
     suspend fun setScreensaverSlideSeconds(seconds: Int) {
         context.dataStore.edit { prefs ->
             prefs[Keys.SCREENSAVER_SLIDE_SECONDS] = seconds.coerceIn(4, 60)
+        }
+    }
+
+    suspend fun setServerUpdateInterval(interval: ServerUpdateInterval) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.SERVER_UPDATE_INTERVAL] = interval.name
+        }
+    }
+
+    suspend fun setLastAutoSyncMs(timestampMs: Long) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.LAST_AUTO_SYNC_MS] = timestampMs
+        }
+    }
+
+    suspend fun setNotifMoviesEnabled(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.NOTIF_MOVIES_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setNotifSeriesEnabled(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.NOTIF_SERIES_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setNotifNewMoviesEnabled(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.NOTIF_NEW_MOVIES_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setNotifNewEpisodesEnabled(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.NOTIF_NEW_EPISODES_ENABLED] = enabled
         }
     }
 }

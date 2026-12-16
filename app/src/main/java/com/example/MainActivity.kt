@@ -82,6 +82,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -114,6 +115,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.data.sync.ControlPanelService
 import com.example.update.InAppUpdateState
 import com.example.model.AppLanguage
 import com.example.model.CatalogQuickFilter
@@ -131,7 +133,6 @@ import com.example.ui.components.PersonFilmographySheet
 import com.example.ui.components.PlexoScreensaverOverlay
 import com.example.ui.components.PlexoTopBar
 import com.example.ui.components.ProfileManagerSheet
-import com.example.ui.components.ControlPanelSheet
 import com.example.ui.components.QrPairingSheet
 import com.example.ui.components.QrSheetTab
 import com.example.ui.components.ScreenCastSheet
@@ -256,7 +257,7 @@ class MainActivity : ComponentActivity() {
 
     private fun extractSyncUri(intent: Intent?): String? {
         val data = intent?.data ?: return null
-        return if (data.scheme == "plexo" && data.host == "sync") data.toString() else null
+        return if (data.scheme == "plexo" && (data.host == "sync" || data.host == "activate")) data.toString() else null
     }
 }
 
@@ -278,6 +279,11 @@ fun PlexoRootApp(
     val startupProgress by viewModel.startupProgress.collectAsStateWithLifecycle()
     val startupStage by viewModel.startupStage.collectAsStateWithLifecycle()
     val notificationsEnabled by viewModel.notificationsEnabled.collectAsStateWithLifecycle()
+    val notifMoviesEnabled by viewModel.notifMoviesEnabled.collectAsStateWithLifecycle()
+    val notifSeriesEnabled by viewModel.notifSeriesEnabled.collectAsStateWithLifecycle()
+    val notifNewMoviesEnabled by viewModel.notifNewMoviesEnabled.collectAsStateWithLifecycle()
+    val notifNewEpisodesEnabled by viewModel.notifNewEpisodesEnabled.collectAsStateWithLifecycle()
+    val serverUpdateInterval by viewModel.serverUpdateInterval.collectAsStateWithLifecycle()
     val activeServerId by viewModel.activeServerId.collectAsStateWithLifecycle()
     val savedServers by viewModel.savedServers.collectAsStateWithLifecycle()
     val activeServer by viewModel.activeServer.collectAsStateWithLifecycle()
@@ -360,8 +366,6 @@ fun PlexoRootApp(
     val deviceMacAddress by viewModel.deviceMacAddress.collectAsStateWithLifecycle()
     val deviceActivationKey by viewModel.deviceActivationKey.collectAsStateWithLifecycle()
     val controlPanelRemoteUrl by viewModel.controlPanelRemoteUrl.collectAsStateWithLifecycle()
-    val controlPanelBindings by viewModel.controlPanelBindings.collectAsStateWithLifecycle()
-    val controlPanelState by viewModel.controlPanelState.collectAsStateWithLifecycle()
 
     val parentalPin by viewModel.parentalPin.collectAsStateWithLifecycle()
     val lockedCategories by viewModel.lockedCategories.collectAsStateWithLifecycle()
@@ -556,9 +560,17 @@ fun PlexoRootApp(
 
     LaunchedEffect(incomingSyncUri) {
         if (!incomingSyncUri.isNullOrBlank()) {
-            viewModel.importQrPayload(incomingSyncUri) {
-                currentTab = PlexoTab.HOME
-                showQrPairingSheet = false
+            val activationBinding = ControlPanelService.parseActivationDeepLink(incomingSyncUri)
+            if (activationBinding != null) {
+                viewModel.activateFromDeepLink(activationBinding) {
+                    currentTab = PlexoTab.HOME
+                    showQrPairingSheet = false
+                }
+            } else {
+                viewModel.importQrPayload(incomingSyncUri) {
+                    currentTab = PlexoTab.HOME
+                    showQrPairingSheet = false
+                }
             }
             onConsumeSyncUri()
         }
@@ -749,8 +761,17 @@ fun PlexoRootApp(
         !isInPipMode &&
         !isConnecting &&
         !showQrPairingSheet &&
-        !controlPanelState.showSheet &&
         latestCatalogShowcase.isNotEmpty()
+
+    LaunchedEffect(activeServerId, serverUpdateInterval, activePlayback != null) {
+        if (activeServerId == null || activePlayback != null) return@LaunchedEffect
+        while (true) {
+            delay(60_000L)
+            val isActivelyUsingApp = activePlayback != null ||
+                (System.currentTimeMillis() - lastInteractionMs) < 45_000L
+            viewModel.checkScheduledAutoSync(isActivelyUsingApp)
+        }
+    }
 
     LaunchedEffect(screensaverEligible, screensaverIdleSeconds, isScreensaverActive) {
         if (!screensaverEligible) {
@@ -830,37 +851,39 @@ fun PlexoRootApp(
             val preset = PicturePreset.entries.firstOrNull {
                 it.name == activeProfile?.picturePreset
             } ?: PicturePreset.ULTRA_SHARP_LIVE
-            PlayerScreen(
-                strings = strings,
-                config = currentPlayback,
-                initialPreset = preset,
-                initialSpeed = activeProfile?.defaultPlaybackSpeed ?: 1.0f,
-                playerEngine = playerEngine,
-                liveChannels = unlockedLiveChannels,
-                epgMap = channelEpgMap,
-                subtitleStyle = subtitleStyle,
-                isInPipMode = isInPipMode,
-                canEnterPip = canEnterPip,
-                remoteShortcuts = remoteShortcuts,
-                onRemoteColorAction = executeRemoteColorAction,
-                onEnterPip = onEnterPipRequest,
-                onSwitchPlayerEngine = viewModel::setPlayerEngine,
-                onUpdateSubtitleStyle = viewModel::updateSubtitleStyle,
-                onSelectLiveChannel = { ch -> viewModel.startPlayback(ch) },
-                onPreviousChannel = { viewModel.switchLiveChannel(-1) },
-                onNextChannel = { viewModel.switchLiveChannel(+1) },
-                onSaveProgress = viewModel::savePlaybackProgress,
-                onPlayNextEpisode = viewModel::playNextEpisodeFromPlayer,
-                onPersistPreferences = { p, sp, q ->
-                    viewModel.updateProfilePlayerPrefs(preset = p, speed = sp, quality = q)
-                },
-                onResolutionMeasured = viewModel::updateMeasuredMediaResolution,
-                onRefreshServer = { viewModel.refreshServerCatalog() },
-                onClose = { viewModel.closePlayer() },
-                onConfirmExitToHome = {
-                    viewModel.closePlayer()
-                },
-            )
+            key(currentPlayback.mediaId, currentPlayback.streamUrl) {
+                PlayerScreen(
+                    strings = strings,
+                    config = currentPlayback,
+                    initialPreset = preset,
+                    initialSpeed = activeProfile?.defaultPlaybackSpeed ?: 1.0f,
+                    playerEngine = playerEngine,
+                    liveChannels = unlockedLiveChannels,
+                    epgMap = channelEpgMap,
+                    subtitleStyle = subtitleStyle,
+                    isInPipMode = isInPipMode,
+                    canEnterPip = canEnterPip,
+                    remoteShortcuts = remoteShortcuts,
+                    onRemoteColorAction = executeRemoteColorAction,
+                    onEnterPip = onEnterPipRequest,
+                    onSwitchPlayerEngine = viewModel::setPlayerEngine,
+                    onUpdateSubtitleStyle = viewModel::updateSubtitleStyle,
+                    onSelectLiveChannel = { ch -> viewModel.startPlayback(ch) },
+                    onPreviousChannel = { viewModel.switchLiveChannel(-1) },
+                    onNextChannel = { viewModel.switchLiveChannel(+1) },
+                    onSaveProgress = viewModel::savePlaybackProgress,
+                    onPlayNextEpisode = viewModel::playNextEpisodeFromPlayer,
+                    onPersistPreferences = { p, sp, q ->
+                        viewModel.updateProfilePlayerPrefs(preset = p, speed = sp, quality = q)
+                    },
+                    onResolutionMeasured = viewModel::updateMeasuredMediaResolution,
+                    onRefreshServer = { viewModel.refreshServerCatalog() },
+                    onClose = { viewModel.closePlayer() },
+                    onConfirmExitToHome = {
+                        viewModel.closePlayer()
+                    },
+                )
+            }
         } else if (showSpeedTestScreen) {
             Scaffold(containerColor = ObsidianBlack) { innerPadding ->
                 Box(modifier = Modifier.padding(innerPadding)) {
@@ -875,29 +898,20 @@ fun PlexoRootApp(
                 Box(modifier = Modifier.padding(innerPadding)) {
                     LoginScreen(
                         strings = strings,
-                        appLanguage = appLanguage,
                         savedServers = savedServers,
                         deviceMacAddress = deviceMacAddress,
                         deviceActivationKey = deviceActivationKey,
+                        controlPanelRemoteUrl = controlPanelRemoteUrl,
                         isConnecting = isConnecting,
                         authError = authError,
-                        onConnect = { method, name, url, user, pass, code, m3u, uri ->
-                            viewModel.connectServer(method, name, url, user, pass, code, m3u, uri) {
-                                currentTab = PlexoTab.HOME
-                            }
-                        },
-                        onConnectDemo = {
-                            viewModel.connectDemo {
-                                currentTab = PlexoTab.HOME
-                            }
-                        },
-                        onOpenQrPairing = { openQrModal(QrSheetTab.PAIR_SCAN) },
                         onActivateViaControlPanel = {
                             viewModel.syncDeviceFromControlPanel {
                                 currentTab = PlexoTab.HOME
                             }
                         },
-                        onOpenControlPanel = viewModel::openControlPanel,
+                        onPollControlPanelSilent = viewModel::trySilentControlPanelActivation,
+                        onSaveControlPanelRemoteUrl = viewModel::saveRemoteControlPanelUrl,
+                        onOpenQrPairing = { openQrModal(QrSheetTab.PAIR_SCAN) },
                         onRegenerateActivationKey = viewModel::regenerateActivationKey,
                         onOpenSpeedTest = { showSpeedTestScreen = true },
                         onUseSavedServer = { sid ->
@@ -905,7 +919,6 @@ fun PlexoRootApp(
                                 currentTab = PlexoTab.HOME
                             }
                         },
-                        onEditSavedServer = viewModel::editSavedServer,
                         onDeleteSavedServer = viewModel::deleteSavedServer,
                         onRefreshSavedServers = viewModel::refreshSavedServersExpiry,
                         onToggleLanguage = viewModel::setAppLanguage,
@@ -1030,6 +1043,11 @@ fun PlexoRootApp(
                         fullCatalog = fullCatalog,
                         categoryConfigs = categoryConfigs,
                         notificationsEnabled = notificationsEnabled,
+                        notifMoviesEnabled = notifMoviesEnabled,
+                        notifSeriesEnabled = notifSeriesEnabled,
+                        notifNewMoviesEnabled = notifNewMoviesEnabled,
+                        notifNewEpisodesEnabled = notifNewEpisodesEnabled,
+                        serverUpdateInterval = serverUpdateInterval,
                         isRefreshingCatalog = isRefreshingCatalog,
                         refreshMessage = refreshMessage,
                         serverSpeedReport = serverSpeedReport,
@@ -1042,6 +1060,7 @@ fun PlexoRootApp(
                         appUpdateStatusMessage = appUpdateStatusMessage,
                         deviceMacAddress = deviceMacAddress,
                         deviceActivationKey = deviceActivationKey,
+                        controlPanelRemoteUrl = controlPanelRemoteUrl,
                         screensaverEnabled = screensaverEnabled,
                         screensaverIdleSeconds = screensaverIdleSeconds,
                         screensaverSlideSeconds = screensaverSlideSeconds,
@@ -1074,7 +1093,7 @@ fun PlexoRootApp(
                             showDownloadsScreen = true
                         },
                         onOpenQrPairing = { openQrModal(QrSheetTab.PAIR_SHOW) },
-                        onOpenControlPanel = viewModel::openControlPanel,
+                        onSaveControlPanelRemoteUrl = viewModel::saveRemoteControlPanelUrl,
                         onOpenShareAppQr = { openQrModal(QrSheetTab.SHARE_APP) },
                         onSaveCategoryConfigs = viewModel::saveCategoryConfigs,
                         onResetCategoryConfigs = viewModel::resetCategoryConfigs,
@@ -1084,6 +1103,11 @@ fun PlexoRootApp(
                         onSetRemoteShortcut = viewModel::setRemoteShortcut,
                         onResetRemoteShortcuts = viewModel::resetRemoteShortcuts,
                         onToggleNotifications = viewModel::setNotificationsEnabled,
+                        onSetNotifMoviesEnabled = viewModel::setNotifMoviesEnabled,
+                        onSetNotifSeriesEnabled = viewModel::setNotifSeriesEnabled,
+                        onSetNotifNewMoviesEnabled = viewModel::setNotifNewMoviesEnabled,
+                        onSetNotifNewEpisodesEnabled = viewModel::setNotifNewEpisodesEnabled,
+                        onSetServerUpdateInterval = viewModel::setServerUpdateInterval,
                         onCheckNewReleases = viewModel::triggerReleaseCheckNotification,
                         onRefreshServerCatalog = viewModel::refreshServerCatalog,
                         onTestServerSpeed = viewModel::testActiveServerSpeed,
@@ -1724,33 +1748,6 @@ fun PlexoRootApp(
                     showQrPairingSheet = false
                     viewModel.stopQrPairing()
                 },
-            )
-        }
-
-        if (controlPanelState.showSheet) {
-            ControlPanelSheet(
-                strings = strings,
-                state = controlPanelState,
-                deviceMacAddress = deviceMacAddress,
-                deviceActivationKey = deviceActivationKey,
-                remoteApiUrl = controlPanelRemoteUrl,
-                bindings = controlPanelBindings,
-                onSaveRemoteApiUrl = viewModel::saveRemoteControlPanelUrl,
-                onSaveBinding = { binding, pushOnline ->
-                    viewModel.saveControlPanelBinding(binding, pushOnline)
-                },
-                onDeleteBinding = viewModel::deleteControlPanelBinding,
-                onActivateBinding = { binding ->
-                    viewModel.activateBindingFromControlPanel(binding) {
-                        currentTab = PlexoTab.HOME
-                    }
-                },
-                onFetchRemoteActivationNow = {
-                    viewModel.syncDeviceFromControlPanel {
-                        currentTab = PlexoTab.HOME
-                    }
-                },
-                onDismiss = viewModel::closeControlPanel,
             )
         }
 

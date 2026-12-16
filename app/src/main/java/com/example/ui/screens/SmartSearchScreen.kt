@@ -417,13 +417,13 @@ fun SmartSearchScreen(
         searchByPeople,
     ) {
         val cleanQuery = query.trim()
-        val showSearchingIndicator = cleanQuery.isNotEmpty() || (activeSearchIndex == null && catalog.isNotEmpty())
+        val indexSnapshot = activeSearchIndex
+        val showSearchingIndicator = indexSnapshot == null && catalog.isNotEmpty()
         isSearchingServer = showSearchingIndicator
-        if (cleanQuery.isNotEmpty()) {
-            delay(140)
+        if (cleanQuery.isNotEmpty() && indexSnapshot == null) {
+            delay(25)
         }
         val compiledQuery = LocalMetadataTranslator.compileSearchQuery(cleanQuery)
-        val indexSnapshot = activeSearchIndex
         val (matchedItems, matchedPeople) = withContext(Dispatchers.Default) {
             val itemsOut = if (!searchByPeople) {
                 if (indexSnapshot != null) {
@@ -519,13 +519,13 @@ fun SmartSearchScreen(
             .fillMaxSize()
             .background(ObsidianBlack),
     ) {
-        // Dedicated Full-Screen Smart Search Header with Back Return
+        // Compact Unified Search Top Bar: Back + Mode Tabs + Contextual Reset / Filter Action
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 8.dp),
+                .padding(horizontal = 14.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             IconButton(
                 onClick = onBack,
@@ -543,38 +543,7 @@ fun SmartSearchScreen(
                     tint = TextPrimary,
                 )
             }
-            Text(
-                text = strings.smartSearchActionLabel,
-                style = MaterialTheme.typography.titleLarge,
-                color = RoyalGold,
-                fontWeight = FontWeight.ExtraBold,
-                modifier = Modifier.weight(1f),
-            )
-            if (cursorState.useAiChatMode && aiChatState.messages.isNotEmpty()) {
-                OutlinedButton(
-                    onClick = onResetAiChat,
-                    border = BorderStroke(1.dp, BorderSubtle),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .tvFocusHighlight(RoundedCornerShape(12.dp))
-                        .testTag("ai_search_reset_button"),
-                ) {
-                    Icon(Icons.Default.Refresh, contentDescription = strings.aiSearchResetChat, tint = RoyalGold, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(strings.aiSearchResetChat, color = TextPrimary, style = MaterialTheme.typography.labelMedium)
-                }
-            }
-        }
 
-        // Top Mode Switcher: Conversational Gemini AI Search vs Quick Catalog Search
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
             FilterChip(
                 selected = cursorState.useAiChatMode,
                 onClick = {
@@ -584,6 +553,8 @@ fun SmartSearchScreen(
                 label = {
                     Text(
                         text = strings.aiSearchModeTab,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         fontWeight = if (cursorState.useAiChatMode) FontWeight.Bold else FontWeight.Medium,
                     )
                 },
@@ -606,6 +577,7 @@ fun SmartSearchScreen(
                     .tvFocusHighlight(RoundedCornerShape(12.dp))
                     .testTag("search_mode_ai"),
             )
+
             FilterChip(
                 selected = !cursorState.useAiChatMode,
                 onClick = {
@@ -615,6 +587,8 @@ fun SmartSearchScreen(
                 label = {
                     Text(
                         text = strings.classicSearchModeTab,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         fontWeight = if (!cursorState.useAiChatMode) FontWeight.Bold else FontWeight.Medium,
                     )
                 },
@@ -637,6 +611,50 @@ fun SmartSearchScreen(
                     .tvFocusHighlight(RoundedCornerShape(12.dp))
                     .testTag("search_mode_classic"),
             )
+
+            Spacer(modifier = Modifier.weight(1f))
+
+            if (cursorState.useAiChatMode && aiChatState.messages.isNotEmpty()) {
+                OutlinedButton(
+                    onClick = onResetAiChat,
+                    border = BorderStroke(1.dp, BorderSubtle),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .tvFocusHighlight(RoundedCornerShape(12.dp))
+                        .testTag("ai_search_reset_button"),
+                ) {
+                    Icon(Icons.Default.Refresh, contentDescription = strings.aiSearchResetChat, tint = RoyalGold, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(strings.aiSearchResetChat, color = TextPrimary, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                }
+            } else if (!cursorState.useAiChatMode && !searchByPeople) {
+                Button(
+                    onClick = { showUnifiedFilterModal = true },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (activeFilterCount > 0) PlexoCrimson else ElevatedSlate,
+                        contentColor = Color.White,
+                    ),
+                    border = BorderStroke(1.dp, if (activeFilterCount > 0) RoyalGold else BorderSubtle),
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .rememberPageFocus("search_filter_btn", restoreFocusKey, targetFocusRequester, rememberSearchFocus)
+                        .tvFocusHighlight(RoundedCornerShape(12.dp))
+                        .testTag("search_unified_filter_button"),
+                ) {
+                    Icon(Icons.Default.FilterList, contentDescription = strings.filterButtonLabel, tint = RoyalGold, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (activeFilterCount > 0) "${strings.filterButtonLabel} ($activeFilterCount)" else strings.filterButtonLabel,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = TextPrimary,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                    )
+                }
+            }
         }
 
         if (cursorState.useAiChatMode) {
@@ -669,11 +687,11 @@ fun SmartSearchScreen(
                 modifier = Modifier.weight(1f),
             )
         } else {
-        // Search Input Row: OK-first Input + Clear + Voice Search (Remote Integrated)
+        // Streamlined Search Bar: Input + Clear + Keyboard + Mic
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 6.dp),
+                .padding(horizontal = 14.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -742,43 +760,20 @@ fun SmartSearchScreen(
             }
         }
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 2.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = strings.bilingualSearchHint,
-                style = MaterialTheme.typography.labelSmall,
-                color = TextSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                text = strings.voiceSearchRemoteHint,
-                style = MaterialTheme.typography.labelSmall,
-                color = RoyalGold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-
         if (!voiceStatusMessage.isNullOrBlank()) {
             Text(
                 text = voiceStatusMessage.orEmpty(),
                 style = MaterialTheme.typography.labelSmall,
                 color = RoyalGold,
-                modifier = Modifier.padding(horizontal = 18.dp, vertical = 2.dp),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
             )
         }
 
-        // Instant 1-tap scope pills: All / Movies / Series / Live Channels
+        // Single Slim Row: Scope Pills (All / Movies / Series / Live) + Titles/People Toggle
         LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 2.dp),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 2.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("smart_search_type_chips"),
@@ -808,79 +803,46 @@ fun SmartSearchScreen(
                         labelColor = TextSecondary,
                     ),
                     modifier = Modifier
+                        .heightIn(min = 48.dp)
                         .rememberPageFocus(scopeKey, restoreFocusKey, targetFocusRequester, rememberSearchFocus)
                         .tvFocusHighlight(RoundedCornerShape(10.dp)),
                 )
             }
-        }
-
-        // Compact Control Bar: Titles vs Actors/Directors + ONE Unified Filter Button + Quick Suggestion Tags
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            FilterChip(
-                selected = !searchByPeople,
-                onClick = { cursorState.searchByPeople = false },
-                label = { Text(strings.searchByTitles) },
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = PlexoCrimson,
-                    selectedLabelColor = Color.White,
-                    containerColor = ElevatedSlate,
-                    labelColor = TextSecondary,
-                ),
-                modifier = Modifier
-                    .rememberPageFocus("search_titles_tab", restoreFocusKey, targetFocusRequester, rememberSearchFocus)
-                    .tvFocusHighlight(RoundedCornerShape(10.dp)),
-            )
-
-            FilterChip(
-                selected = searchByPeople,
-                onClick = { cursorState.searchByPeople = true },
-                label = { Text(strings.searchByPeople) },
-                leadingIcon = { Icon(Icons.Default.Person, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = RoyalGold,
-                    selectedLabelColor = ObsidianBlack,
-                    containerColor = ElevatedSlate,
-                    labelColor = TextSecondary,
-                ),
-                modifier = Modifier
-                    .rememberPageFocus("search_people_tab", restoreFocusKey, targetFocusRequester, rememberSearchFocus)
-                    .tvFocusHighlight(RoundedCornerShape(10.dp))
-                    .testTag("search_people_tab"),
-            )
-
-            Spacer(modifier = Modifier.weight(1f))
-
-            if (!searchByPeople) {
-                Button(
-                    onClick = { showUnifiedFilterModal = true },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (activeFilterCount > 0) PlexoCrimson else ElevatedSlate,
-                        contentColor = Color.White,
+            item {
+                FilterChip(
+                    selected = !searchByPeople,
+                    onClick = { cursorState.searchByPeople = false },
+                    label = { Text(strings.searchByTitles) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = PlexoCrimson.copy(alpha = 0.85f),
+                        selectedLabelColor = Color.White,
+                        containerColor = ElevatedSlate,
+                        labelColor = TextSecondary,
                     ),
-                    border = BorderStroke(1.dp, if (activeFilterCount > 0) RoyalGold else BorderSubtle),
-                    shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                     modifier = Modifier
-                        .height(48.dp)
-                        .rememberPageFocus("search_filter_btn", restoreFocusKey, targetFocusRequester, rememberSearchFocus)
-                        .tvFocusHighlight(RoundedCornerShape(12.dp))
-                        .testTag("search_unified_filter_button"),
-                ) {
-                    Icon(Icons.Default.FilterList, contentDescription = strings.filterButtonLabel, tint = RoyalGold, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = if (activeFilterCount > 0) "${strings.filterButtonLabel} ($activeFilterCount)" else strings.filterButtonLabel,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = TextPrimary,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
+                        .heightIn(min = 48.dp)
+                        .rememberPageFocus("search_titles_tab", restoreFocusKey, targetFocusRequester, rememberSearchFocus)
+                        .tvFocusHighlight(RoundedCornerShape(10.dp)),
+                )
+            }
+            item {
+                FilterChip(
+                    selected = searchByPeople,
+                    onClick = { cursorState.searchByPeople = true },
+                    label = { Text(strings.searchByPeople) },
+                    leadingIcon = { Icon(Icons.Default.Person, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = RoyalGold,
+                        selectedLabelColor = ObsidianBlack,
+                        containerColor = ElevatedSlate,
+                        labelColor = TextSecondary,
+                    ),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .rememberPageFocus("search_people_tab", restoreFocusKey, targetFocusRequester, rememberSearchFocus)
+                        .tvFocusHighlight(RoundedCornerShape(10.dp))
+                        .testTag("search_people_tab"),
+                )
             }
         }
 

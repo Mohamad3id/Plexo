@@ -1,8 +1,6 @@
 package com.example.ui.components
 
-import android.Manifest
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
@@ -12,11 +10,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.camera.core.CameraSelector
-import androidx.camera.core.ImageAnalysis
-import androidx.camera.core.Preview
-import androidx.camera.lifecycle.ProcessCameraProvider
-import androidx.camera.view.PreviewView
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -42,7 +35,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ImageSearch
@@ -70,7 +62,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -85,7 +76,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -93,10 +83,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.core.content.ContextCompat
 import com.example.data.sync.QrMatrixData
 import com.example.data.sync.QrSyncManager
 import com.example.localization.PlexoStrings
@@ -116,10 +104,8 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.DecodeHintType
 import com.google.zxing.MultiFormatReader
-import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.common.HybridBinarizer
-import java.util.concurrent.Executors
 
 enum class QrSheetTab {
     PAIR_SHOW, PAIR_SCAN, SHARE_APP
@@ -155,11 +141,8 @@ fun QrPairingSheet(
     }
     var useWifiApkShare by remember(state.shareWifiUrl) { mutableStateOf(!state.shareWifiUrl.isNullOrBlank()) }
     var pastedPayload by remember { mutableStateOf("") }
-    var isCameraScannerActive by remember { mutableStateOf(false) }
     var copiedFeedback by remember { mutableStateOf(false) }
     var copiedShareFeedback by remember { mutableStateOf(false) }
-    var cameraPermissionDenied by remember { mutableStateOf(false) }
-    var cameraHardwareError by remember { mutableStateOf<String?>(null) }
     var imageScanError by remember { mutableStateOf<String?>(null) }
     var showOpenKeyboard by remember { mutableStateOf(false) }
 
@@ -177,25 +160,11 @@ fun QrPairingSheet(
 
     val handleDecodedQrText: (String) -> Unit = { decodedText ->
         pastedPayload = decodedText
-        isCameraScannerActive = false
         imageScanError = null
         if (isSignedIn && QrSyncManager.isTvReceiveEndpoint(decodedText)) {
             onPushToTv(decodedText)
         } else if (!isSignedIn) {
             onImportPayload(decodedText)
-        }
-    }
-
-    val cameraPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) {
-            cameraPermissionDenied = false
-            cameraHardwareError = null
-            isCameraScannerActive = true
-        } else {
-            cameraPermissionDenied = true
-            isCameraScannerActive = false
         }
     }
 
@@ -226,11 +195,7 @@ fun QrPairingSheet(
         ),
     ) {
         BackHandler {
-            if (isCameraScannerActive) {
-                isCameraScannerActive = false
-            } else {
-                onDismiss()
-            }
+            onDismiss()
         }
 
         Surface(
@@ -239,123 +204,6 @@ fun QrPairingSheet(
                 .fillMaxSize()
                 .testTag("qr_split_screen"),
         ) {
-            if (isCameraScannerActive) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .testTag("qr_camera_fullscreen"),
-                ) {
-                    QrCameraPreviewBox(
-                        isArabic = strings.isArabic,
-                        onCodeDetected = handleDecodedQrText,
-                        onCameraUnavailable = { errMsg ->
-                            cameraHardwareError = errMsg
-                            isCameraScannerActive = false
-                        },
-                        modifier = Modifier.fillMaxSize(),
-                    )
-
-                    // Top Translucent Scanning Pill
-                    Surface(
-                        color = ObsidianBlack.copy(alpha = 0.72f),
-                        border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.65f)),
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .padding(horizontal = 20.dp, vertical = 18.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Icon(Icons.Default.QrCode2, contentDescription = null, tint = RoyalGold, modifier = Modifier.size(20.dp))
-                            Text(
-                                text = if (strings.isArabic) "وجّه الكاميرا نحو رمز QR للمزامنة والدخول التلقائي" else "Point the camera at a QR code to pair automatically",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = TextPrimary,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
-                    }
-
-                    // Viewfinder reticle box in center
-                    Surface(
-                        color = Color.Transparent,
-                        border = BorderStroke(2.5.dp, RoyalGold.copy(alpha = 0.85f)),
-                        shape = RoundedCornerShape(22.dp),
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .size(220.dp),
-                    ) {}
-
-                    // Bottom Vertically Stacked Controls under each other
-                    Surface(
-                        color = ObsidianBlack.copy(alpha = 0.84f),
-                        shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
-                        border = BorderStroke(1.dp, BorderSubtle.copy(alpha = 0.6f)),
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth(),
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 20.dp, vertical = 14.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Button(
-                                onClick = { isCameraScannerActive = false },
-                                colors = ButtonDefaults.buttonColors(containerColor = PlexoCrimson),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                                    .tvFocusHighlight(RoundedCornerShape(12.dp))
-                                    .testTag("qr_stop_camera_fullscreen_button"),
-                            ) {
-                                Icon(Icons.Default.CameraAlt, contentDescription = null)
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(if (strings.isArabic) "إيقاف الكاميرا" else "Stop Camera", fontWeight = FontWeight.Bold)
-                            }
-
-                            OutlinedButton(
-                                onClick = {
-                                    imageScanError = null
-                                    isCameraScannerActive = false
-                                    qrImagePicker.launch(
-                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                    )
-                                },
-                                border = BorderStroke(1.dp, ElectricSky),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                                    .tvFocusHighlight(RoundedCornerShape(12.dp)),
-                            ) {
-                                Icon(Icons.Default.ImageSearch, contentDescription = null, tint = ElectricSky)
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(if (strings.isArabic) "اختيار صورة QR" else "Pick QR Image", color = ElectricSky, fontWeight = FontWeight.SemiBold)
-                            }
-
-                            OutlinedButton(
-                                onClick = {
-                                    isCameraScannerActive = false
-                                    showOpenKeyboard = true
-                                },
-                                border = BorderStroke(1.dp, RoyalGold),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                                    .tvFocusHighlight(RoundedCornerShape(12.dp)),
-                            ) {
-                                Icon(Icons.Default.Keyboard, contentDescription = null, tint = RoyalGold)
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(strings.openKeyboardLabel, color = RoyalGold, fontWeight = FontWeight.SemiBold)
-                            }
-                        }
-                    }
-                }
-            } else {
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
@@ -382,7 +230,7 @@ fun QrPairingSheet(
                             IconButton(
                                 onClick = onDismiss,
                                 modifier = Modifier
-                                    .size(44.dp)
+                                    .size(48.dp)
                                     .tvFocusHighlight(CircleShape)
                                     .testTag("qr_back_button"),
                             ) {
@@ -423,7 +271,6 @@ fun QrPairingSheet(
                                     selected = activeTab == QrSheetTab.SHARE_APP,
                                     onClick = {
                                         activeTab = QrSheetTab.SHARE_APP
-                                        isCameraScannerActive = false
                                         onRefreshShareQr()
                                     },
                                     label = { Text(strings.qrShareAppTab, maxLines = 1) },
@@ -445,7 +292,6 @@ fun QrPairingSheet(
                                         selected = activeTab == QrSheetTab.PAIR_SHOW,
                                         onClick = {
                                             activeTab = QrSheetTab.PAIR_SHOW
-                                            isCameraScannerActive = false
                                             onRefreshQr()
                                         },
                                         label = { Text(strings.qrShowTab, maxLines = 1) },
@@ -840,60 +686,23 @@ fun QrPairingSheet(
                                         Button(
                                             onClick = {
                                                 imageScanError = null
-                                                cameraHardwareError = null
-                                                if (isCameraScannerActive) {
-                                                    isCameraScannerActive = false
-                                                } else {
-                                                    val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
-                                                        PackageManager.PERMISSION_GRANTED
-                                                    if (granted) {
-                                                        cameraPermissionDenied = false
-                                                        isCameraScannerActive = true
-                                                    } else {
-                                                        cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-                                                    }
-                                                }
+                                                qrImagePicker.launch(
+                                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                                )
                                             },
                                             colors = ButtonDefaults.buttonColors(containerColor = PlexoCrimson),
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .height(48.dp)
                                                 .tvFocusHighlight(RoundedCornerShape(12.dp))
-                                                .testTag("qr_open_camera_button"),
-                                        ) {
-                                            Icon(Icons.Default.CameraAlt, contentDescription = null)
-                                            Spacer(modifier = Modifier.width(8.dp))
-                                            Text(
-                                                if (isCameraScannerActive) {
-                                                    if (strings.isArabic) "إيقاف الكاميرا" else "Stop Camera"
-                                                } else {
-                                                    if (strings.isArabic) "مسح بالكاميرا" else "Scan Camera"
-                                                },
-                                                maxLines = 1,
-                                                fontWeight = FontWeight.Bold,
-                                            )
-                                        }
-
-                                        OutlinedButton(
-                                            onClick = {
-                                                imageScanError = null
-                                                qrImagePicker.launch(
-                                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                                )
-                                            },
-                                            border = BorderStroke(1.dp, ElectricSky),
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(48.dp)
-                                                .tvFocusHighlight(RoundedCornerShape(12.dp))
                                                 .testTag("qr_pick_image_button"),
                                         ) {
-                                            Icon(Icons.Default.ImageSearch, contentDescription = null, tint = ElectricSky)
+                                            Icon(Icons.Default.ImageSearch, contentDescription = null)
                                             Spacer(modifier = Modifier.width(8.dp))
                                             Text(
-                                                text = if (strings.isArabic) "صورة QR" else "QR Image",
-                                                color = ElectricSky,
+                                                text = if (strings.isArabic) "اختيار صورة QR من الجهاز" else "Pick QR Image",
                                                 maxLines = 1,
+                                                fontWeight = FontWeight.Bold,
                                             )
                                         }
 
@@ -919,36 +728,11 @@ fun QrPairingSheet(
                                         }
                                     }
 
-                                    if (cameraPermissionDenied) {
-                                        Text(
-                                            text = if (strings.isArabic) "تم رفض إذن الكاميرا. يمكنك اختيار صورة QR أو لصق الرابط بالأسفل." else "Camera permission denied. Pick a QR image or paste the link below.",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = ErrorRose,
-                                        )
-                                    }
-                                    cameraHardwareError?.takeIf { it.isNotBlank() }?.let { errText ->
-                                        Text(
-                                            text = errText,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = ErrorRose,
-                                        )
-                                    }
                                     imageScanError?.takeIf { it.isNotBlank() }?.let { errText ->
                                         Text(
                                             text = errText,
                                             style = MaterialTheme.typography.bodySmall,
                                             color = ErrorRose,
-                                        )
-                                    }
-
-                                    if (isCameraScannerActive) {
-                                        QrCameraPreviewBox(
-                                            isArabic = strings.isArabic,
-                                            onCodeDetected = handleDecodedQrText,
-                                            onCameraUnavailable = { errMsg ->
-                                                cameraHardwareError = errMsg
-                                                isCameraScannerActive = false
-                                            },
                                         )
                                     }
 
@@ -1062,7 +846,6 @@ fun QrPairingSheet(
                     }
                 }
             }
-            }
         }
     }
 }
@@ -1099,127 +882,6 @@ private fun QrMatrixPreview(
     }
 }
 
-@Composable
-private fun QrCameraPreviewBox(
-    isArabic: Boolean,
-    onCodeDetected: (String) -> Unit,
-    onCameraUnavailable: (String) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-    val cameraExecutor = remember { Executors.newSingleThreadExecutor() }
-    val reader = remember {
-        MultiFormatReader().apply {
-            setHints(
-                mapOf(
-                    DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE),
-                    DecodeHintType.TRY_HARDER to true,
-                    DecodeHintType.CHARACTER_SET to "UTF-8",
-                )
-            )
-        }
-    }
-    var alreadyHandled by remember { mutableStateOf(false) }
-
-    DisposableEffect(Unit) {
-        onDispose {
-            cameraExecutor.shutdown()
-        }
-    }
-
-    Box(
-        modifier = modifier
-            .background(ObsidianBlack),
-    ) {
-        AndroidView(
-            factory = { ctx ->
-                val previewView = PreviewView(ctx)
-                val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
-                cameraProviderFuture.addListener({
-                    try {
-                        val cameraProvider = cameraProviderFuture.get()
-                        val selector = when {
-                            cameraProvider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA) -> CameraSelector.DEFAULT_BACK_CAMERA
-                            cameraProvider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA) -> CameraSelector.DEFAULT_FRONT_CAMERA
-                            else -> {
-                                onCameraUnavailable(
-                                    if (isArabic) "لا توجد كاميرا متاحة على هذا الجهاز. استخدم صورة QR أو لصق الرابط."
-                                    else "No camera hardware found on this device. Use QR Image or paste link."
-                                )
-                                return@addListener
-                            }
-                        }
-                        val preview = Preview.Builder().build().also {
-                            it.setSurfaceProvider(previewView.surfaceProvider)
-                        }
-                        val analysis = ImageAnalysis.Builder()
-                            .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                            .build()
-                        analysis.setAnalyzer(cameraExecutor) { imageProxy ->
-                            try {
-                                if (!alreadyHandled) {
-                                    val plane = imageProxy.planes[0]
-                                    val w = imageProxy.width
-                                    val h = imageProxy.height
-                                    val rowStride = plane.rowStride
-                                    val buffer = plane.buffer
-                                    val packed = ByteArray(w * h)
-                                    if (rowStride == w) {
-                                        buffer.get(packed, 0, minOf(buffer.remaining(), packed.size))
-                                    } else {
-                                        val rowBuffer = ByteArray(rowStride)
-                                        for (row in 0 until h) {
-                                            val toRead = minOf(buffer.remaining(), rowStride)
-                                            if (toRead <= 0) break
-                                            buffer.get(rowBuffer, 0, toRead)
-                                            System.arraycopy(rowBuffer, 0, packed, row * w, minOf(w, toRead))
-                                        }
-                                    }
-
-                                    val source = PlanarYUVLuminanceSource(packed, w, h, 0, 0, w, h, false)
-                                    val decoded = tryDecodeLuminance(reader, source)
-                                        ?: tryDecodeLuminance(reader, source.invert())
-                                        ?: run {
-                                            val rotated = rotateYuv90(packed, w, h)
-                                            val rotSource = PlanarYUVLuminanceSource(rotated, h, w, 0, 0, h, w, false)
-                                            tryDecodeLuminance(reader, rotSource) ?: tryDecodeLuminance(reader, rotSource.invert())
-                                        }
-
-                                    if (!decoded.isNullOrBlank()) {
-                                        alreadyHandled = true
-                                        ContextCompat.getMainExecutor(context).execute {
-                                            onCodeDetected(decoded)
-                                        }
-                                    }
-                                }
-                            } catch (_: Exception) {
-                            } finally {
-                                reader.reset()
-                                imageProxy.close()
-                            }
-                        }
-                        cameraProvider.unbindAll()
-                        cameraProvider.bindToLifecycle(
-                            lifecycleOwner,
-                            selector,
-                            preview,
-                            analysis,
-                        )
-                    } catch (_: Exception) {
-                        onCameraUnavailable(
-                            if (isArabic) "تعذر تشغيل الكاميرا على هذا الجهاز. استخدم اختيار صورة QR أو الصق الرابط."
-                            else "Failed to open camera on this device. Use QR Image or paste link."
-                        )
-                    }
-                }, ContextCompat.getMainExecutor(ctx))
-                previewView
-            },
-            modifier = Modifier.fillMaxSize(),
-        )
-    }
-}
-
 private fun tryDecodeLuminance(reader: MultiFormatReader, source: com.google.zxing.LuminanceSource): String? {
     return try {
         val result = reader.decodeWithState(BinaryBitmap(HybridBinarizer(source)))
@@ -1229,17 +891,6 @@ private fun tryDecodeLuminance(reader: MultiFormatReader, source: com.google.zxi
     } finally {
         reader.reset()
     }
-}
-
-private fun rotateYuv90(data: ByteArray, width: Int, height: Int): ByteArray {
-    val rotated = ByteArray(width * height)
-    var i = 0
-    for (x in 0 until width) {
-        for (y in height - 1 downTo 0) {
-            rotated[i++] = data[y * width + x]
-        }
-    }
-    return rotated
 }
 
 @Suppress("DEPRECATION")

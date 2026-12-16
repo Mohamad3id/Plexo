@@ -90,6 +90,9 @@ interface PlexoDao {
     @Query("SELECT * FROM episodes WHERE serverId = :serverId AND seriesId = :seriesId ORDER BY seasonNumber ASC, episodeNumber ASC")
     suspend fun getEpisodesOnce(serverId: Long, seriesId: String): List<EpisodeEntity>
 
+    @Query("SELECT * FROM episodes WHERE id = :episodeId LIMIT 1")
+    suspend fun getEpisodeById(episodeId: String): EpisodeEntity?
+
     @Query("SELECT DISTINCT seriesId FROM episodes WHERE id IN (:episodeIds)")
     suspend fun getSeriesIdsForEpisodes(episodeIds: List<String>): List<String>
 
@@ -120,6 +123,9 @@ interface PlexoDao {
 
     @Query("SELECT id FROM media_items WHERE serverId = :serverId")
     suspend fun getMediaIdsForServer(serverId: Long): List<String>
+
+    @Query("DELETE FROM media_items WHERE serverId = :serverId AND id IN (:ids)")
+    suspend fun deleteMediaItemsByIds(serverId: Long, ids: List<String>)
 
     // Favorites
     @Query("SELECT mediaId FROM favorites WHERE profileId = :profileId ORDER BY addedAt DESC")

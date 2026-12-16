@@ -31,6 +31,7 @@ class VlcPlaybackHandle(
     val mediaPlayer: MediaPlayer,
     private val isDisposed: AtomicBoolean,
     private val vlcLock: Any,
+    private val pendingSeekMs: AtomicLong,
 ) {
     fun play() {
         if (isDisposed.get()) return
@@ -52,10 +53,21 @@ class VlcPlaybackHandle(
 
     fun seekTo(positionMs: Long) {
         if (isDisposed.get()) return
+        val target = positionMs.coerceAtLeast(0L)
+        pendingSeekMs.set(target)
         runCatching {
             synchronized(vlcLock) {
-                if (!isDisposed.get() && mediaPlayer.isSeekable) {
-                    mediaPlayer.time = positionMs.coerceAtLeast(0L)
+                if (!isDisposed.get()) {
+                    if (mediaPlayer.isSeekable) {
+                        mediaPlayer.time = target
+                        val len = mediaPlayer.length
+                        if (len > 0L && kotlin.math.abs(mediaPlayer.time - target) > 4_000L) {
+                            mediaPlayer.position = (target.toFloat() / len.toFloat()).coerceIn(0f, 0.999f)
+                        }
+                        if (len > 0L) {
+                            pendingSeekMs.set(0L)
+                        }
+                    }
                 }
             }
         }
@@ -144,16 +156,23 @@ fun VlcVideoSurface(
         )
     }
     val mediaPlayer = remember(libVlc) { MediaPlayer(libVlc) }
-    val handle = remember(mediaPlayer) { VlcPlaybackHandle(mediaPlayer, isDisposed, vlcLock) }
+    val handle = remember(mediaPlayer) { VlcPlaybackHandle(mediaPlayer, isDisposed, vlcLock, pendingResumeMs) }
     var videoLayoutRef by remember { mutableStateOf<VLCVideoLayout?>(null) }
 
     fun applyPendingResumeIfReady() {
         val target = pendingResumeMs.get()
         if (target > 0L && !isLive && !isDisposed.get()) {
             runCatching {
-                if (mediaPlayer.isSeekable) {
-                    if (pendingResumeMs.compareAndSet(target, 0L)) {
+                synchronized(vlcLock) {
+                    if (!isDisposed.get() && mediaPlayer.isSeekable) {
+                        val len = mediaPlayer.length
                         mediaPlayer.time = target
+                        if (len > 0L && kotlin.math.abs(mediaPlayer.time - target) > 4_000L) {
+                            mediaPlayer.position = (target.toFloat() / len.toFloat()).coerceIn(0f, 0.999f)
+                        }
+                        if (len > 0L) {
+                            pendingResumeMs.compareAndSet(target, 0L)
+                        }
                     }
                 }
             }

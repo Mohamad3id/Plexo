@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -63,6 +64,7 @@ import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -77,10 +79,13 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -111,6 +116,7 @@ import com.example.model.RemoteColorAction
 import com.example.model.RemoteColorButton
 import com.example.model.RemoteColorShortcutsConfig
 import com.example.model.ServerSpeedReport
+import com.example.model.ServerUpdateInterval
 import com.example.ui.components.ParentalPinDialog
 import com.example.ui.components.ThemeArtworkBadge
 import com.example.ui.components.tvFocusHighlight
@@ -157,6 +163,11 @@ fun AppSettingsScreen(
     fullCatalog: List<MediaItem>,
     categoryConfigs: List<ProfileCategoryConfigEntity>,
     notificationsEnabled: Boolean,
+    notifMoviesEnabled: Boolean = true,
+    notifSeriesEnabled: Boolean = true,
+    notifNewMoviesEnabled: Boolean = true,
+    notifNewEpisodesEnabled: Boolean = true,
+    serverUpdateInterval: ServerUpdateInterval = ServerUpdateInterval.EVERY_12_HOURS,
     isRefreshingCatalog: Boolean,
     refreshMessage: String?,
     serverSpeedReport: ServerSpeedReport = ServerSpeedReport(),
@@ -169,6 +180,7 @@ fun AppSettingsScreen(
     appUpdateStatusMessage: String? = null,
     deviceMacAddress: String = "",
     deviceActivationKey: String = "",
+    controlPanelRemoteUrl: String = "",
     screensaverEnabled: Boolean = true,
     screensaverIdleSeconds: Int = 120,
     screensaverSlideSeconds: Int = 8,
@@ -184,7 +196,7 @@ fun AppSettingsScreen(
     onOpenProfileDetails: () -> Unit,
     onOpenDownloads: () -> Unit,
     onOpenQrPairing: () -> Unit,
-    onOpenControlPanel: () -> Unit = {},
+    onSaveControlPanelRemoteUrl: (String) -> Unit = {},
     onOpenShareAppQr: () -> Unit = {},
     onSaveCategoryConfigs: (MediaType, List<Pair<String, Boolean>>) -> Unit,
     onResetCategoryConfigs: (MediaType) -> Unit,
@@ -194,6 +206,11 @@ fun AppSettingsScreen(
     onSetRemoteShortcut: (RemoteColorButton, RemoteColorAction) -> Unit = { _, _ -> },
     onResetRemoteShortcuts: () -> Unit = {},
     onToggleNotifications: (Boolean) -> Unit,
+    onSetNotifMoviesEnabled: (Boolean) -> Unit = {},
+    onSetNotifSeriesEnabled: (Boolean) -> Unit = {},
+    onSetNotifNewMoviesEnabled: (Boolean) -> Unit = {},
+    onSetNotifNewEpisodesEnabled: (Boolean) -> Unit = {},
+    onSetServerUpdateInterval: (ServerUpdateInterval) -> Unit = {},
     onCheckNewReleases: () -> Unit,
     onRefreshServerCatalog: () -> Unit,
     onTestServerSpeed: () -> Unit = {},
@@ -247,6 +264,8 @@ fun AppSettingsScreen(
     var pinVerifyError by remember { mutableStateOf<String?>(null) }
     var parentalMediaType by remember { mutableStateOf(MediaType.LIVE) }
     var expandedShortcutButton by remember { mutableStateOf<RemoteColorButton?>(null) }
+    var showPanelUrlDialog by remember { mutableStateOf(false) }
+    var panelUrlDraft by remember(controlPanelRemoteUrl) { mutableStateOf(controlPanelRemoteUrl) }
 
     val managedCategories = remember(fullCatalog, categoryConfigs, selectedCategoryMediaType) {
         CategoryOrderHelper.mergeCategoryConfigs(fullCatalog, categoryConfigs, selectedCategoryMediaType)
@@ -666,25 +685,103 @@ fun AppSettingsScreen(
                             Text(strings.qrShareAppTitle, color = LiveEmerald, fontWeight = FontWeight.Bold)
                         }
 
-                        OutlinedButton(
-                            onClick = onOpenControlPanel,
-                            border = BorderStroke(1.dp, ElectricSky.copy(alpha = 0.75f)),
+                        Surface(
+                            color = ElevatedSlate.copy(alpha = 0.85f),
+                            border = BorderStroke(1.dp, ElectricSky.copy(alpha = 0.55f)),
+                            shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(48.dp)
-                                .rememberPageFocus("settings_control_panel_button", restoreSecKey, secFocusRequester, rememberSecFocus)
-                                .tvFocusHighlight(RoundedCornerShape(24.dp))
-                                .testTag("settings_control_panel_button"),
+                                .testTag("settings_device_identity_card"),
                         ) {
-                            Icon(Icons.Default.Tune, contentDescription = null, tint = ElectricSky)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            val suffix = if (deviceMacAddress.isNotBlank()) " • $deviceMacAddress ($deviceActivationKey)" else ""
-                            Text(
-                                text = "${strings.openControlPanelAction}$suffix",
-                                color = ElectricSky,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Default.Tune, contentDescription = null, tint = ElectricSky, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "${strings.macAddressLabel}: $deviceMacAddress  •  ID: $deviceActivationKey",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TextPrimary,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        panelUrlDraft = controlPanelRemoteUrl
+                                        showPanelUrlDialog = true
+                                    },
+                                    border = BorderStroke(1.dp, ElectricSky.copy(alpha = 0.65f)),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .rememberPageFocus("settings_control_panel_url_button", restoreSecKey, secFocusRequester, rememberSecFocus)
+                                        .tvFocusHighlight(RoundedCornerShape(24.dp))
+                                        .testTag("settings_control_panel_url_button"),
+                                ) {
+                                    Text(
+                                        text = if (controlPanelRemoteUrl.isBlank()) {
+                                            strings.openControlPanelAction
+                                        } else {
+                                            "${strings.openControlPanelAction}: $controlPanelRemoteUrl"
+                                        },
+                                        color = ElectricSky,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+
+                        if (showPanelUrlDialog) {
+                            AlertDialog(
+                                onDismissRequest = { showPanelUrlDialog = false },
+                                containerColor = MidnightSurface,
+                                title = {
+                                    Text(strings.panelUrlDialogTitle, color = TextPrimary, fontWeight = FontWeight.Bold)
+                                },
+                                text = {
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text(
+                                            text = strings.controlPanelSubtitle,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = TextSecondary,
+                                        )
+                                        OutlinedTextField(
+                                            value = panelUrlDraft,
+                                            onValueChange = { panelUrlDraft = it },
+                                            singleLine = true,
+                                            placeholder = { Text("https://panel.example.com", color = TextSecondary) },
+                                            colors = OutlinedTextFieldDefaults.colors(
+                                                focusedBorderColor = ElectricSky,
+                                                unfocusedBorderColor = BorderSubtle,
+                                                focusedTextColor = TextPrimary,
+                                                unfocusedTextColor = TextPrimary,
+                                            ),
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                    }
+                                },
+                                confirmButton = {
+                                    Button(
+                                        onClick = {
+                                            onSaveControlPanelRemoteUrl(panelUrlDraft.trim())
+                                            showPanelUrlDialog = false
+                                        },
+                                        colors = ButtonDefaults.buttonColors(containerColor = ElectricSky),
+                                    ) {
+                                        Text(strings.saveChangesLabel, color = ObsidianBlack, fontWeight = FontWeight.Bold)
+                                    }
+                                },
+                                dismissButton = {
+                                    TextButton(onClick = { showPanelUrlDialog = false }) {
+                                        Text(strings.cancelLabel, color = TextSecondary)
+                                    }
+                                },
                             )
                         }
                     }
@@ -1509,15 +1606,94 @@ fun AppSettingsScreen(
                 ) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Text(strings.notificationsToggleLabel, style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                            Text(strings.notificationsToggleLabel, style = MaterialTheme.typography.titleSmall, color = TextPrimary, fontWeight = FontWeight.Bold)
                             Switch(
                                 checked = notificationsEnabled,
                                 onCheckedChange = onToggleNotifications,
                                 colors = SwitchDefaults.colors(checkedTrackColor = PlexoCrimson),
+                                modifier = Modifier.testTag("notif_master_switch"),
+                            )
+                        }
+
+                        HorizontalDivider(color = BorderSubtle.copy(alpha = 0.55f))
+
+                        val granularNotifs = listOf(
+                            Triple(strings.notifMoviesLabel, notifMoviesEnabled, onSetNotifMoviesEnabled) to "notif_movies_switch",
+                            Triple(strings.notifSeriesLabel, notifSeriesEnabled, onSetNotifSeriesEnabled) to "notif_series_switch",
+                            Triple(strings.notifNewMoviesLabel, notifNewMoviesEnabled, onSetNotifNewMoviesEnabled) to "notif_new_movies_switch",
+                            Triple(strings.notifNewEpisodesLabel, notifNewEpisodesEnabled, onSetNotifNewEpisodesEnabled) to "notif_new_episodes_switch",
+                        )
+                        granularNotifs.forEach { (item, tag) ->
+                            val (label, checked, onChange) = item
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = if (notificationsEnabled) TextPrimary else TextSecondary.copy(alpha = 0.55f),
+                                )
+                                Switch(
+                                    checked = checked && notificationsEnabled,
+                                    enabled = notificationsEnabled,
+                                    onCheckedChange = onChange,
+                                    colors = SwitchDefaults.colors(checkedTrackColor = LiveEmerald),
+                                    modifier = Modifier.testTag(tag),
+                                )
+                            }
+                        }
+
+                        HorizontalDivider(color = BorderSubtle)
+
+                        // Server Update Schedule
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = strings.serverUpdateScheduleTitle,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = TextPrimary,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                listOf(
+                                    ServerUpdateInterval.MANUAL_ONLY to strings.serverIntervalManual,
+                                    ServerUpdateInterval.EVERY_6_HOURS to strings.serverInterval6h,
+                                    ServerUpdateInterval.EVERY_12_HOURS to strings.serverInterval12h,
+                                    ServerUpdateInterval.EVERY_24_HOURS to strings.serverInterval24h,
+                                ).forEach { (intervalOption, intervalLabel) ->
+                                    FilterChip(
+                                        selected = serverUpdateInterval == intervalOption,
+                                        onClick = { onSetServerUpdateInterval(intervalOption) },
+                                        label = { Text(intervalLabel, maxLines = 1) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = ElectricSky,
+                                            selectedLabelColor = ObsidianBlack,
+                                            containerColor = ElevatedSlate,
+                                            labelColor = TextSecondary,
+                                        ),
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .tvFocusHighlight(RoundedCornerShape(12.dp))
+                                            .testTag("server_interval_${intervalOption.name}"),
+                                    )
+                                }
+                            }
+                            Text(
+                                text = strings.serverUpdatePauseNote,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextSecondary,
                             )
                         }
 
@@ -1557,6 +1733,7 @@ fun AppSettingsScreen(
                                 enabled = !serverSpeedReport.isTesting,
                                 border = BorderStroke(1.dp, ElectricSky.copy(alpha = 0.6f)),
                                 modifier = Modifier
+                                    .heightIn(min = 48.dp)
                                     .tvFocusHighlight(RoundedCornerShape(20.dp))
                                     .testTag("test_server_speed_button"),
                             ) {
@@ -1585,7 +1762,7 @@ fun AppSettingsScreen(
                                 Icon(Icons.Default.Refresh, contentDescription = null, tint = ElectricSky)
                             }
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text(strings.refreshServerLabel, color = TextPrimary)
+                            Text(strings.updateServerNowAction, color = TextPrimary, fontWeight = FontWeight.SemiBold)
                         }
 
                         Text(

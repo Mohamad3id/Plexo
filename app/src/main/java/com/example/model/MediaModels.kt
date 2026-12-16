@@ -368,3 +368,11 @@ enum class PlexoAppTheme {
     SYMBOL_VERTICAL,
     MODERN_CINEMA,
 }
+
+enum class ServerUpdateInterval(val hours: Int) {
+    MANUAL_ONLY(0),
+    EVERY_6_HOURS(6),
+    EVERY_12_HOURS(12),
+    EVERY_24_HOURS(24),
+}
+

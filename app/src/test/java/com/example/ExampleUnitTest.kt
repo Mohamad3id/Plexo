@@ -36,13 +36,20 @@ import com.example.model.SportCategory
 import com.example.model.SubtitleColorOption
 import com.example.model.SubtitleStyleConfig
 import com.example.model.WeatherCondition
+import com.example.data.PlexoRepository
+import com.example.data.local.MediaItemEntity
+import com.example.model.ServerUpdateInterval
+import com.example.player.PlaybackEndedAction
 import com.example.player.PlayerBackAction
 import com.example.player.PlexoPlayerFactory
 import com.example.player.QualityCap
 import com.example.player.computeSeekTargetMs
 import com.example.player.formatSeekDeltaBadge
+import com.example.player.resolvePlaybackEndedAction
 import com.example.player.resolvePlayerBackAction
 import com.example.player.resolveProgressiveSeekDeltaMs
+import com.example.player.resolveVodResumePositionMs
+import com.example.player.shouldAcceptPolledPositionMs
 import com.example.ui.state.CatalogCursorState
 import com.example.ui.state.FavoritesCursorState
 import com.example.ui.state.HomeCursorState
@@ -2069,5 +2076,116 @@ class ExampleUnitTest {
         assertEquals(2, matched.size)
         assertEquals("m_inc", matched[0].matchedCatalogItem?.id)
         assertNull(matched[1].matchedCatalogItem)
+    }
+
+    @Test
+    fun playbackCursorHelper_preservesSeekTarget_andResolvesNextEpisodeOnEnd() {
+        assertEquals(0L, resolveVodResumePositionMs(isLive = true, configResumeMs = 120_000L, currentPosMs = 95_000L, pendingSeekTargetMs = 180_000L))
+        assertEquals(185_000L, resolveVodResumePositionMs(isLive = false, configResumeMs = 60_000L, currentPosMs = 90_000L, pendingSeekTargetMs = 185_000L))
+        assertEquals(90_000L, resolveVodResumePositionMs(isLive = false, configResumeMs = 60_000L, currentPosMs = 90_000L, pendingSeekTargetMs = null))
+
+        // During grace window right after seeking, reject stale 0ms reset while accepting nearby target
+        assertFalse(shouldAcceptPolledPositionMs(reportedPosMs = 0L, pendingSeekTargetMs = 240_000L, msSinceSeekRequested = 500L))
+        assertTrue(shouldAcceptPolledPositionMs(reportedPosMs = 241_000L, pendingSeekTargetMs = 240_000L, msSinceSeekRequested = 500L))
+        assertTrue(shouldAcceptPolledPositionMs(reportedPosMs = 15_000L, pendingSeekTargetMs = 240_000L, msSinceSeekRequested = 3_500L))
+
+        assertEquals(
+            PlaybackEndedAction.PLAY_NEXT_EPISODE,
+            resolvePlaybackEndedAction(
+                isLive = false,
+                liveReconnectCount = 0,
+                hasNextEpisodeUrl = true,
+                nextEpisodeDismissed = false,
+                hasNextEpisodeHandler = true,
+            ),
+        )
+        assertEquals(
+            PlaybackEndedAction.CLOSE_PLAYER,
+            resolvePlaybackEndedAction(
+                isLive = false,
+                liveReconnectCount = 0,
+                hasNextEpisodeUrl = true,
+                nextEpisodeDismissed = true,
+                hasNextEpisodeHandler = true,
+            ),
+        )
+        assertEquals(
+            PlaybackEndedAction.AUTO_RECONNECT_LIVE,
+            resolvePlaybackEndedAction(
+                isLive = true,
+                liveReconnectCount = 2,
+                hasNextEpisodeUrl = false,
+                nextEpisodeDismissed = false,
+                hasNextEpisodeHandler = true,
+            ),
+        )
+    }
+
+    @Test
+    fun controlPanelService_parsesDeviceIdAlias_andRepositoryEnforcesSyncAndNotifications() {
+        val deviceIdJson = """
+            {"device":{"mac":"11:22:33:44:55:66","deviceId":"998877","method":"M3U_PLAYLIST","name":"Living Room TV","m3u":"http://tv.example.com/list.m3u"}}
+        """.trimIndent()
+        val parsed = com.example.data.sync.ControlPanelService.parseControlPanelBindingJson(deviceIdJson)
+        assertNotNull(parsed)
+        assertEquals("11:22:33:44:55:66", parsed!!.macAddress)
+        assertEquals("998877", parsed.activationKey)
+        assertEquals("M3U_PLAYLIST", parsed.authMethod)
+        assertEquals("http://tv.example.com/list.m3u", parsed.m3uUrl)
+
+        val link = "plexo://activate?mac=a2:1b:2c:3d:4e:5f&id=654321&method=XTREAM_SERVER&name=VIP%20Server&url=http%3A%2F%2Fvip.example.tv%3A8080&user=ali&pass=pass99"
+        val deepBinding = com.example.data.sync.ControlPanelService.parseActivationDeepLink(link)
+        assertNotNull(deepBinding)
+        assertEquals("A2:1B:2C:3D:4E:5F", deepBinding!!.macAddress)
+        assertEquals("654321", deepBinding.activationKey)
+        assertEquals("XTREAM_SERVER", deepBinding.authMethod)
+        assertEquals("VIP Server", deepBinding.serverName)
+        assertEquals("http://vip.example.tv:8080", deepBinding.serverUrl)
+        assertEquals("ali", deepBinding.username)
+        assertEquals("pass99", deepBinding.password)
+
+        val now = 1_760_000_000_000L
+        val sixHoursMs = 6L * 3_600_000L
+        assertFalse(PlexoRepository.shouldRunScheduledAutoSync(ServerUpdateInterval.EVERY_6_HOURS, lastSyncMs = now - sixHoursMs - 10_000L, nowMs = now, isAppActivelyInUse = true))
+        assertFalse(PlexoRepository.shouldRunScheduledAutoSync(ServerUpdateInterval.MANUAL_ONLY, lastSyncMs = 0L, nowMs = now, isAppActivelyInUse = false))
+        assertFalse(PlexoRepository.shouldRunScheduledAutoSync(ServerUpdateInterval.EVERY_12_HOURS, lastSyncMs = now - sixHoursMs, nowMs = now, isAppActivelyInUse = false))
+        assertTrue(PlexoRepository.shouldRunScheduledAutoSync(ServerUpdateInterval.EVERY_6_HOURS, lastSyncMs = now - sixHoursMs - 1_000L, nowMs = now, isAppActivelyInUse = false))
+
+        fun sampleEntity(id: String, title: String, type: MediaType) = MediaItemEntity(
+            id = id,
+            serverId = 1L,
+            title = title,
+            originalTitle = title,
+            groupKey = id,
+            categoryName = "General",
+            type = type.name,
+            streamUrl = "http://stream.example.com/$id",
+            posterUrl = "",
+            backdropUrl = "",
+            overview = "",
+            overviewAr = "",
+            genresCsv = "",
+            year = 2026,
+            rating = 8.0,
+            durationMinutes = 90,
+            qualityLabel = "FHD",
+            audioLanguagesCsv = "en",
+            subtitleLanguagesCsv = "ar",
+            castCsv = "",
+            director = "",
+            addedTimestamp = 1_760_000_000_000L,
+            seriesId = if (type == MediaType.SERIES) id else "",
+            containerExtension = "mp4",
+        )
+        val candidates = listOf(
+            sampleEntity("mov_1", "Dune", MediaType.MOVIE),
+            sampleEntity("ser_1", "Severance", MediaType.SERIES),
+            sampleEntity("live_1", "Sports 1", MediaType.LIVE),
+        )
+        assertTrue(PlexoRepository.filterNotificationMediaItems(candidates, masterEnabled = false, moviesEnabled = true, seriesEnabled = true, newMoviesEnabled = true, newEpisodesEnabled = true).isEmpty())
+        val onlyMovies = PlexoRepository.filterNotificationMediaItems(candidates, masterEnabled = true, moviesEnabled = true, seriesEnabled = false, newMoviesEnabled = true, newEpisodesEnabled = true)
+        assertEquals(listOf("mov_1"), onlyMovies.map { it.id })
+        val onlyEpisodes = PlexoRepository.filterNotificationMediaItems(candidates, masterEnabled = true, moviesEnabled = true, seriesEnabled = true, newMoviesEnabled = false, newEpisodesEnabled = true)
+        assertEquals(listOf("ser_1"), onlyEpisodes.map { it.id })
     }
 }

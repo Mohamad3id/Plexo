@@ -127,11 +127,15 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import com.example.data.translation.LocalMetadataTranslator
+import com.example.player.PlaybackEndedAction
 import com.example.player.PlayerBackAction
 import com.example.player.computeSeekTargetMs
 import com.example.player.formatSeekDeltaBadge
+import com.example.player.resolvePlaybackEndedAction
 import com.example.player.resolvePlayerBackAction
 import com.example.player.resolveProgressiveSeekDeltaMs
+import com.example.player.resolveVodResumePositionMs
+import com.example.player.shouldAcceptPolledPositionMs
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
@@ -273,12 +277,14 @@ fun PlayerScreen(
     var lastReportedResolutionKey by remember(config.mediaId) { mutableStateOf("") }
     val latestOnResolutionMeasured by rememberUpdatedState(onResolutionMeasured)
     var nextEpisodeDismissed by remember(config.mediaId, config.streamUrl) { mutableStateOf(false) }
-    var isLocked by remember { mutableStateOf(false) }
-    var isPlaying by remember { mutableStateOf(true) }
-    var isBuffering by remember { mutableStateOf(true) }
-    var currentPosMs by remember { mutableLongStateOf(config.resumePositionMs) }
-    var durationMs by remember { mutableLongStateOf(0L) }
-    var playerError by remember { mutableStateOf<String?>(null) }
+    var isLocked by remember(config.mediaId, config.streamUrl) { mutableStateOf(false) }
+    var isPlaying by remember(config.mediaId, config.streamUrl) { mutableStateOf(true) }
+    var isBuffering by remember(config.mediaId, config.streamUrl) { mutableStateOf(true) }
+    var currentPosMs by remember(config.mediaId, config.streamUrl) { mutableLongStateOf(config.resumePositionMs) }
+    var durationMs by remember(config.mediaId, config.streamUrl) { mutableLongStateOf(0L) }
+    var pendingSeekTargetMs by remember(config.mediaId, config.streamUrl) { mutableStateOf<Long?>(null) }
+    var lastSeekRequestedAtMs by remember(config.mediaId, config.streamUrl) { mutableLongStateOf(0L) }
+    var playerError by remember(config.mediaId, config.streamUrl) { mutableStateOf<String?>(null) }
 
     val playbackAttempts = remember(config.streamUrl, config.isLive, config.isOffline) {
         PlexoPlayerFactory.buildPlaybackAttempts(
@@ -292,9 +298,9 @@ fun PlayerScreen(
     var liveReconnectCount by remember(config.streamUrl, effectiveEngine) { mutableIntStateOf(0) }
     var lastHttpCode by remember(config.streamUrl, effectiveEngine) { mutableStateOf<Int?>(null) }
 
-    var audioTracks by remember { mutableStateOf<List<TrackOption>>(emptyList()) }
-    var subtitleTracks by remember { mutableStateOf<List<TrackOption>>(emptyList()) }
-    var telemetry by remember { mutableStateOf(PlayerTelemetry()) }
+    var audioTracks by remember(config.mediaId, config.streamUrl) { mutableStateOf<List<TrackOption>>(emptyList()) }
+    var subtitleTracks by remember(config.mediaId, config.streamUrl) { mutableStateOf<List<TrackOption>>(emptyList()) }
+    var telemetry by remember(config.mediaId, config.streamUrl) { mutableStateOf(PlayerTelemetry()) }
 
     var qualityCap by remember { mutableStateOf(QualityCap.AUTO) }
     var playbackSpeed by remember { mutableFloatStateOf(initialSpeed) }
@@ -398,10 +404,33 @@ fun PlayerScreen(
     val latestEngine by rememberUpdatedState(effectiveEngine)
     val latestSpeed by rememberUpdatedState(playbackSpeed)
 
+    val acceptPolledPosition: (Long) -> Unit = { reportedPosMs ->
+        val safePos = reportedPosMs.coerceAtLeast(0L)
+        val pending = pendingSeekTargetMs
+        val elapsed = System.currentTimeMillis() - lastSeekRequestedAtMs
+        if (shouldAcceptPolledPositionMs(safePos, pending, elapsed)) {
+            currentPosMs = safePos
+            if (pending != null && kotlin.math.abs(safePos - pending) <= 4_500L) {
+                pendingSeekTargetMs = null
+            }
+        }
+    }
+
     val handleNonLivePlaybackEnded: () -> Unit = {
         val completedDur = maxOf(durationMs, currentPosMs, 1_000L)
         latestOnSaveProgress(latestConfig, completedDur, completedDur)
-        latestOnClose()
+        when (
+            resolvePlaybackEndedAction(
+                isLive = latestConfig.isLive,
+                liveReconnectCount = liveReconnectCount,
+                hasNextEpisodeUrl = !latestConfig.nextEpisodeUrl.isNullOrBlank(),
+                nextEpisodeDismissed = latestNextDismissed,
+                hasNextEpisodeHandler = latestOnPlayNextEpisode != null,
+            )
+        ) {
+            PlaybackEndedAction.PLAY_NEXT_EPISODE -> latestOnPlayNextEpisode?.invoke(latestConfig)
+            PlaybackEndedAction.CLOSE_PLAYER, PlaybackEndedAction.AUTO_RECONNECT_LIVE -> latestOnClose()
+        }
     }
 
     val togglePlayPauseAction: () -> Unit = {
@@ -417,12 +446,14 @@ fun PlayerScreen(
     val seekToAction: (Long) -> Unit = { targetMs ->
         interactionSeq++
         val safeTarget = computeSeekTargetMs(targetMs, 0L, durationMs)
+        pendingSeekTargetMs = safeTarget
+        lastSeekRequestedAtMs = System.currentTimeMillis()
+        currentPosMs = safeTarget
         when (effectiveEngine) {
             PlayerEngineMode.ULTRA_4K, PlayerEngineMode.EXOPLAYER, PlayerEngineMode.AUTO -> player.seekTo(safeTarget)
             PlayerEngineMode.SYSTEM -> systemHandle.seekTo(safeTarget)
             PlayerEngineMode.VLC -> vlcHandle?.seekTo(safeTarget)
         }
-        currentPosMs = safeTarget
     }
 
     val triggerSeekDelta: (Long) -> Unit = { deltaMs ->
@@ -514,9 +545,12 @@ fun PlayerScreen(
     // Prepare active engine cleanly when engine, URL, or attempt changes
     LaunchedEffect(effectiveEngine, config.streamUrl, attemptIndex, retryNonce) {
         val attempt = playbackAttempts.getOrNull(attemptIndex) ?: return@LaunchedEffect
-        val resumeMs = if (attemptIndex == 0 && !config.isLive) {
-            maxOf(config.resumePositionMs, currentPosMs)
-        } else 0L
+        val resumeMs = resolveVodResumePositionMs(
+            isLive = config.isLive,
+            configResumeMs = config.resumePositionMs,
+            currentPosMs = currentPosMs,
+            pendingSeekTargetMs = pendingSeekTargetMs,
+        )
 
         when (effectiveEngine) {
             PlayerEngineMode.ULTRA_4K, PlayerEngineMode.EXOPLAYER, PlayerEngineMode.AUTO -> {
@@ -586,7 +620,7 @@ fun PlayerScreen(
                 }
                 systemHandle.onPositionUpdate = { pos, dur ->
                     if (latestEngine == PlayerEngineMode.SYSTEM) {
-                        currentPosMs = pos
+                        acceptPolledPosition(pos)
                         if (dur > 0L) durationMs = dur
                     }
                 }
@@ -782,8 +816,11 @@ fun PlayerScreen(
         var lastObservedPosMs = -1L
         while (true) {
             if (effectiveEngine.usesMedia3()) {
-                currentPosMs = player.currentPosition.coerceAtLeast(0L)
-                durationMs = player.duration.coerceAtLeast(0L)
+                acceptPolledPosition(player.currentPosition.coerceAtLeast(0L))
+                val polledDur = player.duration
+                if (polledDur != C.TIME_UNSET && polledDur > 0L) {
+                    durationMs = polledDur
+                }
                 telemetry = PlexoPlayerFactory.readTelemetry(player)
                 if (player.playWhenReady && isBuffering && playerError == null && !config.isOffline && currentPosMs == lastObservedPosMs) {
                     stalledBufferingTicks++
@@ -794,7 +831,13 @@ fun PlayerScreen(
                         } else if (config.isLive) {
                             retryNonce++
                         } else {
-                            player.seekTo(currentPosMs)
+                            val preservePos = resolveVodResumePositionMs(
+                                isLive = false,
+                                configResumeMs = config.resumePositionMs,
+                                currentPosMs = currentPosMs,
+                                pendingSeekTargetMs = pendingSeekTargetMs,
+                            )
+                            if (preservePos > 0L) player.seekTo(preservePos)
                             player.prepare()
                             player.playWhenReady = true
                         }
@@ -1122,7 +1165,12 @@ fun PlayerScreen(
                 streamUrl = activeUrl,
                 isOffline = config.isOffline,
                 isLive = config.isLive,
-                resumePositionMs = if (config.isLive) 0L else currentPosMs.coerceAtLeast(config.resumePositionMs),
+                resumePositionMs = resolveVodResumePositionMs(
+                    isLive = config.isLive,
+                    configResumeMs = config.resumePositionMs,
+                    currentPosMs = currentPosMs,
+                    pendingSeekTargetMs = pendingSeekTargetMs,
+                ),
                 resizeMode = resizeMode,
                 playbackSpeed = playbackSpeed,
                 audioVolume = audioVolume,
@@ -1130,7 +1178,7 @@ fun PlayerScreen(
                 userAgent = activeUa,
                 onHandleReady = { vlcHandle = it },
                 onPositionUpdate = { pos, dur ->
-                    currentPosMs = pos
+                    acceptPolledPosition(pos)
                     if (dur > 0L) durationMs = dur
                 },
                 onPlayingChanged = { playing ->

@@ -206,11 +206,18 @@ class SystemPlaybackHandle(
     }
 
     fun seekTo(positionMs: Long) {
-        val mp = mediaPlayer ?: return
-        if (isPrepared) {
-            runCatching { mp.seekTo(positionMs.coerceAtLeast(0L).toInt()) }
+        val target = positionMs.coerceAtLeast(0L)
+        val mp = mediaPlayer
+        if (mp != null && isPrepared) {
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    mp.seekTo(target, MediaPlayer.SEEK_CLOSEST)
+                } else {
+                    mp.seekTo(target.toInt())
+                }
+            }
         } else {
-            resumeSeekMs = positionMs.coerceAtLeast(0L)
+            resumeSeekMs = target
         }
     }
 

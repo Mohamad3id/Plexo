@@ -1,0 +1,508 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Plexo Control Panel • لوحة التحكم الخارجية</title>
+  <style>
+    :root {
+      --bg: #08090e;
+      --surface: #121622;
+      --surface-2: #192030;
+      --border: #2a334a;
+      --crimson: #e50914;
+      --gold: #f5b841;
+      --sky: #38bdf8;
+      --emerald: #10b981;
+      --rose: #fb7185;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: radial-gradient(circle at top right, #2b0b12 0%, var(--bg) 42%, #05070c 100%);
+      color: var(--text);
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      padding: 24px 16px 48px;
+    }
+    .container {
+      max-width: 1100px;
+      margin: 0 auto;
+      display: grid;
+      gap: 18px;
+    }
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      background: rgba(18, 22, 34, 0.92);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 16px 20px;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .logo {
+      width: 44px; height: 44px; border-radius: 12px;
+      background: linear-gradient(135deg, var(--crimson), #8b0000);
+      border: 1.5px solid var(--gold);
+      display: grid; place-items: center; font-weight: 900; font-size: 20px; color: #fff;
+    }
+    h1 { margin: 0; font-size: 20px; color: var(--gold); }
+    .subtitle { margin: 2px 0 0; font-size: 13px; color: var(--muted); }
+    .grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+      gap: 18px;
+      align-items: start;
+    }
+    @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+    .card {
+      background: rgba(18, 22, 34, 0.95);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 20px;
+    }
+    .card h2 {
+      margin: 0 0 12px;
+      font-size: 16px;
+      color: var(--sky);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    label { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 5px; font-weight: 600; }
+    input, select, textarea {
+      width: 100%;
+      background: #0b0e16;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      padding: 11px 12px;
+      font-size: 14px;
+      outline: none;
+    }
+    input:focus, select:focus { border-color: var(--gold); }
+    .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    @media (max-width: 520px) { .row2 { grid-template-columns: 1fr; } }
+    button {
+      cursor: pointer;
+      border: 0;
+      border-radius: 11px;
+      padding: 10px 14px;
+      font-weight: 700;
+      font-size: 13px;
+      transition: transform .08s ease, opacity .15s ease;
+    }
+    button:active { transform: scale(0.98); }
+    .btn-primary { width: 100%; margin-top: 16px; padding: 13px; background: var(--crimson); color: #fff; font-size: 14px; }
+    .btn-lang { background: var(--surface-2); color: var(--gold); border: 1px solid rgba(245, 184, 65, 0.45); }
+    .btn-small { padding: 6px 10px; font-size: 12px; border-radius: 8px; }
+    .btn-edit { background: rgba(56, 189, 248, 0.16); color: var(--sky); border: 1px solid rgba(56, 189, 248, 0.4); }
+    .btn-link { background: rgba(16, 185, 129, 0.16); color: var(--emerald); border: 1px solid rgba(16, 185, 129, 0.4); }
+    .btn-del { background: rgba(251, 113, 133, 0.16); color: var(--rose); border: 1px solid rgba(251, 113, 133, 0.4); }
+    .status { margin-top: 12px; font-size: 13px; font-weight: 700; color: var(--emerald); min-height: 18px; }
+    .status.err { color: var(--rose); }
+    .device-card {
+      background: #0c1019;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 12px 14px;
+      margin-top: 10px;
+      display: grid;
+      gap: 8px;
+    }
+    .device-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .badge {
+      display: inline-block;
+      background: rgba(56, 189, 248, 0.14);
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      color: var(--sky);
+      border-radius: 8px;
+      padding: 3px 8px;
+      font-size: 12px;
+      font-weight: 700;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .badge-id {
+      background: rgba(16, 185, 129, 0.14);
+      border-color: rgba(16, 185, 129, 0.45);
+      color: var(--emerald);
+    }
+    .actions { display: flex; gap: 6px; flex-wrap: wrap; }
+    .meta { font-size: 12px; color: var(--muted); }
+    .api-pill {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      color: var(--sky);
+      background: #0b0e16;
+      border: 1px solid var(--border);
+      padding: 6px 10px;
+      border-radius: 9px;
+      word-break: break-all;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="topbar">
+      <div class="brand">
+        <div class="logo">P</div>
+        <div>
+          <h1 id="tHeading">لوحة تحكم Plexo الخارجية • التفعيل عبر MAC و ID</h1>
+          <p class="subtitle" id="tSub">استقبل رقم الماك (MAC) ومعرف الجهاز (ID) من شاشة التطبيق وفعّل الاشتراك مباشرة من هنا.</p>
+        </div>
+      </div>
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+        <span class="api-pill" id="apiOriginPill"></span>
+        <button class="btn-lang" type="button" onclick="toggleLang()" id="tLangBtn">English</button>
+      </div>
+    </header>
+
+    <div class="grid">
+      <section class="card">
+        <h2 id="tFormTitle">➕ تفعيل أو تعديل مشترك</h2>
+        <form id="subForm" onsubmit="saveDevice(event)">
+          <div class="row2">
+            <div>
+              <label id="tMacLbl">رقم الماك (MAC Address)</label>
+              <input id="mac" required placeholder="A2:1B:2C:3D:4E:5F" />
+            </div>
+            <div>
+              <label id="tIdLbl">معرف الجهاز (Device ID)</label>
+              <input id="deviceId" required placeholder="482910" />
+            </div>
+          </div>
+
+          <label id="tMethodLbl">نوع الاشتراك</label>
+          <select id="method" onchange="updateFieldVisibility()">
+            <option value="USERNAME_PASSWORD">Username &amp; Password</option>
+            <option value="XTREAM_SERVER">Xtream URL + User + Pass</option>
+            <option value="M3U_PLAYLIST">M3U / M3U8 URL</option>
+            <option value="ACTIVATION_CODE_12">12-Digit Code</option>
+          </select>
+
+          <label id="tSrvNameLbl">اسم السيرفر / الباقة</label>
+          <input id="srvName" placeholder="Plexo VIP Server" />
+
+          <div id="urlWrap">
+            <label id="tSrvUrlLbl">رابط السيرفر (Server URL)</label>
+            <input id="srvUrl" placeholder="http://domain.com:8080" />
+          </div>
+
+          <div id="userWrap" class="row2">
+            <div>
+              <label id="tUserLbl">اسم المستخدم</label>
+              <input id="user" />
+            </div>
+            <div>
+              <label id="tPassLbl">كلمة المرور</label>
+              <input id="pass" type="text" />
+            </div>
+          </div>
+
+          <div id="codeWrap" style="display:none">
+            <label id="tCodeLbl">كود التفعيل (12 رقماً)</label>
+            <input id="actCode" placeholder="123456789012" />
+          </div>
+
+          <div id="m3uWrap" style="display:none">
+            <label id="tM3uLbl">رابط قائمة M3U</label>
+            <input id="m3u" placeholder="https://example.com/playlist.m3u" />
+          </div>
+
+          <label id="tNotesLbl">اسم المشترك أو ملاحظات</label>
+          <input id="notes" placeholder="اشتراك سنوي VIP" />
+
+          <button type="submit" class="btn-primary" id="tSaveBtn">💾 حفظ وتفعيل الجهاز فوراً</button>
+          <div id="statusMsg" class="status"></div>
+        </form>
+      </section>
+
+      <section class="card">
+        <h2>
+          <span id="tListTitle">📋 الأجهزة والمشتركون المفعّلون</span>
+          <input id="filterInput" style="max-width:190px;padding:7px 10px;font-size:12px" placeholder="بحث بـ MAC أو ID..." oninput="renderList()" />
+        </h2>
+        <div id="devicesList"></div>
+      </section>
+    </div>
+  </div>
+
+  <script>
+    let isAr = true;
+    let devices = [];
+
+    const copyText = {
+      ar: {
+        heading: 'لوحة تحكم Plexo الخارجية • التفعيل عبر MAC و ID',
+        sub: 'استقبل رقم الماك (MAC) ومعرف الجهاز (ID) من شاشة التطبيق وفعّل الاشتراك مباشرة من هنا.',
+        langBtn: 'English',
+        formTitle: '➕ تفعيل أو تعديل مشترك',
+        mac: 'رقم الماك (MAC Address)',
+        id: 'معرف الجهاز (Device ID)',
+        method: 'نوع الاشتراك',
+        srvName: 'اسم السيرفر / الباقة',
+        srvUrl: 'رابط السيرفر (Server URL)',
+        user: 'اسم المستخدم',
+        pass: 'كلمة المرور',
+        code: 'كود التفعيل (12 رقماً)',
+        m3u: 'رابط قائمة M3U',
+        notes: 'اسم المشترك أو ملاحظات',
+        save: '💾 حفظ وتفعيل الجهاز فوراً',
+        listTitle: '📋 الأجهزة والمشتركون المفعّلون',
+        filterPlaceholder: 'بحث بـ MAC أو ID...',
+        edit: 'تعديل',
+        copyLink: 'نسخ رابط التفعيل',
+        del: 'حذف',
+        empty: 'لا توجد أجهزة مفعّلة بعد.',
+        savedOk: '✅ تم الحفظ! التطبيق سيتصل تلقائياً عند التطابق أو عند الضغط على تفعيل مباشر.',
+        linkCopied: '✅ تم نسخ رابط التفعيل المباشر plexo://activate',
+      },
+      en: {
+        heading: 'Plexo External Control Panel • MAC & Device ID Activation',
+        sub: 'Receive subscriber MAC Address & Device ID from the app login screen and provision subscriptions remotely.',
+        langBtn: 'العربية',
+        formTitle: '➕ Activate or Edit Subscriber',
+        mac: 'MAC Address',
+        id: 'Device ID',
+        method: 'Subscription Method',
+        srvName: 'Server / Plan Name',
+        srvUrl: 'Server URL',
+        user: 'Username',
+        pass: 'Password',
+        code: '12-Digit Code',
+        m3u: 'M3U Playlist URL',
+        notes: 'Subscriber / Notes',
+        save: '💾 Save & Activate Device Now',
+        listTitle: '📋 Provisioned Subscribers',
+        filterPlaceholder: 'Search MAC or ID...',
+        edit: 'Edit',
+        copyLink: 'Copy Activation Link',
+        del: 'Delete',
+        empty: 'No subscribers provisioned yet.',
+        savedOk: '✅ Saved! The Plexo app will detect and activate directly on login.',
+        linkCopied: '✅ Copied plexo://activate deep link',
+      }
+    };
+
+    function applyTranslations() {
+      const t = isAr ? copyText.ar : copyText.en;
+      document.documentElement.dir = isAr ? 'rtl' : 'ltr';
+      document.documentElement.lang = isAr ? 'ar' : 'en';
+      document.getElementById('tHeading').textContent = t.heading;
+      document.getElementById('tSub').textContent = t.sub;
+      document.getElementById('tLangBtn').textContent = t.langBtn;
+      document.getElementById('tFormTitle').textContent = t.formTitle;
+      document.getElementById('tMacLbl').textContent = t.mac;
+      document.getElementById('tIdLbl').textContent = t.id;
+      document.getElementById('tMethodLbl').textContent = t.method;
+      document.getElementById('tSrvNameLbl').textContent = t.srvName;
+      document.getElementById('tSrvUrlLbl').textContent = t.srvUrl;
+      document.getElementById('tUserLbl').textContent = t.user;
+      document.getElementById('tPassLbl').textContent = t.pass;
+      document.getElementById('tCodeLbl').textContent = t.code;
+      document.getElementById('tM3uLbl').textContent = t.m3u;
+      document.getElementById('tNotesLbl').textContent = t.notes;
+      document.getElementById('tSaveBtn').textContent = t.save;
+      document.getElementById('tListTitle').textContent = t.listTitle;
+      document.getElementById('filterInput').placeholder = t.filterPlaceholder;
+      document.getElementById('apiOriginPill').textContent = window.location.origin;
+      renderList();
+    }
+
+    function toggleLang() {
+      isAr = !isAr;
+      applyTranslations();
+    }
+
+    function updateFieldVisibility() {
+      const m = document.getElementById('method').value;
+      document.getElementById('urlWrap').style.display = (m === 'XTREAM_SERVER') ? 'block' : 'none';
+      document.getElementById('userWrap').style.display = (m === 'USERNAME_PASSWORD' || m === 'XTREAM_SERVER') ? 'grid' : 'none';
+      document.getElementById('codeWrap').style.display = (m === 'ACTIVATION_CODE_12') ? 'block' : 'none';
+      document.getElementById('m3uWrap').style.display = (m === 'M3U_PLAYLIST') ? 'block' : 'none';
+    }
+
+    function buildDeepLink(d) {
+      const p = new URLSearchParams();
+      p.set('mac', d.macAddress || '');
+      p.set('id', d.activationKey || d.deviceId || '');
+      p.set('method', d.authMethod || 'USERNAME_PASSWORD');
+      if (d.serverName) p.set('name', d.serverName);
+      if (d.serverUrl) p.set('url', d.serverUrl);
+      if (d.username) p.set('user', d.username);
+      if (d.password) p.set('pass', d.password);
+      if (d.activationCode) p.set('code', d.activationCode);
+      if (d.m3uUrl) p.set('m3u', d.m3uUrl);
+      if (d.notes) p.set('notes', d.notes);
+      return 'plexo://activate?' + p.toString();
+    }
+
+    async function copyActivationLink(idx) {
+      const d = devices[idx];
+      if (!d) return;
+      const link = buildDeepLink(d);
+      try {
+        await navigator.clipboard.writeText(link);
+      } catch {
+        prompt(isAr ? 'انسخ رابط التفعيل:' : 'Copy activation link:', link);
+      }
+      const st = document.getElementById('statusMsg');
+      st.className = 'status';
+      st.textContent = (isAr ? copyText.ar : copyText.en).linkCopied;
+    }
+
+    function editDevice(idx) {
+      const d = devices[idx];
+      if (!d) return;
+      document.getElementById('mac').value = d.macAddress || '';
+      document.getElementById('deviceId').value = d.activationKey || d.deviceId || '';
+      document.getElementById('method').value = d.authMethod || 'USERNAME_PASSWORD';
+      document.getElementById('srvName').value = d.serverName || '';
+      document.getElementById('srvUrl').value = d.serverUrl || '';
+      document.getElementById('user').value = d.username || '';
+      document.getElementById('pass').value = d.password || '';
+      document.getElementById('actCode').value = d.activationCode || '';
+      document.getElementById('m3u').value = d.m3uUrl || '';
+      document.getElementById('notes').value = d.notes || '';
+      updateFieldVisibility();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    async function deleteDevice(idx) {
+      const d = devices[idx];
+      if (!d) return;
+      await fetch(`/api/devices?mac=${encodeURIComponent(d.macAddress)}&id=${encodeURIComponent(d.activationKey || d.deviceId || '')}`, {
+        method: 'DELETE'
+      });
+      await loadDevices();
+    }
+
+    function renderList() {
+      const t = isAr ? copyText.ar : copyText.en;
+      const host = document.getElementById('devicesList');
+      const q = (document.getElementById('filterInput').value || '').trim().toLowerCase();
+      host.innerHTML = '';
+      const filtered = devices
+        .map((d, idx) => ({ d, idx }))
+        .filter(({ d }) => {
+          if (!q) return true;
+          return [d.macAddress, d.activationKey, d.deviceId, d.serverName, d.notes, d.username]
+            .filter(Boolean)
+            .some((v) => String(v).toLowerCase().includes(q));
+        });
+
+      if (!filtered.length) {
+        const empty = document.createElement('p');
+        empty.className = 'meta';
+        empty.textContent = t.empty;
+        host.appendChild(empty);
+        return;
+      }
+
+      filtered.forEach(({ d, idx }) => {
+        const card = document.createElement('div');
+        card.className = 'device-card';
+
+        const head = document.createElement('div');
+        head.className = 'device-head';
+
+        const badges = document.createElement('div');
+        badges.style.display = 'flex';
+        badges.style.gap = '6px';
+        badges.style.flexWrap = 'wrap';
+        const macB = document.createElement('span');
+        macB.className = 'badge';
+        macB.textContent = `MAC: ${d.macAddress}`;
+        const idB = document.createElement('span');
+        idB.className = 'badge badge-id';
+        idB.textContent = `ID: ${d.activationKey || d.deviceId}`;
+        badges.append(macB, idB);
+
+        const actions = document.createElement('div');
+        actions.className = 'actions';
+        const bEdit = document.createElement('button');
+        bEdit.className = 'btn-small btn-edit';
+        bEdit.type = 'button';
+        bEdit.textContent = t.edit;
+        bEdit.onclick = () => editDevice(idx);
+
+        const bLink = document.createElement('button');
+        bLink.className = 'btn-small btn-link';
+        bLink.type = 'button';
+        bLink.textContent = t.copyLink;
+        bLink.onclick = () => copyActivationLink(idx);
+
+        const bDel = document.createElement('button');
+        bDel.className = 'btn-small btn-del';
+        bDel.type = 'button';
+        bDel.textContent = t.del;
+        bDel.onclick = () => deleteDevice(idx);
+
+        actions.append(bEdit, bLink, bDel);
+        head.append(badges, actions);
+
+        const meta = document.createElement('div');
+        meta.className = 'meta';
+        const parts = [d.serverName || d.authMethod, d.username ? `User: ${d.username}` : '', d.notes || ''].filter(Boolean);
+        meta.textContent = parts.join(' • ');
+
+        card.append(head, meta);
+        host.appendChild(card);
+      });
+    }
+
+    async function loadDevices() {
+      try {
+        const r = await fetch('/api/devices');
+        const arr = await r.json();
+        devices = Array.isArray(arr) ? arr : [];
+      } catch {
+        devices = [];
+      }
+      renderList();
+    }
+
+    async function saveDevice(e) {
+      e.preventDefault();
+      const st = document.getElementById('statusMsg');
+      const payload = {
+        macAddress: document.getElementById('mac').value.trim(),
+        activationKey: document.getElementById('deviceId').value.trim(),
+        deviceId: document.getElementById('deviceId').value.trim(),
+        authMethod: document.getElementById('method').value,
+        serverName: document.getElementById('srvName').value.trim(),
+        serverUrl: document.getElementById('srvUrl').value.trim(),
+        username: document.getElementById('user').value.trim(),
+        password: document.getElementById('pass').value.trim(),
+        activationCode: document.getElementById('actCode').value.trim(),
+        m3uUrl: document.getElementById('m3u').value.trim(),
+        notes: document.getElementById('notes').value.trim(),
+      };
+      const resp = await fetch('/api/devices', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const json = await resp.json();
+      if (!resp.ok) {
+        st.className = 'status err';
+        st.textContent = json.error || 'Error saving subscriber';
+        return;
+      }
+      st.className = 'status';
+      st.textContent = (isAr ? copyText.ar : copyText.en).savedOk;
+      await loadDevices();
+    }
+
+    updateFieldVisibility();
+    applyTranslations();
+    loadDevices();
+  </script>
+</body>
+</html>

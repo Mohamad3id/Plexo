@@ -54,6 +54,7 @@ import com.example.model.RemoteColorAction
 import com.example.model.RemoteColorButton
 import com.example.model.RemoteColorShortcutsConfig
 import com.example.model.ServerSpeedReport
+import com.example.model.ServerUpdateInterval
 import com.example.model.ServerVersion
 import com.example.model.SubtitleColorOption
 import com.example.model.SubtitleStyleConfig
@@ -106,16 +107,6 @@ data class QrPairingUiState(
     val isBusy: Boolean = false,
 )
 
-data class ControlPanelUiState(
-    val showSheet: Boolean = false,
-    val isBusy: Boolean = false,
-    val webPanelUrl: String? = null,
-    val webPanelQr: QrMatrixData? = null,
-    val statusMessage: String? = null,
-    val errorMessage: String? = null,
-    val activatedNonce: Long = 0L,
-)
-
 data class AiChatMessageUi(
     val id: String,
     val isUser: Boolean,
@@ -157,6 +148,21 @@ class PlexoViewModel @JvmOverloads constructor(
 
     val notificationsEnabled: StateFlow<Boolean> = repository.prefs.notificationsEnabled
         .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
+    val notifMoviesEnabled: StateFlow<Boolean> = repository.prefs.notifMoviesEnabled
+        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
+    val notifSeriesEnabled: StateFlow<Boolean> = repository.prefs.notifSeriesEnabled
+        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
+    val notifNewMoviesEnabled: StateFlow<Boolean> = repository.prefs.notifNewMoviesEnabled
+        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
+    val notifNewEpisodesEnabled: StateFlow<Boolean> = repository.prefs.notifNewEpisodesEnabled
+        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
+    val serverUpdateInterval: StateFlow<ServerUpdateInterval> = repository.prefs.serverUpdateInterval
+        .stateIn(viewModelScope, SharingStarted.Eagerly, ServerUpdateInterval.EVERY_12_HOURS)
 
     val activeServerId: StateFlow<Long?> = repository.prefs.activeServerId
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
@@ -338,7 +344,7 @@ class PlexoViewModel @JvmOverloads constructor(
         .map { items -> LocalMetadataTranslator.prepareCatalogSearchIndex(items) }
         .conflate()
         .flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(1500), PreparedCatalogSearchIndex())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, PreparedCatalogSearchIndex())
 
     val searchInterests: StateFlow<List<String>> = repository.prefs.searchInterests
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -619,12 +625,6 @@ class PlexoViewModel @JvmOverloads constructor(
 
     val controlPanelRemoteUrl: StateFlow<String> = repository.prefs.controlPanelRemoteUrl
         .stateIn(viewModelScope, SharingStarted.Eagerly, "")
-
-    val controlPanelBindings: StateFlow<List<ControlPanelDeviceBinding>> = repository.prefs.controlPanelBindings
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-    private val _controlPanelState = MutableStateFlow(ControlPanelUiState())
-    val controlPanelState: StateFlow<ControlPanelUiState> = _controlPanelState.asStateFlow()
 
     init {
         viewModelScope.launch {
@@ -1325,14 +1325,18 @@ class PlexoViewModel @JvmOverloads constructor(
         viewModelScope.launch {
             val sid = activeServerId.value
             val seriesId = currentConfig.seriesId
+            var followingEp: EpisodeItem? = null
+            var resolvedTargetEp: EpisodeItem? = null
             if (sid != null && seriesId.isNotBlank()) {
                 val allEps = repository.getEpisodesOnce(sid, seriesId)
                 val nextIdx = allEps.indexOfFirst {
-                    (nextId != null && it.id == nextId) || it.streamUrl == nextUrl
+                    (nextId != null && it.id == nextId) ||
+                        PlexoPlayerFactory.sanitizePlayableUrl(it.streamUrl, isLive = false) == nextUrl
                 }
                 if (nextIdx >= 0) {
                     val targetEp = allEps[nextIdx]
-                    val followingEp = allEps.getOrNull(nextIdx + 1)
+                    resolvedTargetEp = targetEp
+                    followingEp = allEps.getOrNull(nextIdx + 1)
                     val seriesMedia = catalog.value.firstOrNull { it.seriesId == seriesId }
                     if (seriesMedia != null) {
                         startPlayback(seriesMedia, episodeItem = targetEp, nextEpisode = followingEp)
@@ -1340,14 +1344,23 @@ class PlexoViewModel @JvmOverloads constructor(
                     }
                 }
             }
+            val cleanTargetUrl = PlexoPlayerFactory.sanitizePlayableUrl(
+                resolvedTargetEp?.streamUrl ?: nextUrl,
+                isLive = false,
+            )
+            val cleanFollowingUrl = followingEp?.let {
+                PlexoPlayerFactory.sanitizePlayableUrl(it.streamUrl, isLive = false).ifBlank { null }
+            }
             _activePlayback.value = currentConfig.copy(
-                mediaId = nextId ?: currentConfig.mediaId,
-                title = currentConfig.nextEpisodeTitle ?: currentConfig.title,
-                streamUrl = nextUrl,
+                mediaId = resolvedTargetEp?.id ?: nextId ?: currentConfig.mediaId,
+                title = resolvedTargetEp?.title ?: currentConfig.nextEpisodeTitle ?: currentConfig.title,
+                streamUrl = cleanTargetUrl.ifBlank { nextUrl },
+                posterUrl = resolvedTargetEp?.stillUrl?.ifBlank { currentConfig.posterUrl } ?: currentConfig.posterUrl,
                 resumePositionMs = 0L,
-                nextEpisodeTitle = null,
-                nextEpisodeUrl = null,
-                nextEpisodeId = null,
+                nextEpisodeTitle = followingEp?.title,
+                nextEpisodeUrl = cleanFollowingUrl,
+                nextEpisodeId = followingEp?.id,
+                qualityLabel = resolvedTargetEp?.qualityLabel?.ifBlank { currentConfig.qualityLabel } ?: currentConfig.qualityLabel,
             )
         }
     }
@@ -1378,19 +1391,53 @@ class PlexoViewModel @JvmOverloads constructor(
             }
             return
         }
+        val mediaType = MediaType.entries.firstOrNull { it.name == entry.mediaType } ?: MediaType.MOVIE
         val catalogItem = catalog.value.firstOrNull { it.id == entry.mediaId }
-        _activePlayback.value = PlaybackConfig(
-            mediaId = entry.mediaId,
-            title = entry.title,
-            subtitle = entry.subtitle,
-            streamUrl = cleanUrl,
-            isLive = isLive,
-            posterUrl = entry.posterUrl,
-            resumePositionMs = entry.positionMs,
-            mediaType = MediaType.entries.firstOrNull { it.name == entry.mediaType } ?: MediaType.MOVIE,
-            isOffline = false,
-            qualityLabel = catalogItem?.qualityLabel.orEmpty(),
-        )
+        if (mediaType == MediaType.SERIES || entry.mediaId.startsWith("xtream_ep_")) {
+            viewModelScope.launch {
+                val sid = activeServerId.value
+                val ep = repository.getEpisodeById(entry.mediaId)
+                val resolvedSeriesId = ep?.seriesId ?: catalogItem?.seriesId.orEmpty()
+                val allEps = if (sid != null && resolvedSeriesId.isNotBlank()) {
+                    repository.getEpisodesOnce(sid, resolvedSeriesId)
+                } else emptyList()
+                val currentIdx = allEps.indexOfFirst { it.id == entry.mediaId }
+                val nextEp = if (currentIdx >= 0) allEps.getOrNull(currentIdx + 1) else null
+                val nextUrl = nextEp?.let {
+                    PlexoPlayerFactory.sanitizePlayableUrl(it.streamUrl, isLive = false).ifBlank { null }
+                }
+                _activePlayback.value = PlaybackConfig(
+                    mediaId = entry.mediaId,
+                    title = entry.title,
+                    subtitle = entry.subtitle,
+                    streamUrl = cleanUrl,
+                    isLive = false,
+                    posterUrl = entry.posterUrl,
+                    resumePositionMs = entry.positionMs,
+                    mediaType = mediaType,
+                    isOffline = false,
+                    seriesId = resolvedSeriesId,
+                    nextEpisodeTitle = nextEp?.title,
+                    nextEpisodeUrl = nextUrl,
+                    nextEpisodeId = nextEp?.id,
+                    qualityLabel = ep?.qualityLabel?.ifBlank { catalogItem?.qualityLabel.orEmpty() }
+                        ?: catalogItem?.qualityLabel.orEmpty(),
+                )
+            }
+        } else {
+            _activePlayback.value = PlaybackConfig(
+                mediaId = entry.mediaId,
+                title = entry.title,
+                subtitle = entry.subtitle,
+                streamUrl = cleanUrl,
+                isLive = isLive,
+                posterUrl = entry.posterUrl,
+                resumePositionMs = entry.positionMs,
+                mediaType = mediaType,
+                isOffline = false,
+                qualityLabel = catalogItem?.qualityLabel.orEmpty(),
+            )
+        }
     }
 
     fun updateMeasuredMediaResolution(mediaId: String, width: Int, height: Int) {
@@ -1572,6 +1619,46 @@ class PlexoViewModel @JvmOverloads constructor(
     fun setNotificationsEnabled(enabled: Boolean) {
         viewModelScope.launch {
             repository.setNotificationsEnabled(enabled)
+        }
+    }
+
+    fun setNotifMoviesEnabled(enabled: Boolean) {
+        viewModelScope.launch { repository.setNotifMoviesEnabled(enabled) }
+    }
+
+    fun setNotifSeriesEnabled(enabled: Boolean) {
+        viewModelScope.launch { repository.setNotifSeriesEnabled(enabled) }
+    }
+
+    fun setNotifNewMoviesEnabled(enabled: Boolean) {
+        viewModelScope.launch { repository.setNotifNewMoviesEnabled(enabled) }
+    }
+
+    fun setNotifNewEpisodesEnabled(enabled: Boolean) {
+        viewModelScope.launch { repository.setNotifNewEpisodesEnabled(enabled) }
+    }
+
+    fun setServerUpdateInterval(interval: ServerUpdateInterval) {
+        viewModelScope.launch { repository.setServerUpdateInterval(interval) }
+    }
+
+    fun checkScheduledAutoSync(isUserActivelyInteracting: Boolean) {
+        val sid = activeServerId.value ?: return
+        if (_activePlayback.value != null || isUserActivelyInteracting || isRefreshingCatalog.value) {
+            return
+        }
+        viewModelScope.launch {
+            val interval = repository.prefs.serverUpdateInterval.first()
+            val lastSyncMs = repository.prefs.lastAutoSyncMs.first()
+            val shouldRun = PlexoRepository.shouldRunScheduledAutoSync(
+                interval = interval,
+                lastSyncMs = lastSyncMs,
+                nowMs = System.currentTimeMillis(),
+                isAppActivelyInUse = _activePlayback.value != null || isUserActivelyInteracting,
+            )
+            if (shouldRun && _activePlayback.value == null && !isRefreshingCatalog.value) {
+                repository.refreshActiveServer(sid, strings.value.isArabic)
+            }
         }
     }
 
@@ -2074,141 +2161,35 @@ class PlexoViewModel @JvmOverloads constructor(
         }
     }
 
-    fun openControlPanel() {
-        viewModelScope.launch {
-            val (mac, key) = repository.prefs.ensureDeviceIdentity()
-            val isAr = strings.value.isArabic
-            val webUrl = ControlPanelService.startWebControlPanelServer(
-                deviceMac = mac,
-                deviceKey = key,
-                isArabic = isAr,
-                bindingsProvider = { controlPanelBindings.value },
-                onUpsertBinding = { incoming ->
-                    viewModelScope.launch {
-                        repository.prefs.upsertControlPanelBinding(incoming)
-                        val myMac = ControlPanelService.normalizeMacAddress(deviceMacAddress.value.ifBlank { mac })
-                        val myKey = ControlPanelService.normalizeActivationKey(deviceActivationKey.value.ifBlank { key })
-                        if (ControlPanelService.normalizeMacAddress(incoming.macAddress) == myMac &&
-                            ControlPanelService.normalizeActivationKey(incoming.activationKey) == myKey
-                        ) {
-                            connectControlPanelBindingInternal(incoming)
-                        }
-                    }
-                },
-                onDeleteBinding = { macToRemove ->
-                    viewModelScope.launch {
-                        repository.prefs.removeControlPanelBinding(macToRemove)
-                    }
-                },
-            )
-            val qr = webUrl?.let { QrSyncManager.generateQrMatrix(it, 240) }
-            _controlPanelState.value = ControlPanelUiState(
-                showSheet = true,
-                webPanelUrl = webUrl,
-                webPanelQr = qr,
-            )
-        }
-    }
-
-    fun closeControlPanel() {
-        ControlPanelService.stopWebControlPanelServer()
-        _controlPanelState.value = _controlPanelState.value.copy(
-            showSheet = false,
-            isBusy = false,
-            statusMessage = null,
-            errorMessage = null,
-        )
-    }
-
     fun regenerateActivationKey() {
         viewModelScope.launch {
             repository.prefs.regenerateDeviceActivationKey()
-            if (_controlPanelState.value.showSheet) {
-                openControlPanel()
-            }
         }
     }
 
     fun saveRemoteControlPanelUrl(url: String) {
         viewModelScope.launch {
             repository.prefs.setControlPanelRemoteUrl(url)
-            val isAr = strings.value.isArabic
-            _controlPanelState.value = _controlPanelState.value.copy(
-                statusMessage = if (url.isBlank()) {
-                    if (isAr) "تم مسح رابط اللوحة الخارجي" else "Cleared remote panel URL"
-                } else {
-                    if (isAr) "تم حفظ رابط لوحة التحكم الخارجي" else "Saved online panel URL"
-                },
-                errorMessage = null,
-            )
         }
     }
 
-    fun saveControlPanelBinding(
-        binding: ControlPanelDeviceBinding,
-        pushToRemote: Boolean,
-        autoActivateIfMatches: Boolean = true,
-    ) {
+    suspend fun trySilentControlPanelActivation(): Boolean {
+        if (activeServerId.value != null || _isConnecting.value) return false
+        val remoteBase = controlPanelRemoteUrl.value.trim()
+        if (remoteBase.isBlank()) return false
+        val (mac, key) = repository.prefs.ensureDeviceIdentity()
+        val normMac = ControlPanelService.normalizeMacAddress(mac)
+        val normKey = ControlPanelService.normalizeActivationKey(key)
+        val remoteMatch = ControlPanelService.fetchBindingFromRemotePanel(remoteBase, normMac, normKey).getOrNull()
+            ?: return false
+        repository.prefs.upsertControlPanelBinding(remoteMatch)
+        connectControlPanelBindingInternal(remoteMatch)
+        return activeServerId.value != null
+    }
+
+    fun activateFromDeepLink(binding: ControlPanelDeviceBinding, onConnected: () -> Unit = {}) {
         viewModelScope.launch {
-            val isAr = strings.value.isArabic
-            if (!ControlPanelService.isValidMacAddress(binding.macAddress) ||
-                !ControlPanelService.isValidActivationKey(binding.activationKey)
-            ) {
-                _controlPanelState.value = _controlPanelState.value.copy(
-                    errorMessage = if (isAr) "يرجى إدخال رقم ماك (MAC) ومفتاح تفعيل صحيحين" else "Please enter a valid MAC address and activation key",
-                )
-                return@launch
-            }
-            _controlPanelState.value = _controlPanelState.value.copy(isBusy = true, errorMessage = null, statusMessage = null)
             repository.prefs.upsertControlPanelBinding(binding)
-
-            val remoteBase = controlPanelRemoteUrl.value.trim()
-            if (pushToRemote && remoteBase.isNotBlank()) {
-                val pushRes = ControlPanelService.pushBindingToRemotePanel(remoteBase, binding)
-                if (pushRes.isFailure) {
-                    _controlPanelState.value = _controlPanelState.value.copy(
-                        isBusy = false,
-                        errorMessage = if (isAr) {
-                            "تم الحفظ محلياً، لكن تعذر الإرسال إلى رابط اللوحة: ${pushRes.exceptionOrNull()?.localizedMessage.orEmpty()}"
-                        } else {
-                            "Saved locally, but remote push failed: ${pushRes.exceptionOrNull()?.localizedMessage.orEmpty()}"
-                        },
-                    )
-                    return@launch
-                }
-            }
-
-            val myMac = ControlPanelService.normalizeMacAddress(deviceMacAddress.value)
-            val myKey = ControlPanelService.normalizeActivationKey(deviceActivationKey.value)
-            val matchesThisDevice = autoActivateIfMatches &&
-                ControlPanelService.normalizeMacAddress(binding.macAddress) == myMac &&
-                ControlPanelService.normalizeActivationKey(binding.activationKey) == myKey &&
-                activeServerId.value == null
-
-            if (matchesThisDevice) {
-                connectControlPanelBindingInternal(binding)
-            } else {
-                _controlPanelState.value = _controlPanelState.value.copy(
-                    isBusy = false,
-                    statusMessage = if (pushToRemote && remoteBase.isNotBlank()) {
-                        strings.value.panelPushSuccessMsg
-                    } else {
-                        if (isAr) "تم حفظ الجهاز في لوحة التحكم بنجاح!" else "Device binding saved to Control Panel!"
-                    },
-                    errorMessage = null,
-                )
-            }
-        }
-    }
-
-    fun deleteControlPanelBinding(macAddress: String) {
-        viewModelScope.launch {
-            repository.prefs.removeControlPanelBinding(macAddress)
-        }
-    }
-
-    fun activateBindingFromControlPanel(binding: ControlPanelDeviceBinding, onConnected: () -> Unit = {}) {
-        viewModelScope.launch {
             connectControlPanelBindingInternal(binding, onConnected)
         }
     }
@@ -2220,19 +2201,18 @@ class PlexoViewModel @JvmOverloads constructor(
             val normMac = ControlPanelService.normalizeMacAddress(mac)
             val normKey = ControlPanelService.normalizeActivationKey(key)
 
-            _controlPanelState.value = _controlPanelState.value.copy(isBusy = true, errorMessage = null, statusMessage = null)
             _isConnecting.value = true
             _authError.value = null
 
             val remoteBase = controlPanelRemoteUrl.value.trim()
-            val remoteMatch = if (remoteBase.isNotBlank()) {
-                ControlPanelService.fetchBindingFromRemotePanel(remoteBase, normMac, normKey).getOrNull()
-            } else null
-
-            if (remoteMatch != null) {
-                repository.prefs.upsertControlPanelBinding(remoteMatch)
-                connectControlPanelBindingInternal(remoteMatch, onConnected)
-                return@launch
+            if (remoteBase.isNotBlank()) {
+                val remoteRes = ControlPanelService.fetchBindingFromRemotePanel(remoteBase, normMac, normKey)
+                val remoteMatch = remoteRes.getOrNull()
+                if (remoteMatch != null) {
+                    repository.prefs.upsertControlPanelBinding(remoteMatch)
+                    connectControlPanelBindingInternal(remoteMatch, onConnected)
+                    return@launch
+                }
             }
 
             val localMatch = repository.prefs.controlPanelBindings.first().firstOrNull {
@@ -2245,14 +2225,14 @@ class PlexoViewModel @JvmOverloads constructor(
             }
 
             _isConnecting.value = false
-            _controlPanelState.value = _controlPanelState.value.copy(
-                isBusy = false,
-                errorMessage = strings.value.panelNotFoundMsg,
-            )
-            _authError.value = if (isAr) {
-                "${strings.value.panelNotFoundMsg} (MAC: $normMac • Key: $normKey)"
+            _authError.value = if (remoteBase.isBlank()) {
+                if (isAr) {
+                    "أدخل رابط لوحة التحكم الخارجية أولاً أو فعّل الجهاز عبر رابط plexo://activate من لوحة التحكم (MAC: $normMac • ID: $normKey)"
+                } else {
+                    "Configure your External Control Panel URL first or open a plexo://activate link (MAC: $normMac • ID: $normKey)"
+                }
             } else {
-                "${strings.value.panelNotFoundMsg} (MAC: $normMac • Key: $normKey)"
+                "${strings.value.panelNotFoundMsg} (MAC: $normMac • ID: $normKey)"
             }
         }
     }
@@ -2283,22 +2263,10 @@ class PlexoViewModel @JvmOverloads constructor(
         res.onSuccess {
             _manualThemeOverrideInSpecialMode.value = null
             _showModeSelector.value = true
-            _controlPanelState.value = _controlPanelState.value.copy(
-                isBusy = false,
-                showSheet = false,
-                statusMessage = strings.value.panelActivatedSuccessMsg,
-                errorMessage = null,
-                activatedNonce = System.currentTimeMillis(),
-            )
-            ControlPanelService.stopWebControlPanelServer()
             onConnected()
         }.onFailure { err ->
             val msg = err.localizedMessage ?: if (isAr) "تعذر الاتصال ببيانات التفعيل" else "Failed to connect activation credentials"
             _authError.value = msg
-            _controlPanelState.value = _controlPanelState.value.copy(
-                isBusy = false,
-                errorMessage = msg,
-            )
         }
     }
 
@@ -2331,8 +2299,16 @@ class PlexoViewModel @JvmOverloads constructor(
                 val matched = withContext(Dispatchers.Default) {
                     GeminiMovieSearchService.matchRecommendationsToCatalog(result.recommendations, catalogSnapshot)
                 }
+                val compactSummary = buildString {
+                    append(result.reply.take(220))
+                    if (result.recommendations.isNotEmpty()) {
+                        append(" [")
+                        append(result.recommendations.joinToString(", ") { it.title })
+                        append(']')
+                    }
+                }
                 aiConversationHistory.add(AiConversationTurn(role = "user", text = cleanPrompt))
-                aiConversationHistory.add(AiConversationTurn(role = "model", text = result.rawJson))
+                aiConversationHistory.add(AiConversationTurn(role = "model", text = compactSummary))
 
                 val replyText = result.reply.ifBlank {
                     if (isAr) "إليك أفضل الاقتراحات المناسبة لطلبك:" else "Here are the best picks matching your request:"
@@ -2386,6 +2362,5 @@ class PlexoViewModel @JvmOverloads constructor(
         super.onCleared()
         QrSyncManager.stopLanPairingServer()
         QrSyncManager.stopAppShareServer()
-        ControlPanelService.stopWebControlPanelServer()
     }
 }

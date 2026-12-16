@@ -79,3 +79,54 @@ fun formatSeekDeltaBadge(deltaMs: Long, isArabic: Boolean): String {
         if (isArabic) "$arrow$absSec ثانية" else "${arrow}${absSec}s"
     }
 }
+
+enum class PlaybackEndedAction {
+    AUTO_RECONNECT_LIVE,
+    PLAY_NEXT_EPISODE,
+    CLOSE_PLAYER,
+}
+
+/**
+ * Preserves VOD playback/seek position across all retry attempts and fallback engines
+ * so seeking or re-buffering never silently resets playback back to 0:00.
+ */
+fun resolveVodResumePositionMs(
+    isLive: Boolean,
+    configResumeMs: Long,
+    currentPosMs: Long,
+    pendingSeekTargetMs: Long?,
+): Long {
+    if (isLive) return 0L
+    return maxOf(
+        configResumeMs.coerceAtLeast(0L),
+        currentPosMs.coerceAtLeast(0L),
+        (pendingSeekTargetMs ?: 0L).coerceAtLeast(0L),
+    )
+}
+
+/**
+ * Prevents stale asynchronous player position readings (e.g. 0ms while re-buffering right after a scrub)
+ * from overwriting the user's requested seek target before the player actually seeks there.
+ */
+fun shouldAcceptPolledPositionMs(
+    reportedPosMs: Long,
+    pendingSeekTargetMs: Long?,
+    msSinceSeekRequested: Long,
+    gracePeriodMs: Long = 2_800L,
+): Boolean {
+    val target = pendingSeekTargetMs ?: return true
+    if (msSinceSeekRequested > gracePeriodMs) return true
+    return kotlin.math.abs(reportedPosMs - target) <= 4_500L
+}
+
+fun resolvePlaybackEndedAction(
+    isLive: Boolean,
+    liveReconnectCount: Int,
+    hasNextEpisodeUrl: Boolean,
+    nextEpisodeDismissed: Boolean,
+    hasNextEpisodeHandler: Boolean,
+): PlaybackEndedAction = when {
+    isLive && liveReconnectCount < 5 -> PlaybackEndedAction.AUTO_RECONNECT_LIVE
+    !isLive && hasNextEpisodeUrl && !nextEpisodeDismissed && hasNextEpisodeHandler -> PlaybackEndedAction.PLAY_NEXT_EPISODE
+    else -> PlaybackEndedAction.CLOSE_PLAYER
+}

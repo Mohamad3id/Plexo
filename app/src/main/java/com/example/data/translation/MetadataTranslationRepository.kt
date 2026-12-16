@@ -455,10 +455,13 @@ class LocalMetadataTranslator : MetadataTranslationRepository {
                         return 320 + person.workCount
                     }
                 }
-                if (phoneticTokens.isNotEmpty() && person.phoneticCompact.length >= 3 &&
-                    phoneticTokens.all { tok -> person.phoneticCompact.contains(tok) }
-                ) {
-                    return 140 + person.workCount
+                if (phoneticTokens.isNotEmpty()) {
+                    val personSkel = person.phoneticCompact.ifEmpty {
+                        canonicalPhoneticSkeleton(person.rawName).replace(" ", "")
+                    }
+                    if (personSkel.length >= 3 && phoneticTokens.all { tok -> personSkel.contains(tok) }) {
+                        return 140 + person.workCount
+                    }
                 }
                 return 0
             }
@@ -548,7 +551,7 @@ class LocalMetadataTranslator : MetadataTranslationRepository {
         }
 
         fun prepareSearchIndex(items: List<MediaItem>): List<PreparedSearchDoc> {
-            val computePhonetic = items.size <= 3000
+            val computePhonetic = items.size <= 400
             return items.map { item ->
                 val rawTitle = if (item.originalTitle.isNotBlank() && item.originalTitle != item.title) {
                     "${item.title} ${item.originalTitle}"
@@ -621,17 +624,15 @@ class LocalMetadataTranslator : MetadataTranslationRepository {
                 }
             }
             val sortedEntries = personMap.values.sortedByDescending { it.third.first.size }
-            val eagerCap = 3_000
-            val people = sortedEntries.mapIndexed { idx, (rawName, isDir, sets) ->
+            val people = sortedEntries.map { (rawName, isDir, sets) ->
                 val lower = rawName.lowercase(Locale.ROOT)
-                val eager = idx < eagerCap
                 PreparedPersonDoc(
                     rawName = rawName,
-                    displayNameAr = if (eager) translateBilingualName(rawName, targetArabic = true) else "",
-                    displayNameEn = if (eager) translateBilingualName(rawName, targetArabic = false) else "",
+                    displayNameAr = "",
+                    displayNameEn = "",
                     lowerName = lower,
                     normName = normalizeArabic(rawName),
-                    phoneticCompact = if (eager) canonicalPhoneticSkeleton(rawName).replace(" ", "") else "",
+                    phoneticCompact = "",
                     isDirector = isDir,
                     workCount = sets.first.size,
                     mediaTypes = sets.second.toSet(),

@@ -40,6 +40,7 @@ import com.example.model.PersonCredits
 import com.example.model.PicturePreset
 import com.example.model.PlexoAppTheme
 import com.example.model.PlexoProfileMode
+import com.example.model.ServerUpdateInterval
 import com.example.model.ServerVersion
 import com.example.notifications.PlexoNotificationHelper
 import com.example.player.PlexoPlayerFactory
@@ -407,13 +408,42 @@ class PlexoRepository(private val context: Context) {
                 }
             }
 
+            val digitsOnlyCode = activationCode.filter { it.isDigit() }
+            val existingServer = if (!isDemo) {
+                findMatchingServer(
+                    method = method,
+                    serverUrl = resolvedHiddenUrl,
+                    username = effectiveUsername,
+                    m3uUrl = normalizedM3uUrl,
+                    activationCode = digitsOnlyCode,
+                )
+            } else null
+
+            if (existingServer != null && localM3uUri == null) {
+                val updatedExisting = existingServer.copy(
+                    name = resolvedName.ifBlank { existingServer.name },
+                    password = effectivePassword.ifBlank { existingServer.password },
+                    serverUrl = resolvedHiddenUrl.ifBlank { existingServer.serverUrl },
+                    m3uUrl = normalizedM3uUrl.ifBlank { existingServer.m3uUrl },
+                    lastSyncedAt = System.currentTimeMillis(),
+                )
+                dao.updateServer(updatedExisting)
+                val cachedIds = dao.getMediaIdsForServer(existingServer.id)
+                activateSavedServer(
+                    serverId = existingServer.id,
+                    isArabic = isArabic,
+                    reloadFromServer = cachedIds.isEmpty(),
+                ).getOrThrow()
+                return@withContext Result.success(existingServer.id)
+            }
+
             val entity = ServerConnectionEntity(
                 name = if (isDemo) "Plexo Open Showcase" else resolvedName,
                 authMethod = method.name,
                 serverUrl = resolvedHiddenUrl,
                 username = effectiveUsername,
                 password = effectivePassword,
-                activationCode = activationCode.filter { it.isDigit() },
+                activationCode = digitsOnlyCode,
                 m3uUrl = normalizedM3uUrl,
                 isDemo = isDemo,
                 lastSyncedAt = System.currentTimeMillis(),
@@ -507,15 +537,16 @@ class PlexoRepository(private val context: Context) {
                 prefs.setActiveProfile(profiles.first().id)
             }
 
-            if (!reloadFromServer) {
-                return@withContext Result.success(dao.getMediaIdsForServer(serverId).size)
+            val cachedIds = dao.getMediaIdsForServer(serverId)
+            val hasCachedMedia = cachedIds.isNotEmpty()
+            if (!reloadFromServer || hasCachedMedia) {
+                return@withContext Result.success(cachedIds.size)
             }
 
             if (srv.isDemo) {
                 return@withContext syncServerCatalog(serverId, srv, null, isArabic)
             }
 
-            val hasCachedMedia = dao.getMediaIdsForServer(serverId).isNotEmpty()
             val firstBatchDeferred = CompletableDeferred<Unit>()
             val gotAnyBatch = AtomicBoolean(false)
             val syncDeferred = repositoryScope.async {
@@ -543,14 +574,37 @@ class PlexoRepository(private val context: Context) {
             firstBatchDeferred.await()
             if (!gotAnyBatch.get()) {
                 val finalRes = syncDeferred.await()
-                if (finalRes.isFailure && !hasCachedMedia) {
+                if (finalRes.isFailure) {
                     return@withContext Result.failure(finalRes.exceptionOrNull()!!)
                 }
-                return@withContext if (finalRes.isSuccess) finalRes else Result.success(dao.getMediaIdsForServer(serverId).size)
+                return@withContext finalRes
             }
             Result.success(dao.getMediaIdsForServer(serverId).size)
         } catch (e: Exception) {
             Result.failure(e)
+        }
+    }
+
+    suspend fun findMatchingServer(
+        method: AuthMethod,
+        serverUrl: String,
+        username: String,
+        m3uUrl: String,
+        activationCode: String,
+    ): ServerConnectionEntity? = withContext(Dispatchers.IO) {
+        val cleanUrl = serverUrl.trim().trimEnd('/').lowercase()
+        val cleanUser = username.trim().lowercase()
+        val cleanM3u = m3uUrl.trim().lowercase()
+        val cleanCode = activationCode.filter { it.isDigit() }
+        dao.observeServers().first().firstOrNull { srv ->
+            srv.authMethod == method.name && when (method) {
+                AuthMethod.M3U_PLAYLIST -> cleanM3u.isNotBlank() && srv.m3uUrl.trim().lowercase() == cleanM3u
+                AuthMethod.ACTIVATION_CODE_12 -> cleanCode.isNotBlank() && srv.activationCode == cleanCode
+                AuthMethod.USERNAME_PASSWORD -> cleanUser.isNotBlank() && srv.username.trim().lowercase() == cleanUser
+                AuthMethod.XTREAM_SERVER -> cleanUser.isNotBlank() &&
+                    srv.username.trim().lowercase() == cleanUser &&
+                    srv.serverUrl.trim().trimEnd('/').lowercase() == cleanUrl
+            }
         }
     }
 
@@ -590,13 +644,11 @@ class PlexoRepository(private val context: Context) {
             }
 
             val previousIds = if (isFreshConnection) emptySet() else dao.getMediaIdsForServer(serverId).toHashSet()
-            val clearedForStream = AtomicBoolean(isFreshConnection)
+            val syncedIds = java.util.Collections.synchronizedSet(HashSet<String>(previousIds.size + 64))
             val signaledFast = AtomicBoolean(false)
             val progressiveBatchHandler: suspend (MediaType, List<MediaItemEntity>) -> Unit = { _, batch ->
                 if (batch.isNotEmpty()) {
-                    if (clearedForStream.compareAndSet(false, true)) {
-                        dao.clearMediaForServer(serverId)
-                    }
+                    batch.forEach { syncedIds.add(it.id) }
                     dao.appendMediaItemsChunked(batch)
                     if (signaledFast.compareAndSet(false, true)) {
                         onFastBatchReady?.invoke()
@@ -700,13 +752,21 @@ class PlexoRepository(private val context: Context) {
                     )
                 }
 
-                dao.clearEpisodesForServer(serverId)
                 if (parsedEpisodes.isNotEmpty()) {
+                    dao.clearEpisodesForServer(serverId)
                     parsedEpisodes.chunked(500).forEach { epChunk ->
                         dao.insertEpisodes(epChunk)
                     }
                 }
-                dao.updateServer(server.copy(id = serverId, lastSyncedAt = System.currentTimeMillis()))
+                if (previousIds.isNotEmpty() && syncedIds.isNotEmpty()) {
+                    val staleIds = previousIds.filter { it !in syncedIds }
+                    staleIds.chunked(500).forEach { chunk ->
+                        dao.deleteMediaItemsByIds(serverId, chunk)
+                    }
+                }
+                val syncTs = System.currentTimeMillis()
+                dao.updateServer(server.copy(id = serverId, lastSyncedAt = syncTs))
+                prefs.setLastAutoSyncMs(syncTs)
                 onFastBatchReady?.invoke()
                 return@withContext Result.success(parsedTotal)
             }
@@ -750,17 +810,28 @@ class PlexoRepository(private val context: Context) {
                         else "Unable to sync catalog. Please verify your credentials or connection."
                     )
                 }
+                val syncTs = System.currentTimeMillis()
                 dao.updateServer(
                     server.copy(
                         id = serverId,
                         expDateMs = catalog.expDateMs,
                         accountStatus = catalog.accountStatus,
-                        lastSyncedAt = System.currentTimeMillis(),
+                        lastSyncedAt = syncTs,
                     )
                 )
-                if (!clearedForStream.get() && catalog.mediaItems.isNotEmpty()) {
-                    dao.replaceServerMedia(serverId, catalog.mediaItems)
+                if (catalog.mediaItems.isNotEmpty()) {
+                    if (syncedIds.isEmpty()) {
+                        dao.appendMediaItemsChunked(catalog.mediaItems)
+                    }
+                    catalog.mediaItems.forEach { syncedIds.add(it.id) }
+                    if (previousIds.isNotEmpty()) {
+                        val staleIds = previousIds.filter { it !in syncedIds }
+                        staleIds.chunked(500).forEach { chunk ->
+                            dao.deleteMediaItemsByIds(serverId, chunk)
+                        }
+                    }
                 }
+                prefs.setLastAutoSyncMs(syncTs)
                 if (previousIds.isNotEmpty() && catalog.mediaItems.isNotEmpty()) {
                     emitNewAdditionNotifications(serverId, previousIds, catalog.mediaItems, isArabic)
                 }
@@ -788,18 +859,29 @@ class PlexoRepository(private val context: Context) {
                 onBatchReady = progressiveBatchHandler,
             ).getOrThrow()
 
+            val syncTs = System.currentTimeMillis()
             dao.updateServer(
                 server.copy(
                     id = serverId,
                     serverUrl = targetUrl,
                     expDateMs = catalog.expDateMs,
                     accountStatus = catalog.accountStatus,
-                    lastSyncedAt = System.currentTimeMillis(),
+                    lastSyncedAt = syncTs,
                 )
             )
-            if (!clearedForStream.get() && catalog.mediaItems.isNotEmpty()) {
-                dao.replaceServerMedia(serverId, catalog.mediaItems)
+            if (catalog.mediaItems.isNotEmpty()) {
+                if (syncedIds.isEmpty()) {
+                    dao.appendMediaItemsChunked(catalog.mediaItems)
+                }
+                catalog.mediaItems.forEach { syncedIds.add(it.id) }
+                if (previousIds.isNotEmpty()) {
+                    val staleIds = previousIds.filter { it !in syncedIds }
+                    staleIds.chunked(500).forEach { chunk ->
+                        dao.deleteMediaItemsByIds(serverId, chunk)
+                    }
+                }
             }
+            prefs.setLastAutoSyncMs(syncTs)
             if (previousIds.isNotEmpty() && catalog.mediaItems.isNotEmpty()) {
                 emitNewAdditionNotifications(serverId, previousIds, catalog.mediaItems, isArabic)
             }
@@ -1300,9 +1382,23 @@ class PlexoRepository(private val context: Context) {
         syncedItems: List<MediaItemEntity>,
         isArabic: Boolean,
     ) {
-        val newestSorted = syncedItems
-            .filter { it.type != MediaType.LIVE.name }
-            .sortedByDescending { it.addedTimestamp }
+        val masterEnabled = prefs.notificationsEnabled.first()
+        val moviesEnabled = prefs.notifMoviesEnabled.first()
+        val seriesEnabled = prefs.notifSeriesEnabled.first()
+        val newMoviesEnabled = prefs.notifNewMoviesEnabled.first()
+        val newEpisodesEnabled = prefs.notifNewEpisodesEnabled.first()
+
+        val allowedItems = filterNotificationMediaItems(
+            items = syncedItems,
+            masterEnabled = masterEnabled,
+            moviesEnabled = moviesEnabled,
+            seriesEnabled = seriesEnabled,
+            newMoviesEnabled = newMoviesEnabled,
+            newEpisodesEnabled = newEpisodesEnabled,
+        )
+        if (allowedItems.isEmpty()) return
+
+        val newestSorted = allowedItems.sortedByDescending { it.addedTimestamp }
         val newItems = if (previousIds.isNotEmpty()) {
             newestSorted.filter { it.id !in previousIds }.take(6)
         } else {
@@ -1333,17 +1429,33 @@ class PlexoRepository(private val context: Context) {
                 )
             )
         )
-        if (prefs.notificationsEnabled.first()) {
-            notificationHelper.postNewReleaseNotification(title, body, (serverId.toInt() * 31) + count)
-        }
+        notificationHelper.postNewReleaseNotification(title, body, (serverId.toInt() * 31) + count)
     }
 
     suspend fun checkAndNotifyNewReleases(serverId: Long, isArabic: Boolean) {
+        val masterEnabled = prefs.notificationsEnabled.first()
+        if (!masterEnabled) return
+        val moviesEnabled = prefs.notifMoviesEnabled.first() && prefs.notifNewMoviesEnabled.first()
+        val seriesEnabled = prefs.notifSeriesEnabled.first() && prefs.notifNewEpisodesEnabled.first()
+        if (!moviesEnabled && !seriesEnabled) return
+
         val notifTitle = if (isArabic) "تحديث مكتبة Plexo" else "Plexo Library Update"
-        val notifBody = if (isArabic) {
-            "تتوفر أفلام وحلقات جديدة بدقة عالية الآن على السيرفر."
-        } else {
-            "New movies and episodes are ready on your server."
+        val notifBody = when {
+            moviesEnabled && seriesEnabled -> if (isArabic) {
+                "تتوفر أفلام وحلقات جديدة بدقة عالية الآن على السيرفر."
+            } else {
+                "New movies and episodes are ready on your server."
+            }
+            moviesEnabled -> if (isArabic) {
+                "تتوفر أفلام جديدة بدقة عالية الآن على السيرفر."
+            } else {
+                "New movies are ready on your server."
+            }
+            else -> if (isArabic) {
+                "تتوفر حلقات جديدة بدقة عالية الآن على السيرفر."
+            } else {
+                "New episodes are ready on your server."
+            }
         }
         dao.insertNotifications(
             listOf(
@@ -1370,8 +1482,22 @@ class PlexoRepository(private val context: Context) {
 
     suspend fun setNotificationsEnabled(enabled: Boolean) = prefs.setNotificationsEnabled(enabled)
 
+    suspend fun setNotifMoviesEnabled(enabled: Boolean) = prefs.setNotifMoviesEnabled(enabled)
+
+    suspend fun setNotifSeriesEnabled(enabled: Boolean) = prefs.setNotifSeriesEnabled(enabled)
+
+    suspend fun setNotifNewMoviesEnabled(enabled: Boolean) = prefs.setNotifNewMoviesEnabled(enabled)
+
+    suspend fun setNotifNewEpisodesEnabled(enabled: Boolean) = prefs.setNotifNewEpisodesEnabled(enabled)
+
+    suspend fun setServerUpdateInterval(interval: ServerUpdateInterval) = prefs.setServerUpdateInterval(interval)
+
     suspend fun getEpisodesOnce(serverId: Long, seriesId: String): List<EpisodeItem> =
         dao.getEpisodesOnce(serverId, seriesId).map { it.toDomain() }
+
+    suspend fun getEpisodeById(episodeId: String): EpisodeItem? = withContext(Dispatchers.IO) {
+        dao.getEpisodeById(episodeId)?.toDomain()
+    }
 
     suspend fun fetchChannelEpg(channel: MediaItem): List<com.example.model.EpgProgram> =
         withContext(Dispatchers.IO) {
@@ -1416,6 +1542,39 @@ class PlexoRepository(private val context: Context) {
     suspend fun logoutServer() {
         prefs.setActiveServer(null)
         prefs.setActiveProfile(null)
+    }
+
+    companion object {
+        fun shouldRunScheduledAutoSync(
+            interval: ServerUpdateInterval,
+            lastSyncMs: Long,
+            nowMs: Long,
+            isAppActivelyInUse: Boolean,
+        ): Boolean {
+            if (isAppActivelyInUse) return false
+            if (interval == ServerUpdateInterval.MANUAL_ONLY || interval.hours <= 0) return false
+            if (lastSyncMs <= 0L) return true
+            val intervalMs = interval.hours.toLong() * 3_600_000L
+            return (nowMs - lastSyncMs) >= intervalMs
+        }
+
+        fun filterNotificationMediaItems(
+            items: List<MediaItemEntity>,
+            masterEnabled: Boolean,
+            moviesEnabled: Boolean,
+            seriesEnabled: Boolean,
+            newMoviesEnabled: Boolean,
+            newEpisodesEnabled: Boolean,
+        ): List<MediaItemEntity> {
+            if (!masterEnabled) return emptyList()
+            return items.filter { item ->
+                when (item.type) {
+                    MediaType.MOVIE.name -> moviesEnabled && newMoviesEnabled
+                    MediaType.SERIES.name -> seriesEnabled && newEpisodesEnabled
+                    else -> false
+                }
+            }
+        }
     }
 }
 

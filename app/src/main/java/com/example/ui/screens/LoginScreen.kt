@@ -1,9 +1,6 @@
 package com.example.ui.screens
 
-import android.net.Uri
 import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -13,10 +10,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -25,8 +20,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -37,29 +30,20 @@ import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Dns
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.NetworkCheck
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -88,10 +72,8 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
@@ -103,7 +85,6 @@ import com.example.data.local.ServerExpiryState
 import com.example.localization.PlexoStrings
 import com.example.model.AppLanguage
 import com.example.model.AuthMethod
-import com.example.ui.components.TvOkTextField
 import com.example.ui.components.tvFocusHighlight
 import com.example.ui.theme.BorderSubtle
 import com.example.ui.theme.ElectricSky
@@ -117,65 +98,37 @@ import com.example.ui.theme.RoyalGold
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.WarningAmber
+import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private enum class LoginFieldTarget {
-    USERNAME,
-    PASSWORD,
-    SERVER_NAME,
-    SERVER_URL,
-    M3U_URL,
-    CODE_12,
-}
-
 @Composable
 fun LoginScreen(
     strings: PlexoStrings,
-    appLanguage: AppLanguage,
     savedServers: List<ServerConnectionEntity>,
     deviceMacAddress: String = "",
     deviceActivationKey: String = "",
+    controlPanelRemoteUrl: String = "",
     isConnecting: Boolean,
     authError: String?,
-    onConnect: (
-        method: AuthMethod,
-        serverName: String,
-        serverUrl: String,
-        username: String,
-        password: String,
-        activationCode: String,
-        m3uUrl: String,
-        localM3uUri: Uri?,
-    ) -> Unit,
-    onConnectDemo: () -> Unit,
-    onOpenQrPairing: () -> Unit,
     onActivateViaControlPanel: () -> Unit = {},
-    onOpenControlPanel: () -> Unit = {},
+    onPollControlPanelSilent: suspend () -> Boolean = { false },
+    onSaveControlPanelRemoteUrl: (String) -> Unit = {},
+    onOpenQrPairing: () -> Unit = {},
     onRegenerateActivationKey: () -> Unit = {},
     onOpenSpeedTest: () -> Unit = {},
     onUseSavedServer: (Long) -> Unit,
-    onEditSavedServer: (serverId: Long, newName: String, newUsername: String, newPassword: String) -> Unit = { _, _, _, _ -> },
     onDeleteSavedServer: (Long) -> Unit = {},
     onRefreshSavedServers: () -> Unit = {},
     onToggleLanguage: (AppLanguage) -> Unit,
-    onClearError: () -> Unit,
+    onClearError: () -> Unit = {},
 ) {
     val context = LocalContext.current
     @Suppress("DEPRECATION")
     val clipboardManager = LocalClipboardManager.current
-    var selectedMethod by remember { mutableStateOf(AuthMethod.USERNAME_PASSWORD) }
     var showGuide by remember { mutableStateOf(false) }
-
-    var serverName by remember { mutableStateOf("") }
-    var serverUrl by remember { mutableStateOf("") }
-    var username by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var m3uUrl by remember { mutableStateOf("") }
-    var pickedM3uUri by remember { mutableStateOf<Uri?>(null) }
-
-    var serverPendingEdit by remember { mutableStateOf<ServerConnectionEntity?>(null) }
+    var showPanelUrlDialog by remember { mutableStateOf(false) }
     var serverPendingDelete by remember { mutableStateOf<ServerConnectionEntity?>(null) }
 
     val innerLayoutDirection = if (strings.isArabic) LayoutDirection.Rtl else LayoutDirection.Ltr
@@ -186,27 +139,18 @@ fun LoginScreen(
         }
     }
 
-    val m3uPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
-            pickedM3uUri = uri
-            m3uUrl = ""
-            onClearError()
+    // Automatic background polling against the external web Control Panel while awaiting direct activation
+    LaunchedEffect(controlPanelRemoteUrl, deviceMacAddress, deviceActivationKey, isConnecting) {
+        if (controlPanelRemoteUrl.isBlank() || deviceMacAddress.isBlank() || deviceActivationKey.isBlank()) {
+            return@LaunchedEffect
         }
-    }
-
-    val submitCurrentForm: () -> Unit = {
-        onConnect(
-            selectedMethod,
-            if (selectedMethod == AuthMethod.USERNAME_PASSWORD) "" else serverName,
-            if (selectedMethod == AuthMethod.USERNAME_PASSWORD) "" else serverUrl,
-            username,
-            password,
-            "",
-            m3uUrl,
-            pickedM3uUri,
-        )
+        while (true) {
+            if (!isConnecting) {
+                val activated = runCatching { onPollControlPanelSilent() }.getOrDefault(false)
+                if (activated) break
+            }
+            delay(6_000L)
+        }
     }
 
     Box(
@@ -215,7 +159,6 @@ fun LoginScreen(
             .background(ObsidianBlack)
             .testTag("login_screen"),
     ) {
-        // Full-Screen Atmospheric Luxury Cinema Backdrop
         Image(
             painter = painterResource(id = R.drawable.img_login_bg_1797115158016),
             contentDescription = strings.welcomeTitle,
@@ -228,10 +171,10 @@ fun LoginScreen(
                 .background(
                     Brush.verticalGradient(
                         listOf(
-                            ObsidianBlack.copy(alpha = 0.52f),
-                            ObsidianBlack.copy(alpha = 0.72f),
-                            ObsidianBlack.copy(alpha = 0.90f),
-                            ObsidianBlack.copy(alpha = 0.96f),
+                            ObsidianBlack.copy(alpha = 0.56f),
+                            ObsidianBlack.copy(alpha = 0.78f),
+                            ObsidianBlack.copy(alpha = 0.92f),
+                            ObsidianBlack.copy(alpha = 0.98f),
                         )
                     )
                 )
@@ -244,7 +187,7 @@ fun LoginScreen(
                 .padding(horizontal = 18.dp, vertical = 14.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // Top Utility Strip: Language + Speed Test + Guide
+            // Top Utility Bar
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -324,7 +267,7 @@ fun LoginScreen(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Prominent Centered Logo & Clear Brand Name
+            // Brand Header
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -395,7 +338,6 @@ fun LoginScreen(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Main Workspace: Wide split places Login Boxes on Physical Left and Saved Servers Vertically on Physical Right
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -404,14 +346,15 @@ fun LoginScreen(
             ) {
                 val useSplitLayout = maxWidth >= 600.dp
 
-                val loginInputsSection: @Composable (Modifier) -> Unit = { mod ->
+                val activationSection: @Composable (Modifier) -> Unit = { mod ->
                     CompositionLocalProvider(LocalLayoutDirection provides innerLayoutDirection) {
-                        Column(modifier = mod) {
+                        Column(
+                            modifier = mod,
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
                             AnimatedVisibility(visible = showGuide) {
                                 Card(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(bottom = 12.dp),
+                                    modifier = Modifier.fillMaxWidth(),
                                     colors = CardDefaults.cardColors(containerColor = MidnightSurface.copy(alpha = 0.92f)),
                                     border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.5f)),
                                     shape = RoundedCornerShape(16.dp),
@@ -420,183 +363,203 @@ fun LoginScreen(
                                         Text(strings.setupGuideTitle, style = MaterialTheme.typography.titleMedium, color = RoyalGold)
                                         GuideStep(
                                             number = "1",
-                                            title = strings.tabUserPass,
-                                            desc = if (strings.isArabic) "اضغط OK على اسم المستخدم أو كلمة المرور للكتابة دون إجبار، وسيتم الاتصال تلقائياً." else "Press OK on username or password to edit comfortably without forced popups.",
+                                            title = strings.macAddressLabel + " & " + strings.activationKeyLabel,
+                                            desc = if (strings.isArabic) "انسخ رقم الماك (MAC) ومعرف الجهاز (ID) الظاهرين أدناه وأرسلهما لإضافتهما في صفحة لوحة التحكم." else "Copy your device MAC Address and Device ID below and add them in the external web Control Panel.",
                                         )
                                         GuideStep(
                                             number = "2",
-                                            title = strings.tabM3u,
-                                            desc = if (strings.isArabic) "ألصق رابط M3U / M3U8 مباشرة أو اختر ملفاً من جهازك." else "Paste an M3U/M3U8 playlist URL or pick a local .m3u file.",
+                                            title = strings.openControlPanelAction,
+                                            desc = if (strings.isArabic) "اضبط رابط لوحة التحكم على الإنترنت ليتم فحص التفعيل وتشغيل اشتراكك تلقائياً ومباشرة." else "Set your external Control Panel server URL so Plexo detects and activates your device directly.",
                                         )
                                         GuideStep(
                                             number = "3",
-                                            title = strings.tabServerSettings,
-                                            desc = if (strings.isArabic) "إعدادات Xtream API الكاملة مع حالة الصلاحية والتعديل والحذف." else "Full Xtream server configuration with expiry badges, edit & delete.",
+                                            title = strings.qrLoginButton,
+                                            desc = if (strings.isArabic) "أو استورد التفعيل عبر رابط/صورة QR المرسلة من اللوحة." else "Or import an activation deep link / QR image generated by your Control Panel.",
                                         )
                                     }
                                 }
                             }
 
-                            // Auth Method Tabs (Username/Password, M3U, Xtream Server Settings — 12-Digit Code removed)
-                            LazyRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            // Exclusive External Control Panel MAC + Device ID Card
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = MidnightSurface.copy(alpha = 0.93f)),
+                                border = BorderStroke(1.5.dp, RoyalGold.copy(alpha = 0.65f)),
+                                shape = MaterialTheme.shapes.large,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .testTag("login_auth_tabs"),
-                            ) {
-                                val tabs = listOf(
-                                    AuthMethod.USERNAME_PASSWORD to strings.tabUserPass,
-                                    AuthMethod.M3U_PLAYLIST to strings.tabM3u,
-                                    AuthMethod.XTREAM_SERVER to strings.tabServerSettings,
-                                )
-                                items(tabs) { (method, label) ->
-                                    FilterChip(
-                                        selected = selectedMethod == method,
-                                        onClick = {
-                                            selectedMethod = method
-                                            onClearError()
-                                        },
-                                        label = { Text(label) },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = PlexoCrimson,
-                                            selectedLabelColor = Color.White,
-                                            containerColor = ElevatedSlate.copy(alpha = 0.9f),
-                                            labelColor = TextSecondary,
-                                        ),
-                                        modifier = Modifier
-                                            .heightIn(min = 48.dp)
-                                            .tvFocusHighlight(RoundedCornerShape(10.dp))
-                                            .testTag("auth_tab_${method.name}"),
-                                    )
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            // Translucent Midnight Glass Sign-In Form Box
-                            Card(
-                                colors = CardDefaults.cardColors(containerColor = MidnightSurface.copy(alpha = 0.88f)),
-                                border = BorderStroke(1.dp, BorderSubtle.copy(alpha = 0.85f)),
-                                shape = MaterialTheme.shapes.large,
+                                    .testTag("login_device_identity_card"),
                             ) {
                                 Column(
-                                    modifier = Modifier.padding(16.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(16.dp),
                                     verticalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
-                                    when (selectedMethod) {
-                                        AuthMethod.USERNAME_PASSWORD,
-                                        AuthMethod.ACTIVATION_CODE_12 -> {
-                                            TvOkTextField(
-                                                value = username,
-                                                onValueChange = {
-                                                    username = it
-                                                    onClearError()
-                                                },
-                                                label = strings.usernameHint,
-                                                strings = strings,
-                                                leadingIcon = Icons.Default.Person,
-                                                useOpenVirtualKeyboard = false,
-                                                testTag = "username_input",
-                                            )
-                                            TvOkTextField(
-                                                value = password,
-                                                onValueChange = {
-                                                    password = it
-                                                    onClearError()
-                                                },
-                                                label = strings.passwordHint,
-                                                strings = strings,
-                                                leadingIcon = Icons.Default.Lock,
-                                                isPassword = true,
-                                                useOpenVirtualKeyboard = false,
-                                                testTag = "password_input",
-                                            )
-                                        }
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Icon(Icons.Default.Lock, contentDescription = null, tint = RoyalGold, modifier = Modifier.size(20.dp))
+                                        Text(
+                                            text = strings.exclusivePanelNoticeTitle,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = RoyalGold,
+                                            fontWeight = FontWeight.ExtraBold,
+                                        )
+                                    }
 
-                                        AuthMethod.M3U_PLAYLIST -> {
-                                            TvOkTextField(
-                                                value = serverName,
-                                                onValueChange = { serverName = it },
-                                                label = strings.serverNameHint,
-                                                strings = strings,
-                                                useOpenVirtualKeyboard = false,
-                                            )
-                                            TvOkTextField(
-                                                value = m3uUrl,
-                                                onValueChange = { typed ->
-                                                    val sanitized = typed.replace("\r", "").replace("\n", "")
-                                                    m3uUrl = sanitized
-                                                    if (sanitized.isNotBlank()) {
-                                                        pickedM3uUri = null
-                                                    }
-                                                    onClearError()
-                                                },
-                                                label = strings.m3uUrlHint,
-                                                strings = strings,
-                                                leadingIcon = Icons.Default.PlaylistPlay,
-                                                keyboardType = KeyboardType.Uri,
-                                                useOpenVirtualKeyboard = false,
-                                                testTag = "m3u_url_input",
-                                            )
-                                            OutlinedButton(
-                                                onClick = { m3uPicker.launch(arrayOf("*/*")) },
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .height(48.dp)
-                                                    .tvFocusHighlight(MaterialTheme.shapes.medium)
-                                                    .testTag("m3u_file_picker_button"),
-                                            ) {
-                                                Icon(Icons.Default.FolderOpen, contentDescription = null)
-                                                Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = strings.exclusivePanelNoticeBody,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TextSecondary,
+                                    )
+
+                                    // Prominent MAC Address Tile
+                                    Surface(
+                                        color = ElevatedSlate.copy(alpha = 0.95f),
+                                        border = BorderStroke(1.dp, ElectricSky.copy(alpha = 0.55f)),
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
                                                 Text(
-                                                    pickedM3uUri?.lastPathSegment?.let { "M3U: $it" } ?: strings.pickM3uFile
+                                                    text = strings.macAddressLabel,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = TextSecondary,
+                                                )
+                                                Spacer(modifier = Modifier.height(2.dp))
+                                                Text(
+                                                    text = deviceMacAddress.ifBlank { "--:--:--:--:--:--" },
+                                                    style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Monospace),
+                                                    color = ElectricSky,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.testTag("login_mac_address_value"),
                                                 )
                                             }
+                                            IconButton(
+                                                onClick = {
+                                                    if (deviceMacAddress.isNotBlank()) {
+                                                        clipboardManager.setText(AnnotatedString(deviceMacAddress))
+                                                        Toast.makeText(context, strings.copiedFeedback, Toast.LENGTH_SHORT).show()
+                                                    }
+                                                },
+                                                modifier = Modifier
+                                                    .size(48.dp)
+                                                    .tvFocusHighlight(CircleShape)
+                                                    .testTag("login_copy_mac_button"),
+                                            ) {
+                                                Icon(Icons.Default.ContentCopy, contentDescription = strings.copyAction, tint = ElectricSky, modifier = Modifier.size(20.dp))
+                                            }
                                         }
+                                    }
 
-                                        AuthMethod.XTREAM_SERVER -> {
-                                            TvOkTextField(
-                                                value = serverName,
-                                                onValueChange = { serverName = it },
-                                                label = strings.serverNameHint,
-                                                strings = strings,
-                                                useOpenVirtualKeyboard = false,
-                                            )
-                                            TvOkTextField(
-                                                value = serverUrl,
-                                                onValueChange = {
-                                                    serverUrl = it
-                                                    onClearError()
-                                                },
-                                                label = strings.serverUrlHint,
-                                                strings = strings,
-                                                leadingIcon = Icons.Default.Dns,
-                                                keyboardType = KeyboardType.Uri,
-                                                useOpenVirtualKeyboard = false,
-                                            )
-                                            TvOkTextField(
-                                                value = username,
-                                                onValueChange = {
-                                                    username = it
-                                                    onClearError()
-                                                },
-                                                label = strings.usernameHint,
-                                                strings = strings,
-                                                leadingIcon = Icons.Default.Person,
-                                                useOpenVirtualKeyboard = false,
-                                            )
-                                            TvOkTextField(
-                                                value = password,
-                                                onValueChange = {
-                                                    password = it
-                                                    onClearError()
-                                                },
-                                                label = strings.passwordHint,
-                                                strings = strings,
-                                                leadingIcon = Icons.Default.Lock,
-                                                isPassword = true,
-                                                useOpenVirtualKeyboard = false,
-                                            )
+                                    // Prominent Device ID Tile
+                                    Surface(
+                                        color = ElevatedSlate.copy(alpha = 0.95f),
+                                        border = BorderStroke(1.dp, LiveEmerald.copy(alpha = 0.55f)),
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = strings.activationKeyLabel,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = TextSecondary,
+                                                )
+                                                Spacer(modifier = Modifier.height(2.dp))
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                ) {
+                                                    Icon(Icons.Default.Key, contentDescription = null, tint = RoyalGold, modifier = Modifier.size(16.dp))
+                                                    Text(
+                                                        text = deviceActivationKey.ifBlank { "------" },
+                                                        style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Monospace),
+                                                        color = LiveEmerald,
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                        maxLines = 1,
+                                                        modifier = Modifier.testTag("login_activation_key_value"),
+                                                    )
+                                                }
+                                            }
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                IconButton(
+                                                    onClick = {
+                                                        if (deviceActivationKey.isNotBlank()) {
+                                                            val idText = "MAC: $deviceMacAddress | ID: $deviceActivationKey"
+                                                            clipboardManager.setText(AnnotatedString(idText))
+                                                            Toast.makeText(context, strings.copiedFeedback, Toast.LENGTH_SHORT).show()
+                                                        }
+                                                    },
+                                                    modifier = Modifier
+                                                        .size(48.dp)
+                                                        .tvFocusHighlight(CircleShape)
+                                                        .testTag("login_copy_key_button"),
+                                                ) {
+                                                    Icon(Icons.Default.ContentCopy, contentDescription = strings.copyAction, tint = LiveEmerald, modifier = Modifier.size(20.dp))
+                                                }
+                                                IconButton(
+                                                    onClick = onRegenerateActivationKey,
+                                                    modifier = Modifier
+                                                        .size(48.dp)
+                                                        .tvFocusHighlight(CircleShape)
+                                                        .testTag("login_regenerate_key_button"),
+                                                ) {
+                                                    Icon(Icons.Default.Refresh, contentDescription = strings.regenerateKeyAction, tint = RoyalGold, modifier = Modifier.size(20.dp))
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // External Control Panel URL indicator
+                                    Surface(
+                                        color = ElevatedSlate.copy(alpha = 0.72f),
+                                        border = BorderStroke(1.dp, BorderSubtle),
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .clickable {
+                                                onClearError()
+                                                showPanelUrlDialog = true
+                                            }
+                                            .tvFocusHighlight(RoundedCornerShape(12.dp))
+                                            .testTag("login_panel_url_banner"),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            Icon(Icons.Default.Link, contentDescription = null, tint = if (controlPanelRemoteUrl.isNotBlank()) LiveEmerald else RoyalGold, modifier = Modifier.size(18.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = if (controlPanelRemoteUrl.isNotBlank()) controlPanelRemoteUrl else strings.panelUrlMissingLabel,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = if (controlPanelRemoteUrl.isNotBlank()) TextPrimary else TextSecondary,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                if (controlPanelRemoteUrl.isNotBlank()) {
+                                                    Text(
+                                                        text = strings.panelAutoWaitingLabel,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = LiveEmerald,
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
 
@@ -619,14 +582,17 @@ fun LoginScreen(
                                     }
 
                                     Button(
-                                        onClick = submitCurrentForm,
+                                        onClick = {
+                                            onClearError()
+                                            onActivateViaControlPanel()
+                                        },
                                         enabled = !isConnecting,
-                                        colors = ButtonDefaults.buttonColors(containerColor = PlexoCrimson),
+                                        colors = ButtonDefaults.buttonColors(containerColor = PlexoCrimson, contentColor = Color.White),
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .height(50.dp)
-                                            .tvFocusHighlight(RoundedCornerShape(25.dp))
-                                            .testTag("connect_server_button"),
+                                            .heightIn(min = 52.dp)
+                                            .tvFocusHighlight(RoundedCornerShape(14.dp))
+                                            .testTag("login_panel_sync_button"),
                                     ) {
                                         if (isConnecting) {
                                             CircularProgressIndicator(
@@ -635,186 +601,39 @@ fun LoginScreen(
                                                 strokeWidth = 2.dp,
                                             )
                                         } else {
-                                            Text(strings.connectButton, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                                        }
-                                    }
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(12.dp))
-
-                            // App MAC Address & Activation Key Card + Control Panel Sync
-                            Card(
-                                colors = CardDefaults.cardColors(containerColor = MidnightSurface.copy(alpha = 0.92f)),
-                                border = BorderStroke(1.2.dp, ElectricSky.copy(alpha = 0.65f)),
-                                shape = MaterialTheme.shapes.large,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("login_device_identity_card"),
-                            ) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    Text(
-                                        text = strings.deviceIdentityTitle,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = RoyalGold,
-                                        fontWeight = FontWeight.ExtraBold,
-                                    )
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    ) {
-                                        // MAC Address Box
-                                        Surface(
-                                            color = ElevatedSlate.copy(alpha = 0.9f),
-                                            border = BorderStroke(1.dp, BorderSubtle),
-                                            shape = RoundedCornerShape(12.dp),
-                                            modifier = Modifier.weight(1f),
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                            ) {
-                                                Column(modifier = Modifier.weight(1f)) {
-                                                    Text(
-                                                        text = strings.macAddressLabel,
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = TextSecondary,
-                                                    )
-                                                    Text(
-                                                        text = deviceMacAddress.ifBlank { "--:--:--:--:--:--" },
-                                                        style = MaterialTheme.typography.labelLarge,
-                                                        color = ElectricSky,
-                                                        fontWeight = FontWeight.ExtraBold,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                        modifier = Modifier.testTag("login_mac_address_value"),
-                                                    )
-                                                }
-                                                IconButton(
-                                                    onClick = {
-                                                        if (deviceMacAddress.isNotBlank()) {
-                                                            clipboardManager.setText(AnnotatedString(deviceMacAddress))
-                                                            Toast.makeText(context, strings.copiedFeedback, Toast.LENGTH_SHORT).show()
-                                                        }
-                                                    },
-                                                    modifier = Modifier
-                                                        .size(48.dp)
-                                                        .tvFocusHighlight(CircleShape)
-                                                        .testTag("login_copy_mac_button"),
-                                                ) {
-                                                    Icon(Icons.Default.ContentCopy, contentDescription = strings.copyAction, tint = ElectricSky, modifier = Modifier.size(18.dp))
-                                                }
-                                            }
-                                        }
-
-                                        // Activation Key Box
-                                        Surface(
-                                            color = ElevatedSlate.copy(alpha = 0.9f),
-                                            border = BorderStroke(1.dp, BorderSubtle),
-                                            shape = RoundedCornerShape(12.dp),
-                                            modifier = Modifier.weight(1f),
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                            ) {
-                                                Column(modifier = Modifier.weight(1f)) {
-                                                    Text(
-                                                        text = strings.activationKeyLabel,
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = TextSecondary,
-                                                    )
-                                                    Row(
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                                    ) {
-                                                        Icon(Icons.Default.Key, contentDescription = null, tint = RoyalGold, modifier = Modifier.size(14.dp))
-                                                        Text(
-                                                            text = deviceActivationKey.ifBlank { "------" },
-                                                            style = MaterialTheme.typography.labelLarge,
-                                                            color = LiveEmerald,
-                                                            fontWeight = FontWeight.ExtraBold,
-                                                            maxLines = 1,
-                                                            modifier = Modifier.testTag("login_activation_key_value"),
-                                                        )
-                                                    }
-                                                }
-                                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                                    IconButton(
-                                                        onClick = {
-                                                            if (deviceActivationKey.isNotBlank()) {
-                                                                val idText = "MAC: $deviceMacAddress | Key: $deviceActivationKey"
-                                                                clipboardManager.setText(AnnotatedString(idText))
-                                                                Toast.makeText(context, strings.copiedFeedback, Toast.LENGTH_SHORT).show()
-                                                            }
-                                                        },
-                                                        modifier = Modifier
-                                                            .size(48.dp)
-                                                            .tvFocusHighlight(CircleShape)
-                                                            .testTag("login_copy_key_button"),
-                                                    ) {
-                                                        Icon(Icons.Default.ContentCopy, contentDescription = strings.copyAction, tint = LiveEmerald, modifier = Modifier.size(18.dp))
-                                                    }
-                                                    IconButton(
-                                                        onClick = onRegenerateActivationKey,
-                                                        modifier = Modifier
-                                                            .size(48.dp)
-                                                            .tvFocusHighlight(CircleShape)
-                                                            .testTag("login_regenerate_key_button"),
-                                                    ) {
-                                                        Icon(Icons.Default.Refresh, contentDescription = strings.regenerateKeyAction, tint = RoyalGold, modifier = Modifier.size(18.dp))
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        Button(
-                                            onClick = onActivateViaControlPanel,
-                                            enabled = !isConnecting,
-                                            colors = ButtonDefaults.buttonColors(containerColor = LiveEmerald, contentColor = ObsidianBlack),
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .heightIn(min = 48.dp)
-                                                .tvFocusHighlight(RoundedCornerShape(12.dp))
-                                                .testTag("login_panel_sync_button"),
-                                        ) {
-                                            Icon(Icons.Default.CloudSync, contentDescription = null, modifier = Modifier.size(18.dp))
-                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Icon(Icons.Default.CloudSync, contentDescription = null, modifier = Modifier.size(20.dp))
+                                            Spacer(modifier = Modifier.width(8.dp))
                                             Text(
                                                 text = strings.syncFromControlPanelAction,
-                                                style = MaterialTheme.typography.labelMedium,
+                                                style = MaterialTheme.typography.labelLarge,
                                                 fontWeight = FontWeight.ExtraBold,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
                                         }
+                                    }
 
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
                                         OutlinedButton(
-                                            onClick = onOpenControlPanel,
+                                            onClick = {
+                                                onClearError()
+                                                showPanelUrlDialog = true
+                                            },
                                             enabled = !isConnecting,
                                             border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.8f)),
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .heightIn(min = 48.dp)
                                                 .tvFocusHighlight(RoundedCornerShape(12.dp))
-                                                .testTag("login_open_control_panel_button"),
+                                                .testTag("login_configure_panel_url_button"),
                                         ) {
-                                            Icon(Icons.Default.Tune, contentDescription = null, tint = RoyalGold, modifier = Modifier.size(18.dp))
+                                            Icon(Icons.Default.Link, contentDescription = null, tint = RoyalGold, modifier = Modifier.size(18.dp))
                                             Spacer(modifier = Modifier.width(6.dp))
                                             Text(
-                                                text = strings.openControlPanelAction,
+                                                text = strings.configurePanelUrlAction,
                                                 color = RoyalGold,
                                                 style = MaterialTheme.typography.labelMedium,
                                                 fontWeight = FontWeight.Bold,
@@ -822,56 +641,28 @@ fun LoginScreen(
                                                 overflow = TextOverflow.Ellipsis,
                                             )
                                         }
+
+                                        OutlinedButton(
+                                            onClick = onOpenQrPairing,
+                                            enabled = !isConnecting,
+                                            border = BorderStroke(1.dp, ElectricSky.copy(alpha = 0.75f)),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .heightIn(min = 48.dp)
+                                                .tvFocusHighlight(RoundedCornerShape(12.dp))
+                                                .testTag("login_qr_pairing_button"),
+                                        ) {
+                                            Icon(Icons.Default.QrCode2, contentDescription = null, tint = ElectricSky, modifier = Modifier.size(18.dp))
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = strings.qrLoginButton,
+                                                color = ElectricSky,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
                                     }
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(12.dp))
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                OutlinedButton(
-                                    onClick = onOpenQrPairing,
-                                    enabled = !isConnecting,
-                                    border = BorderStroke(1.dp, ElectricSky.copy(alpha = 0.75f)),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(50.dp)
-                                        .tvFocusHighlight(RoundedCornerShape(25.dp))
-                                        .testTag("login_qr_pairing_button"),
-                                ) {
-                                    Icon(Icons.Default.QrCode2, contentDescription = null, tint = ElectricSky, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = strings.qrLoginButton,
-                                        color = ElectricSky,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-
-                                OutlinedButton(
-                                    onClick = onConnectDemo,
-                                    enabled = !isConnecting,
-                                    border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.7f)),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(50.dp)
-                                        .tvFocusHighlight(RoundedCornerShape(25.dp))
-                                        .testTag("demo_showcase_button"),
-                                ) {
-                                    Icon(Icons.Default.PlayArrow, contentDescription = null, tint = RoyalGold, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = strings.demoButton,
-                                        color = RoyalGold,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
                                 }
                             }
                         }
@@ -913,9 +704,9 @@ fun LoginScreen(
                                             Icon(Icons.Default.Dns, contentDescription = null, tint = ElectricSky, modifier = Modifier.size(22.dp))
                                             Text(
                                                 text = if (strings.isArabic) {
-                                                    "ستظهر السيرفرات التي تتصل بها هنا مرتبة تحت بعضها لسرعة الدخول في أي وقت."
+                                                    "ستظهر السيرفرات المفعّلة عبر لوحة التحكم هنا للدخول الفوري بنقرة واحدة."
                                                 } else {
-                                                    "Connected servers will stack vertically here for instant one-tap sign in."
+                                                    "Servers activated via the Control Panel will appear here for instant one-tap entry."
                                                 },
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = TextSecondary,
@@ -923,7 +714,6 @@ fun LoginScreen(
                                         }
                                     }
                                 } else {
-                                    // Vertical stack one below another
                                     Column(
                                         modifier = Modifier.fillMaxWidth(),
                                         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -933,7 +723,6 @@ fun LoginScreen(
                                                 server = srv,
                                                 strings = strings,
                                                 onSelect = { onUseSavedServer(srv.id) },
-                                                onEdit = { serverPendingEdit = srv },
                                                 onDelete = { serverPendingDelete = srv },
                                             )
                                         }
@@ -945,14 +734,13 @@ fun LoginScreen(
                 }
 
                 if (useSplitLayout) {
-                    // Force physical LTR so Left = Login Boxes, Right = Vertical Saved Servers regardless of app language
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(18.dp),
                             verticalAlignment = Alignment.Top,
                         ) {
-                            loginInputsSection(Modifier.weight(1.15f))
+                            activationSection(Modifier.weight(1.15f))
                             savedServersVerticalSection(Modifier.weight(0.85f))
                         }
                     }
@@ -963,7 +751,7 @@ fun LoginScreen(
                             .widthIn(max = 560.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
-                        loginInputsSection(Modifier.fillMaxWidth())
+                        activationSection(Modifier.fillMaxWidth())
                         savedServersVerticalSection(Modifier.fillMaxWidth())
                     }
                 }
@@ -973,20 +761,50 @@ fun LoginScreen(
         }
     }
 
-    // Edit Saved Server Dialog (hides server URL so hidden backend URLs remain protected)
-    serverPendingEdit?.let { target ->
-        EditSavedServerDialog(
-            server = target,
-            strings = strings,
-            onDismiss = { serverPendingEdit = null },
-            onSave = { newName, newUsername, newPassword ->
-                onEditSavedServer(target.id, newName, newUsername, newPassword)
-                serverPendingEdit = null
+    if (showPanelUrlDialog) {
+        var urlDraft by remember(controlPanelRemoteUrl) { mutableStateOf(controlPanelRemoteUrl) }
+        AlertDialog(
+            onDismissRequest = { showPanelUrlDialog = false },
+            containerColor = MidnightSurface,
+            title = { Text(strings.panelUrlDialogTitle, color = RoyalGold, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = strings.controlPanelSubtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary,
+                    )
+                    OutlinedTextField(
+                        value = urlDraft,
+                        onValueChange = { urlDraft = it },
+                        label = { Text(strings.panelUrlDialogHint) },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("panel_url_dialog_input"),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onSaveControlPanelRemoteUrl(urlDraft)
+                        showPanelUrlDialog = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = PlexoCrimson),
+                    modifier = Modifier.testTag("panel_url_dialog_save"),
+                ) {
+                    Text(strings.saveChangesLabel, color = Color.White)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPanelUrlDialog = false }) {
+                    Text(strings.cancelLabel, color = TextSecondary)
+                }
             },
         )
     }
 
-    // Delete Saved Server Confirmation Dialog
     serverPendingDelete?.let { target ->
         AlertDialog(
             onDismissRequest = { serverPendingDelete = null },
@@ -995,9 +813,9 @@ fun LoginScreen(
             text = {
                 Text(
                     text = if (strings.isArabic) {
-                        "هل أنت متأكد من حذف السيرفر \"${target.name}\"؟ سيتم إزالة بياناته من قائمة السيرفرات المحفوظة."
+                        "هل أنت متأكد من حذف السيرفر \"${target.name}\"؟"
                     } else {
-                        "Delete saved server \"${target.name}\" and its local profiles?"
+                        "Delete saved server \"${target.name}\"?"
                     },
                     color = TextPrimary,
                 )
@@ -1027,7 +845,6 @@ private fun SavedServerStatusCard(
     server: ServerConnectionEntity,
     strings: PlexoStrings,
     onSelect: () -> Unit,
-    onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val state = server.expiryState()
@@ -1047,10 +864,10 @@ private fun SavedServerStatusCard(
         } else null
     }
     val methodLabel = when (server.authMethod) {
-        AuthMethod.USERNAME_PASSWORD.name -> if (strings.isArabic) "حساب خاص" else "Private Account"
+        AuthMethod.USERNAME_PASSWORD.name -> if (strings.isArabic) "مفعّل عبر اللوحة" else "Panel Activated"
         AuthMethod.ACTIVATION_CODE_12.name -> strings.tabCode12
         AuthMethod.M3U_PLAYLIST.name -> strings.tabM3u
-        else -> strings.tabServerSettings
+        else -> if (strings.isArabic) "اشتراك مفعّل" else "Activated Server"
     }
 
     Card(
@@ -1068,14 +885,13 @@ private fun SavedServerStatusCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            // Focusable primary connect target
             Row(
                 modifier = Modifier
                     .weight(1f)
                     .tvFocusHighlight(RoundedCornerShape(10.dp))
                     .clip(RoundedCornerShape(10.dp))
                     .clickable(onClick = onSelect)
-                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                    .padding(horizontal = 4.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
@@ -1128,21 +944,6 @@ private fun SavedServerStatusCard(
             }
 
             IconButton(
-                onClick = onEdit,
-                modifier = Modifier
-                    .size(48.dp)
-                    .tvFocusHighlight(CircleShape)
-                    .testTag("edit_server_${server.id}"),
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Edit,
-                    contentDescription = strings.editServerTitle,
-                    tint = RoyalGold,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-
-            IconButton(
                 onClick = onDelete,
                 modifier = Modifier
                     .size(48.dp)
@@ -1158,85 +959,6 @@ private fun SavedServerStatusCard(
             }
         }
     }
-}
-
-@Composable
-private fun EditSavedServerDialog(
-    server: ServerConnectionEntity,
-    strings: PlexoStrings,
-    onDismiss: () -> Unit,
-    onSave: (newName: String, newUsername: String, newPassword: String) -> Unit,
-) {
-    var name by remember(server.id) { mutableStateOf(server.name) }
-    var username by remember(server.id) { mutableStateOf(server.username) }
-    var password by remember(server.id) { mutableStateOf(server.password) }
-    var showPassword by remember(server.id) { mutableStateOf(false) }
-    val showUserPassFields = server.authMethod == AuthMethod.USERNAME_PASSWORD.name ||
-        server.authMethod == AuthMethod.XTREAM_SERVER.name
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = MidnightSurface,
-        title = {
-            Text(strings.editServerTitle, color = RoyalGold, fontWeight = FontWeight.Bold)
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text(strings.serverNameHint) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                if (showUserPassFields) {
-                    OutlinedTextField(
-                        value = username,
-                        onValueChange = { username = it },
-                        label = { Text(strings.usernameHint) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = password,
-                        onValueChange = { password = it },
-                        label = { Text(strings.passwordHint) },
-                        visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                        trailingIcon = {
-                            IconButton(
-                                onClick = { showPassword = !showPassword },
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .tvFocusHighlight(CircleShape)
-                                    .testTag("edit_server_toggle_password"),
-                            ) {
-                                Icon(
-                                    imageVector = if (showPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                    contentDescription = if (showPassword) strings.hidePasswordDesc else strings.showPasswordDesc,
-                                    tint = if (showPassword) RoyalGold else TextSecondary,
-                                )
-                            }
-                        },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = { onSave(name, username, password) },
-                colors = ButtonDefaults.buttonColors(containerColor = PlexoCrimson),
-            ) {
-                Text(strings.saveChangesLabel, color = Color.White)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(strings.cancelLabel, color = TextSecondary)
-            }
-        },
-    )
 }
 
 @Composable
