@@ -2283,6 +2283,11 @@ class ExampleUnitTest {
         assertTrue(parsedLink.allowManualUserPass)
         assertFalse(parsedLink.hasProvisionedCredentials())
 
+        assertEquals("https://plexo-control-panel.onrender.com", com.example.data.sync.ControlPanelService.DEFAULT_CONTROL_PANEL_URL)
+        assertEquals(
+            PicturePreset.STANDARD.name,
+            UserProfileEntity(serverId = 1L, name = "Viewer", avatarColorHex = 0L, avatarEmoji = "🎬").picturePreset,
+        )
         val ar = resolveStrings(AppLanguage.ARABIC)
         val en = resolveStrings(AppLanguage.ENGLISH)
         assertTrue(ar.panelActivatedUnlockBadge.isNotBlank() && en.panelActivatedUnlockBadge.isNotBlank())

@@ -857,7 +857,7 @@ fun PlexoRootApp(
         if (currentPlayback != null) {
             val preset = PicturePreset.entries.firstOrNull {
                 it.name == activeProfile?.picturePreset
-            } ?: PicturePreset.ULTRA_SHARP_LIVE
+            } ?: PicturePreset.STANDARD
             key(currentPlayback.mediaId, currentPlayback.streamUrl) {
                 PlayerScreen(
                     strings = strings,

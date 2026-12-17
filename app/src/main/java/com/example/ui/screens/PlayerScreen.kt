@@ -311,15 +311,6 @@ fun PlayerScreen(
     var contrastBoost by remember { mutableFloatStateOf(initialPreset.contrast) }
     var saturationBoost by remember { mutableFloatStateOf(initialPreset.saturation) }
 
-    LaunchedEffect(effectiveEngine) {
-        if (effectiveEngine == PlayerEngineMode.ULTRA_4K && picturePreset == PicturePreset.STANDARD) {
-            picturePreset = PicturePreset.ULTRA_HDR
-            brightnessBoost = PicturePreset.ULTRA_HDR.brightness
-            contrastBoost = PicturePreset.ULTRA_HDR.contrast
-            saturationBoost = PicturePreset.ULTRA_HDR.saturation
-        }
-    }
-
     // Default to True Fullscreen Picture Mode + Auto-Landscape for Movies & Series
     var isImmersiveFullscreen by remember { mutableStateOf(true) }
     var isLandscapeForced by remember(config.mediaId, config.isLive) { mutableStateOf(!config.isLive) }

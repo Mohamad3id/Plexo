@@ -139,7 +139,6 @@ fun LoginScreen(
     @Suppress("DEPRECATION")
     val clipboardManager = LocalClipboardManager.current
     var showGuide by remember { mutableStateOf(false) }
-    var showPanelUrlDialog by remember { mutableStateOf(false) }
     var serverPendingDelete by remember { mutableStateOf<ServerConnectionEntity?>(null) }
     var manualServerName by remember { mutableStateOf("") }
     var manualServerUrl by remember { mutableStateOf("") }
@@ -384,8 +383,8 @@ fun LoginScreen(
                                         )
                                         GuideStep(
                                             number = "2",
-                                            title = strings.openControlPanelAction,
-                                            desc = if (strings.isArabic) "اضبط رابط لوحة التحكم على الإنترنت ليتم فحص التفعيل وتشغيل اشتراكك تلقائياً ومباشرة." else "Set your external Control Panel server URL so Plexo detects and activates your device directly.",
+                                            title = strings.syncFromControlPanelAction,
+                                            desc = if (strings.isArabic) "فور تفعيل جهازك من لوحة التحكم الخارجية، سيتم فتح الدخول وتشغيل اشتراكك تلقائياً ومباشرة." else "Once your device is activated from the Control Panel, Plexo unlocks sign-in and connects automatically.",
                                         )
                                         GuideStep(
                                             number = "3",
@@ -539,44 +538,13 @@ fun LoginScreen(
                                         }
                                     }
 
-                                    // External Control Panel URL indicator
-                                    Surface(
-                                        color = ElevatedSlate.copy(alpha = 0.72f),
-                                        border = BorderStroke(1.dp, BorderSubtle),
-                                        shape = RoundedCornerShape(12.dp),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .clickable {
-                                                onClearError()
-                                                showPanelUrlDialog = true
-                                            }
-                                            .tvFocusHighlight(RoundedCornerShape(12.dp))
-                                            .testTag("login_panel_url_banner"),
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        ) {
-                                            Icon(Icons.Default.Link, contentDescription = null, tint = if (controlPanelRemoteUrl.isNotBlank()) LiveEmerald else RoyalGold, modifier = Modifier.size(18.dp))
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = if (controlPanelRemoteUrl.isNotBlank()) controlPanelRemoteUrl else strings.panelUrlMissingLabel,
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = if (controlPanelRemoteUrl.isNotBlank()) TextPrimary else TextSecondary,
-                                                    maxLines = 2,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
-                                                if (controlPanelRemoteUrl.isNotBlank()) {
-                                                    Text(
-                                                        text = strings.panelAutoWaitingLabel,
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = LiveEmerald,
-                                                    )
-                                                }
-                                            }
-                                        }
+                                    if (!isPanelActivated && controlPanelRemoteUrl.isNotBlank()) {
+                                        Text(
+                                            text = strings.panelAutoWaitingLabel,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = LiveEmerald,
+                                            modifier = Modifier.padding(horizontal = 4.dp),
+                                        )
                                     }
 
                                     if (!authError.isNullOrBlank()) {
@@ -629,55 +597,25 @@ fun LoginScreen(
                                         }
                                     }
 
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    OutlinedButton(
+                                        onClick = onOpenQrPairing,
+                                        enabled = !isConnecting,
+                                        border = BorderStroke(1.dp, ElectricSky.copy(alpha = 0.75f)),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 48.dp)
+                                            .tvFocusHighlight(RoundedCornerShape(12.dp))
+                                            .testTag("login_qr_pairing_button"),
                                     ) {
-                                        OutlinedButton(
-                                            onClick = {
-                                                onClearError()
-                                                showPanelUrlDialog = true
-                                            },
-                                            enabled = !isConnecting,
-                                            border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.8f)),
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .heightIn(min = 48.dp)
-                                                .tvFocusHighlight(RoundedCornerShape(12.dp))
-                                                .testTag("login_configure_panel_url_button"),
-                                        ) {
-                                            Icon(Icons.Default.Link, contentDescription = null, tint = RoyalGold, modifier = Modifier.size(18.dp))
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text(
-                                                text = strings.configurePanelUrlAction,
-                                                color = RoyalGold,
-                                                style = MaterialTheme.typography.labelMedium,
-                                                fontWeight = FontWeight.Bold,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
-
-                                        OutlinedButton(
-                                            onClick = onOpenQrPairing,
-                                            enabled = !isConnecting,
-                                            border = BorderStroke(1.dp, ElectricSky.copy(alpha = 0.75f)),
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .heightIn(min = 48.dp)
-                                                .tvFocusHighlight(RoundedCornerShape(12.dp))
-                                                .testTag("login_qr_pairing_button"),
-                                        ) {
-                                            Icon(Icons.Default.QrCode2, contentDescription = null, tint = ElectricSky, modifier = Modifier.size(18.dp))
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text(
-                                                text = strings.qrLoginButton,
-                                                color = ElectricSky,
-                                                style = MaterialTheme.typography.labelMedium,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
+                                        Icon(Icons.Default.QrCode2, contentDescription = null, tint = ElectricSky, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = strings.qrLoginButton,
+                                            color = ElectricSky,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
                                     }
                                 }
                             }
@@ -962,50 +900,6 @@ fun LoginScreen(
 
             Spacer(modifier = Modifier.height(32.dp))
         }
-    }
-
-    if (showPanelUrlDialog) {
-        var urlDraft by remember(controlPanelRemoteUrl) { mutableStateOf(controlPanelRemoteUrl) }
-        AlertDialog(
-            onDismissRequest = { showPanelUrlDialog = false },
-            containerColor = MidnightSurface,
-            title = { Text(strings.panelUrlDialogTitle, color = RoyalGold, fontWeight = FontWeight.Bold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = strings.controlPanelSubtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary,
-                    )
-                    OutlinedTextField(
-                        value = urlDraft,
-                        onValueChange = { urlDraft = it },
-                        label = { Text(strings.panelUrlDialogHint) },
-                        singleLine = true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("panel_url_dialog_input"),
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        onSaveControlPanelRemoteUrl(urlDraft)
-                        showPanelUrlDialog = false
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = PlexoCrimson),
-                    modifier = Modifier.testTag("panel_url_dialog_save"),
-                ) {
-                    Text(strings.saveChangesLabel, color = Color.White)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showPanelUrlDialog = false }) {
-                    Text(strings.cancelLabel, color = TextSecondary)
-                }
-            },
-        )
     }
 
     serverPendingDelete?.let { target ->

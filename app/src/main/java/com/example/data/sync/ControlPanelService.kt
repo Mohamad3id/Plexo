@@ -90,6 +90,8 @@ data class ControlPanelPollOutcome(
 
 object ControlPanelService {
 
+    const val DEFAULT_CONTROL_PANEL_URL = "https://plexo-control-panel.onrender.com"
+
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true

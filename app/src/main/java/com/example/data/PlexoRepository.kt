@@ -995,10 +995,14 @@ class PlexoRepository(private val context: Context) {
                     avatarColorHex = 0xFF00E676,
                     avatarEmoji = "⚽",
                     isKidsMode = false,
-                    picturePreset = PicturePreset.SPORT_MOTION.name,
+                    picturePreset = PicturePreset.STANDARD.name,
                     profileMode = PlexoProfileMode.SPORTS.name,
                 )
             )
+        }
+
+        if (prefs.consumeStandardPicturePresetMigration()) {
+            dao.setAllProfilesPicturePreset(PicturePreset.STANDARD.name)
         }
     }
 

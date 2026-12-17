@@ -75,6 +75,7 @@ class PreferencesManager(private val context: Context) {
         val ALLOW_MANUAL_USER_PASS = booleanPreferencesKey("allow_manual_user_pass")
         val DELIVERED_ADMIN_MSG_IDS_CSV = stringPreferencesKey("delivered_admin_msg_ids_csv")
         val ADMIN_MESSAGES_HISTORY_JSON = stringPreferencesKey("admin_messages_history_json")
+        val STANDARD_PICTURE_PRESET_DEFAULT_V1 = booleanPreferencesKey("standard_picture_preset_default_v1")
     }
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -190,7 +191,8 @@ class PreferencesManager(private val context: Context) {
     }
 
     val controlPanelRemoteUrl: Flow<String> = context.dataStore.data.map { prefs ->
-        prefs[Keys.CONTROL_PANEL_REMOTE_URL].orEmpty()
+        prefs[Keys.CONTROL_PANEL_REMOTE_URL]?.takeIf { it.isNotBlank() }
+            ?: ControlPanelService.DEFAULT_CONTROL_PANEL_URL
     }
 
     val controlPanelBindings: Flow<List<ControlPanelDeviceBinding>> = context.dataStore.data.map { prefs ->
@@ -568,5 +570,16 @@ class PreferencesManager(private val context: Context) {
             prefs[Keys.DELIVERED_ADMIN_MSG_IDS_CSV] = deliveredSet.toList().takeLast(120).joinToString("|")
         }
         return newlyArrived
+    }
+
+    suspend fun consumeStandardPicturePresetMigration(): Boolean {
+        var shouldMigrate = false
+        context.dataStore.edit { prefs ->
+            if (prefs[Keys.STANDARD_PICTURE_PRESET_DEFAULT_V1] != true) {
+                prefs[Keys.STANDARD_PICTURE_PRESET_DEFAULT_V1] = true
+                shouldMigrate = true
+            }
+        }
+        return shouldMigrate
     }
 }

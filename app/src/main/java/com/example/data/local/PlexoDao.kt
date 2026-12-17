@@ -51,6 +51,9 @@ interface PlexoDao {
     @Query("DELETE FROM user_profiles WHERE id = :profileId")
     suspend fun deleteProfile(profileId: Long)
 
+    @Query("UPDATE user_profiles SET picturePreset = :preset")
+    suspend fun setAllProfilesPicturePreset(preset: String)
+
     // Catalog Media (Preserves Server Order)
     @Query("SELECT * FROM media_items WHERE serverId = :serverId ORDER BY serverOrder ASC, id ASC")
     fun observeMediaForServer(serverId: Long): Flow<List<MediaItemEntity>>

@@ -264,8 +264,6 @@ fun AppSettingsScreen(
     var pinVerifyError by remember { mutableStateOf<String?>(null) }
     var parentalMediaType by remember { mutableStateOf(MediaType.LIVE) }
     var expandedShortcutButton by remember { mutableStateOf<RemoteColorButton?>(null) }
-    var showPanelUrlDialog by remember { mutableStateOf(false) }
-    var panelUrlDraft by remember(controlPanelRemoteUrl) { mutableStateOf(controlPanelRemoteUrl) }
 
     val managedCategories = remember(fullCatalog, categoryConfigs, selectedCategoryMediaType) {
         CategoryOrderHelper.mergeCategoryConfigs(fullCatalog, categoryConfigs, selectedCategoryMediaType)
@@ -394,7 +392,7 @@ fun AppSettingsScreen(
                         Icons.Default.AutoAwesome,
                         Triple(
                             strings.settingsCategoryPicture,
-                            activeProfile?.picturePreset ?: PicturePreset.ULTRA_HDR.name,
+                            activeProfile?.picturePreset ?: PicturePreset.STANDARD.name,
                             goldAccent,
                         ),
                     ),
@@ -709,80 +707,7 @@ fun AppSettingsScreen(
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                 }
-                                OutlinedButton(
-                                    onClick = {
-                                        panelUrlDraft = controlPanelRemoteUrl
-                                        showPanelUrlDialog = true
-                                    },
-                                    border = BorderStroke(1.dp, ElectricSky.copy(alpha = 0.65f)),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(48.dp)
-                                        .rememberPageFocus("settings_control_panel_url_button", restoreSecKey, secFocusRequester, rememberSecFocus)
-                                        .tvFocusHighlight(RoundedCornerShape(24.dp))
-                                        .testTag("settings_control_panel_url_button"),
-                                ) {
-                                    Text(
-                                        text = if (controlPanelRemoteUrl.isBlank()) {
-                                            strings.openControlPanelAction
-                                        } else {
-                                            "${strings.openControlPanelAction}: $controlPanelRemoteUrl"
-                                        },
-                                        color = ElectricSky,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
                             }
-                        }
-
-                        if (showPanelUrlDialog) {
-                            AlertDialog(
-                                onDismissRequest = { showPanelUrlDialog = false },
-                                containerColor = MidnightSurface,
-                                title = {
-                                    Text(strings.panelUrlDialogTitle, color = TextPrimary, fontWeight = FontWeight.Bold)
-                                },
-                                text = {
-                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Text(
-                                            text = strings.controlPanelSubtitle,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = TextSecondary,
-                                        )
-                                        OutlinedTextField(
-                                            value = panelUrlDraft,
-                                            onValueChange = { panelUrlDraft = it },
-                                            singleLine = true,
-                                            placeholder = { Text("https://panel.example.com", color = TextSecondary) },
-                                            colors = OutlinedTextFieldDefaults.colors(
-                                                focusedBorderColor = ElectricSky,
-                                                unfocusedBorderColor = BorderSubtle,
-                                                focusedTextColor = TextPrimary,
-                                                unfocusedTextColor = TextPrimary,
-                                            ),
-                                            modifier = Modifier.fillMaxWidth(),
-                                        )
-                                    }
-                                },
-                                confirmButton = {
-                                    Button(
-                                        onClick = {
-                                            onSaveControlPanelRemoteUrl(panelUrlDraft.trim())
-                                            showPanelUrlDialog = false
-                                        },
-                                        colors = ButtonDefaults.buttonColors(containerColor = ElectricSky),
-                                    ) {
-                                        Text(strings.saveChangesLabel, color = ObsidianBlack, fontWeight = FontWeight.Bold)
-                                    }
-                                },
-                                dismissButton = {
-                                    TextButton(onClick = { showPanelUrlDialog = false }) {
-                                        Text(strings.cancelLabel, color = TextSecondary)
-                                    }
-                                },
-                            )
                         }
                     }
                 }
@@ -1490,7 +1415,7 @@ fun AppSettingsScreen(
             // 3B. Picture & HDR Enhancement Section
             if (activeSection == SettingsSection.PICTURE) {
             item(key = "settings_picture_hdr") {
-                val currentPreset = PicturePreset.entries.firstOrNull { it.name == activeProfile?.picturePreset } ?: PicturePreset.ULTRA_HDR
+                val currentPreset = PicturePreset.entries.firstOrNull { it.name == activeProfile?.picturePreset } ?: PicturePreset.STANDARD
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MidnightSurface),
                     border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.45f)),

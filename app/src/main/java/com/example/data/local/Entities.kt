@@ -52,7 +52,7 @@ data class UserProfileEntity(
     val defaultQuality: String = "AUTO",
     val defaultSubtitleLang: String = "ar",
     val defaultAudioLang: String = "ar",
-    val picturePreset: String = "ULTRA_SHARP_LIVE",
+    val picturePreset: String = "STANDARD",
     val defaultPlaybackSpeed: Float = 1.0f,
     val createdAt: Long = System.currentTimeMillis(),
     val profileMode: String = "ORIGINAL",

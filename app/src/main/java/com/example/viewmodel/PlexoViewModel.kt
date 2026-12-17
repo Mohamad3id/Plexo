@@ -628,7 +628,7 @@ class PlexoViewModel @JvmOverloads constructor(
         .stateIn(viewModelScope, SharingStarted.Eagerly, "")
 
     val controlPanelRemoteUrl: StateFlow<String> = repository.prefs.controlPanelRemoteUrl
-        .stateIn(viewModelScope, SharingStarted.Eagerly, "")
+        .stateIn(viewModelScope, SharingStarted.Eagerly, ControlPanelService.DEFAULT_CONTROL_PANEL_URL)
 
     val isPanelActivated: StateFlow<Boolean> = repository.prefs.isPanelActivated
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
@@ -652,8 +652,6 @@ class PlexoViewModel @JvmOverloads constructor(
     init {
         viewModelScope.launch {
             repository.prefs.ensureDeviceIdentity()
-        }
-        viewModelScope.launch {
             while (true) {
                 runCatching { performControlPanelHeartbeatAndPoll() }
                 delay(15_000L)
