@@ -338,6 +338,8 @@ data class WorldSportsEvent(
     val awayTeamId: String = "",
     val homeTeamName: String = "",
     val awayTeamName: String = "",
+    val homeTeamNameEn: String = "",
+    val awayTeamNameEn: String = "",
     val homeTeamLogo: String = "",
     val awayTeamLogo: String = "",
     val homeScore: String = "",

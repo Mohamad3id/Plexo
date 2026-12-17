@@ -41,20 +41,22 @@ object WeatherLocationService {
     @Volatile
     private var cachedGeoFetchedMs: Long = 0L
 
+    fun cachedTimezoneId(): String = cachedGeo?.timezone?.takeIf { it.isNotBlank() }.orEmpty()
+
     suspend fun fetchDeviceGeoSnapshot(forceRefresh: Boolean = false): DeviceGeoSnapshot? = withContext(Dispatchers.IO) {
         val existing = cachedGeo
         val now = System.currentTimeMillis()
         if (!forceRefresh && existing != null && (now - cachedGeoFetchedMs) < 30 * 60_000L) {
             return@withContext existing
         }
-        runCatching {
+        val primary = runCatching {
             val req = Request.Builder().url("https://ipwho.is/").get().build()
             client.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return@use null
                 val obj = json.parseToJsonElement(resp.body?.string().orEmpty()).jsonObject
                 val ok = obj["success"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() ?: true
                 if (!ok) return@use null
-                val snap = DeviceGeoSnapshot(
+                DeviceGeoSnapshot(
                     country = obj["country"]?.jsonPrimitive?.content.orEmpty().trim(),
                     countryCode = obj["country_code"]?.jsonPrimitive?.content.orEmpty().trim().uppercase(Locale.ROOT),
                     city = obj["city"]?.jsonPrimitive?.content.orEmpty().trim(),
@@ -63,11 +65,40 @@ object WeatherLocationService {
                     timezone = obj["timezone"]?.jsonObject?.get("id")?.jsonPrimitive?.content.orEmpty()
                         .ifBlank { java.util.TimeZone.getDefault().id },
                 )
-                cachedGeo = snap
-                cachedGeoFetchedMs = now
-                snap
             }
-        }.getOrNull() ?: existing
+        }.getOrNull()
+
+        val resolved = primary ?: runCatching {
+            val req = Request.Builder()
+                .url("https://ipapi.co/json/")
+                .header("User-Agent", "Plexo-Android/1.4")
+                .get()
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                val obj = json.parseToJsonElement(resp.body?.string().orEmpty()).jsonObject
+                val cityVal = obj["city"]?.jsonPrimitive?.content.orEmpty().trim()
+                val countryVal = obj["country_name"]?.jsonPrimitive?.content.orEmpty().trim()
+                val tzVal = obj["timezone"]?.jsonPrimitive?.content.orEmpty().trim()
+                if (cityVal.isBlank() && countryVal.isBlank() && tzVal.isBlank()) return@use null
+                DeviceGeoSnapshot(
+                    country = countryVal,
+                    countryCode = obj["country_code"]?.jsonPrimitive?.content.orEmpty().trim().uppercase(Locale.ROOT),
+                    city = cityVal,
+                    publicIp = obj["ip"]?.jsonPrimitive?.content.orEmpty().trim(),
+                    isp = obj["org"]?.jsonPrimitive?.content.orEmpty().trim(),
+                    timezone = tzVal.ifBlank { java.util.TimeZone.getDefault().id },
+                )
+            }
+        }.getOrNull()
+
+        if (resolved != null) {
+            cachedGeo = resolved
+            cachedGeoFetchedMs = now
+            resolved
+        } else {
+            existing
+        }
     }
 
     suspend fun fetchLiveWeatherAndLocation(context: Context): WeatherInfo? = withContext(Dispatchers.IO) {
@@ -108,6 +139,7 @@ object WeatherLocationService {
 
         // 2) IP geolocation lookup (reliable on Android TV, Fire TV, Ethernet & phones without GPS)
         if (lat == null || lon == null || city.isBlank()) {
+            var geoOk = false
             runCatching {
                 val req = Request.Builder().url("https://ipwho.is/").get().build()
                 client.newCall(req).execute().use { resp ->
@@ -115,12 +147,51 @@ object WeatherLocationService {
                         val obj = json.parseToJsonElement(resp.body?.string().orEmpty()).jsonObject
                         val ok = obj["success"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() ?: true
                         if (ok) {
+                            geoOk = true
                             if (lat == null) lat = obj["latitude"]?.jsonPrimitive?.doubleOrNull
                             if (lon == null) lon = obj["longitude"]?.jsonPrimitive?.doubleOrNull
                             if (city.isBlank()) city = obj["city"]?.jsonPrimitive?.content.orEmpty()
                             if (country.isBlank()) country = obj["country"]?.jsonPrimitive?.content.orEmpty()
                             val ipTz = obj["timezone"]?.jsonObject?.get("id")?.jsonPrimitive?.content.orEmpty()
                             if (ipTz.isNotBlank()) detectedTimezoneId = ipTz
+                            cachedGeo = DeviceGeoSnapshot(
+                                country = country,
+                                countryCode = obj["country_code"]?.jsonPrimitive?.content.orEmpty().trim().uppercase(Locale.ROOT),
+                                city = city,
+                                publicIp = obj["ip"]?.jsonPrimitive?.content.orEmpty().trim(),
+                                isp = obj["connection"]?.jsonObject?.get("isp")?.jsonPrimitive?.content.orEmpty().trim(),
+                                timezone = detectedTimezoneId,
+                            )
+                            cachedGeoFetchedMs = System.currentTimeMillis()
+                        }
+                    }
+                }
+            }
+            if (!geoOk) {
+                runCatching {
+                    val req = Request.Builder()
+                        .url("https://ipapi.co/json/")
+                        .header("User-Agent", "Plexo-Android/1.4")
+                        .get()
+                        .build()
+                    client.newCall(req).execute().use { resp ->
+                        if (resp.isSuccessful) {
+                            val obj = json.parseToJsonElement(resp.body?.string().orEmpty()).jsonObject
+                            if (lat == null) lat = obj["latitude"]?.jsonPrimitive?.doubleOrNull
+                            if (lon == null) lon = obj["longitude"]?.jsonPrimitive?.doubleOrNull
+                            if (city.isBlank()) city = obj["city"]?.jsonPrimitive?.content.orEmpty()
+                            if (country.isBlank()) country = obj["country_name"]?.jsonPrimitive?.content.orEmpty()
+                            val ipTz = obj["timezone"]?.jsonPrimitive?.content.orEmpty()
+                            if (ipTz.isNotBlank()) detectedTimezoneId = ipTz
+                            cachedGeo = DeviceGeoSnapshot(
+                                country = country,
+                                countryCode = obj["country_code"]?.jsonPrimitive?.content.orEmpty().trim().uppercase(Locale.ROOT),
+                                city = city,
+                                publicIp = obj["ip"]?.jsonPrimitive?.content.orEmpty().trim(),
+                                isp = obj["org"]?.jsonPrimitive?.content.orEmpty().trim(),
+                                timezone = detectedTimezoneId,
+                            )
+                            cachedGeoFetchedMs = System.currentTimeMillis()
                         }
                     }
                 }

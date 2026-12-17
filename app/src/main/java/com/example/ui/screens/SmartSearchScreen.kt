@@ -86,6 +86,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.ai.GeminiMatchedRecommendation
+import com.example.data.network.ImdbArabicMetadataFetcher
 import com.example.data.translation.LocalMetadataTranslator
 import com.example.data.translation.LocalMetadataTranslator.Companion.PreparedCatalogSearchIndex
 import com.example.data.translation.LocalMetadataTranslator.Companion.PreparedPersonDoc
@@ -502,6 +503,47 @@ fun SmartSearchScreen(
         filteredItems = matchedItems
         peopleList = matchedPeople
         isSearchingServer = false
+
+        // Live online IMDb/Wikipedia title & actor cross-resolution when local quick-search hits < 6 items
+        if (!searchByPeople && cleanQuery.length >= 3 && matchedItems.size < 6 && catalog.isNotEmpty() && selectedMediaTypeFilter != MediaType.LIVE) {
+            delay(280)
+            isSearchingServer = true
+            val onlineCandidates = runCatching {
+                ImdbArabicMetadataFetcher.searchSmartCinemaTitles(cleanQuery, selectedMediaTypeFilter)
+            }.getOrDefault(emptyList())
+            if (onlineCandidates.isNotEmpty()) {
+                val boosted = withContext(Dispatchers.Default) {
+                    val existingIds = HashSet<String>(matchedItems.size * 2)
+                    val existingGroups = HashSet<String>(matchedItems.size * 2)
+                    matchedItems.forEach {
+                        existingIds.add(it.id)
+                        existingGroups.add(it.groupKey)
+                    }
+                    val normalizedOnlineTitles = onlineCandidates
+                        .map { ImdbArabicMetadataFetcher.cleanMediaQueryTitle(it.title).lowercase() }
+                        .filter { it.length >= 3 }
+                    val extras = ArrayList<MediaItem>(24)
+                    for (item in catalog) {
+                        if (item.id in existingIds || item.groupKey in existingGroups) continue
+                        if (selectedMediaTypeFilter != null && item.type != selectedMediaTypeFilter) continue
+                        if (item.type == MediaType.LIVE) continue
+                        val cleanT = ImdbArabicMetadataFetcher.cleanMediaQueryTitle(item.originalTitle.ifBlank { item.title }).lowercase()
+                        val cleanAlt = ImdbArabicMetadataFetcher.cleanMediaQueryTitle(item.title).lowercase()
+                        val hitsOnline = normalizedOnlineTitles.any { cand ->
+                            cleanT == cand || cleanAlt == cand ||
+                                (cand.length >= 5 && (cleanT.contains(cand) || cleanAlt.contains(cand)))
+                        }
+                        if (hitsOnline && existingGroups.add(item.groupKey)) {
+                            extras.add(item)
+                            if (extras.size >= 24) break
+                        }
+                    }
+                    if (extras.isEmpty()) matchedItems else (matchedItems + extras).take(120)
+                }
+                filteredItems = boosted
+            }
+            isSearchingServer = false
+        }
     }
 
     val activeFilterCount = remember(selectedMediaTypeFilter, selectedOrigin, selectedGenre, selectedYearFilter, minRating) {
@@ -1206,35 +1248,6 @@ private fun GeminiAiSearchConversationPane(
     }
 
     Column(modifier = modifier.fillMaxWidth()) {
-        Surface(
-            color = RoyalGold.copy(alpha = 0.12f),
-            border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.55f)),
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp)
-                .testTag("ai_firebase_notice_banner"),
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Default.ErrorOutline,
-                    contentDescription = null,
-                    tint = RoyalGold,
-                    modifier = Modifier.size(18.dp),
-                )
-                Text(
-                    text = strings.aiSearchRequiresFirebaseNotice,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = RoyalGold,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-
         LazyColumn(
             state = chatListState,
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),

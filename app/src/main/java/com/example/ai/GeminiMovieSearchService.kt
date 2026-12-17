@@ -42,8 +42,7 @@ data class GeminiMatchedRecommendation(
 )
 
 /**
- * Single abstraction for conversational cinema recommendations.
- * Backed by [PlaceholderAiRepository] while Firebase AI Logic is disabled.
+ * Single abstraction for conversational cinema recommendations backed by the connected server catalog.
  */
 interface AiRepository {
     suspend fun askMovieAssistant(
@@ -55,160 +54,257 @@ interface AiRepository {
 }
 
 /**
- * Placeholder implementation returning clearly labeled sample movie & series
- * suggestions filtered from the user's loaded catalog and curated samples.
+ * Real server-backed Smart Search engine combining bilingual NLP intent parsing,
+ * multi-token catalog scoring, synopsis/genre matching, and live IMDb/Wikidata title & actor
+ * cross-resolution against playable items on the user's connected IPTV server.
  */
-class PlaceholderAiRepository : AiRepository {
+class ServerSmartAiRepository : AiRepository {
     override suspend fun askMovieAssistant(
         userPrompt: String,
         history: List<AiConversationTurn>,
         catalog: List<MediaItem>,
         isArabic: Boolean,
-    ): GeminiRecommendationResult = withContext(Dispatchers.Default) {
+    ): GeminiRecommendationResult {
         val cleanPrompt = userPrompt.trim()
-        val compiled = LocalMetadataTranslator.compileSearchQuery(cleanPrompt)
-        val vodCatalog = catalog.filter { it.type == MediaType.MOVIE || it.type == MediaType.SERIES }
+        if (catalog.isEmpty()) {
+            val emptyReply = if (isArabic) {
+                "لا توجد أفلام أو مسلسلات محملة من السيرفر حالياً. تأكد من الاتصال بالسيرفر أو قم بتحديث القوائم أولاً."
+            } else {
+                "No movies, series, or channels are currently loaded from your server. Connect or refresh your server catalog first."
+            }
+            return GeminiRecommendationResult(
+                reply = emptyReply,
+                recommendations = emptyList(),
+                rawJson = "",
+                isPlaceholder = false,
+            )
+        }
 
+        val promptNorm = LocalMetadataTranslator.normalizeArabic(cleanPrompt)
         val promptLower = cleanPrompt.lowercase()
-        val wantsSeries = "مسلسل" in promptLower || "series" in promptLower || "show" in promptLower
-        val wantsMovie = "فيلم" in promptLower || "movie" in promptLower || "film" in promptLower
+        val wantsSeries = "مسلسل" in promptNorm || "حلقات" in promptNorm || "series" in promptLower || "show" in promptLower
+        val wantsMovie = "فيلم" in promptNorm || "افلام" in promptNorm || "movie" in promptLower || "film" in promptLower
+        val wantsLive = "قناه" in promptNorm || "قنوات" in promptNorm || "بث مباشر" in promptNorm || "channel" in promptLower || "live" in promptLower
 
-        val catalogMatches = vodCatalog
-            .asSequence()
-            .filter { item ->
-                val matchesType = when {
-                    wantsSeries && !wantsMovie -> item.type == MediaType.SERIES
-                    wantsMovie && !wantsSeries -> item.type == MediaType.MOVIE
-                    else -> true
+        val targetType: MediaType? = when {
+            wantsLive && !wantsMovie && !wantsSeries -> MediaType.LIVE
+            wantsSeries && !wantsMovie -> MediaType.SERIES
+            wantsMovie && !wantsSeries -> MediaType.MOVIE
+            else -> null
+        }
+
+        val compiled = LocalMetadataTranslator.compileSearchQuery(cleanPrompt)
+        val coreKeywords = LocalMetadataTranslator.extractCoreKeywords(cleanPrompt)
+        val inferredGenres = LocalMetadataTranslator.inferGenresFromText(cleanPrompt, targetArabic = false)
+
+        val scopedCatalog = withContext(Dispatchers.Default) {
+            when (targetType) {
+                MediaType.LIVE -> catalog.filter { it.type == MediaType.LIVE }
+                MediaType.SERIES -> catalog.filter { it.type == MediaType.SERIES }
+                MediaType.MOVIE -> catalog.filter { it.type == MediaType.MOVIE }
+                null -> catalog.filter { it.type == MediaType.MOVIE || it.type == MediaType.SERIES }
+                    .ifEmpty { catalog }
+            }
+        }
+
+        val docs = withContext(Dispatchers.Default) {
+            LocalMetadataTranslator.prepareSearchIndex(scopedCatalog)
+        }
+
+        // 1. Direct bilingual + multi-token scoring against server items
+        val scoredMap = LinkedHashMap<String, Pair<MediaItem, Double>>()
+        withContext(Dispatchers.Default) {
+            for (doc in docs) {
+                val item = doc.item
+                var s = compiled.scorePrepared(doc).toDouble()
+                if (inferredGenres.isNotEmpty()) {
+                    val catLower = item.categoryName.lowercase()
+                    val genreHits = inferredGenres.count { g ->
+                        val gLow = g.lowercase()
+                        item.genres.any { it.equals(g, ignoreCase = true) } ||
+                            catLower.contains(gLow) ||
+                            doc.normText.contains(LocalMetadataTranslator.normalizeArabic(LocalMetadataTranslator.translateLabel(g, true)))
+                    }
+                    if (genreHits > 0) {
+                        s += genreHits * 130.0
+                    }
                 }
-                matchesType && compiled.matchesItem(item)
-            }
-            .sortedByDescending { it.rating * 10.0 + (it.year / 100.0) }
-            .distinctBy { it.groupKey }
-            .take(4)
-            .toList()
-
-        val recommendations: List<GeminiTitleRecommendation> = if (catalogMatches.isNotEmpty()) {
-            catalogMatches.map { item ->
-                val displayGenres = LocalMetadataTranslator.translateGenres(item.genres, isArabic)
-                    .ifEmpty { listOfNotNull(item.categoryName.takeIf { it.isNotBlank() }) }
-                    .joinToString(", ")
-                GeminiTitleRecommendation(
-                    title = item.originalTitle.ifBlank { item.title },
-                    alternateTitle = if (isArabic) item.title else "",
-                    year = item.year,
-                    mediaType = if (item.type == MediaType.SERIES) "SERIES" else "MOVIE",
-                    reason = if (isArabic) {
-                        "اقتراح تجريبي مطابق لطلبك من مكتبة السيرفر المتوفرة."
-                    } else {
-                        "Sample suggestion matched locally from your server catalog."
-                    },
-                    actors = item.cast.joinToString(", "),
-                    genres = displayGenres,
-                    ratingHint = item.rating.takeIf { it > 0.0 }?.let { "$it/10" }.orEmpty(),
-                )
-            }
-        } else {
-            buildSampleCinemaRecommendations(cleanPrompt, wantsSeries && !wantsMovie, isArabic)
-        }
-
-        val reply = if (isArabic) {
-            if (catalogMatches.isNotEmpty()) {
-                "[استجابة نموذجية تجريبية — تتطلب ميزة Gemini تفعيل Firebase]\nإليك ${recommendations.size} اقتراحات تجريبية من مكتبتك لطلبك «$cleanPrompt»:"
-            } else {
-                "[استجابة نموذجية تجريبية — تتطلب ميزة Gemini تفعيل Firebase]\nإليك أمثلة سينمائية تجريبية قريبة من طلبك «$cleanPrompt»:"
-            }
-        } else {
-            if (catalogMatches.isNotEmpty()) {
-                "[Sample Placeholder Response — Firebase Required for Gemini AI]\nHere are ${recommendations.size} sample picks from your library for \"$cleanPrompt\":"
-            } else {
-                "[Sample Placeholder Response — Firebase Required for Gemini AI]\nHere are curated sample suggestions related to \"$cleanPrompt\":"
+                if (compiled.ratingQuery != null && item.rating > 0.0 && item.rating < compiled.ratingQuery) {
+                    s = 0.0
+                } else if (s > 0.0) {
+                    s += item.rating * 6.0 + (item.year / 400.0)
+                }
+                if (s > 0.0) {
+                    val existing = scoredMap[item.groupKey]
+                    if (existing == null || s > existing.second) {
+                        scoredMap[item.groupKey] = item to s
+                    }
+                }
             }
         }
 
-        GeminiRecommendationResult(
+        // 2. If few direct matches (e.g., actor not yet enriched in Xtream or Arabic movie title),
+        // resolve via live IMDb/Wikipedia APIs and match against playable server titles.
+        if (scoredMap.size < 6 && coreKeywords.isNotEmpty() && targetType != MediaType.LIVE) {
+            val subjectQueries = buildList {
+                add(coreKeywords.joinToString(" "))
+                if (coreKeywords.size >= 2) {
+                    coreKeywords.forEach { if (it.length >= 3) add(it) }
+                }
+            }.distinct().take(3)
+
+            val onlineCandidates = mutableListOf<com.example.data.network.ImdbSuggestionCandidate>()
+            for (q in subjectQueries) {
+                val found = runCatching {
+                    ImdbArabicMetadataFetcher.searchSmartCinemaTitles(q, targetType)
+                }.getOrDefault(emptyList())
+                onlineCandidates += found
+                if (onlineCandidates.size >= 15) break
+            }
+
+            if (onlineCandidates.isNotEmpty()) {
+                withContext(Dispatchers.Default) {
+                    val candNormalized = onlineCandidates.map { cand ->
+                        val normTitle = normalizeTitleForMatch(cand.title)
+                        val normActors = cand.actors.map { LocalMetadataTranslator.normalizeArabic(it) }
+                        Triple(cand, normTitle, normActors)
+                    }
+                    for (doc in docs) {
+                        val item = doc.item
+                        if (compiled.ratingQuery != null && item.rating > 0.0 && item.rating < compiled.ratingQuery) continue
+                        val itemTitleNorm = normalizeTitleForMatch(item.originalTitle.ifBlank { item.title })
+                        val itemAltNorm = normalizeTitleForMatch(item.title)
+                        for ((cand, candNorm, candActors) in candNormalized) {
+                            if (candNorm.length < 3) continue
+                            val titleMatch = itemTitleNorm == candNorm ||
+                                itemAltNorm == candNorm ||
+                                (candNorm.length >= 5 && (itemTitleNorm.contains(candNorm) || itemAltNorm.contains(candNorm)))
+                            val actorHitInDoc = candActors.any { act -> act.length >= 4 && (doc.lowerText.contains(act) || doc.normText.contains(act)) }
+                            if (titleMatch || actorHitInDoc) {
+                                val boost = when {
+                                    itemTitleNorm == candNorm || itemAltNorm == candNorm -> 420.0
+                                    titleMatch -> 260.0
+                                    else -> 190.0
+                                } + (if (cand.year > 1900 && item.year == cand.year) 40.0 else 0.0) + item.rating * 5.0
+                                val cur = scoredMap[item.groupKey]
+                                if (cur == null || boost > cur.second) {
+                                    scoredMap[item.groupKey] = item to boost
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Sort top real server matches
+        val topMatches = scoredMap.values
+            .sortedByDescending { it.second }
+            .map { it.first }
+            .take(8)
+
+        val recommendations = topMatches.map { item ->
+            val displayGenres = LocalMetadataTranslator.resolveCardGenreBadges(item, isArabic)
+                .ifEmpty { listOfNotNull(item.categoryName.takeIf { it.isNotBlank() }) }
+                .joinToString(if (isArabic) "، " else ", ")
+            val reasonText = buildServerMatchReason(item, inferredGenres, compiled.ratingQuery, isArabic)
+            val displayActors = if (item.cast.isNotEmpty()) {
+                item.cast.take(3).joinToString(if (isArabic) "، " else ", ") {
+                    LocalMetadataTranslator.translateBilingualName(it, isArabic).substringBefore(" (")
+                }
+            } else ""
+            val titleMain = item.originalTitle.ifBlank { item.title }
+            val titleAlt = if (item.title != titleMain) item.title else ""
+            GeminiTitleRecommendation(
+                title = titleMain,
+                alternateTitle = titleAlt,
+                year = item.year,
+                mediaType = when (item.type) {
+                    MediaType.SERIES -> "SERIES"
+                    MediaType.LIVE -> "LIVE"
+                    MediaType.MOVIE -> "MOVIE"
+                },
+                reason = reasonText,
+                actors = displayActors,
+                genres = displayGenres,
+                ratingHint = item.rating.takeIf { it > 0.0 }?.let { String.format(java.util.Locale.US, "%.1f/10", it) }.orEmpty(),
+            )
+        }
+
+        val reply = if (recommendations.isNotEmpty()) {
+            if (isArabic) {
+                "تم العثور على ${recommendations.size} نتائج حقيقية متوفرة الآن في السيرفر لطلبك «$cleanPrompt»:"
+            } else {
+                "Found ${recommendations.size} live playable matches on your server for \"$cleanPrompt\":"
+            }
+        } else {
+            if (isArabic) {
+                "لم أجد عملاً مطابقاً تماماً لـ «$cleanPrompt» داخل مكتبة السيرفر الحالية (${scopedCatalog.size} عنصر). جرّب اسم فيلم أو ممثل أو تصنيفاً آخر."
+            } else {
+                "No exact match found for \"$cleanPrompt\" inside your current server library (${scopedCatalog.size} items). Try another title, actor, or genre."
+            }
+        }
+
+        return GeminiRecommendationResult(
             reply = reply,
             recommendations = recommendations,
             rawJson = "",
-            isPlaceholder = true,
+            isPlaceholder = false,
         )
     }
 
-    private fun buildSampleCinemaRecommendations(
-        prompt: String,
-        preferSeries: Boolean,
+    private fun buildServerMatchReason(
+        item: MediaItem,
+        inferredGenres: List<String>,
+        ratingThreshold: Double?,
         isArabic: Boolean,
-    ): List<GeminiTitleRecommendation> {
-        val samplePool = listOf(
-            GeminiTitleRecommendation(
-                title = "Top Gun: Maverick",
-                alternateTitle = "توب غن: مافريك",
-                year = 2022,
-                mediaType = "MOVIE",
-                reason = if (isArabic) "مثال تجريبي لفيلم أكشن وتشويق بتقييم مرتفع." else "Sample pick for high-rated action and suspense.",
-                actors = "Tom Cruise, Miles Teller, Jennifer Connelly",
-                genres = if (isArabic) "أكشن، دراما" else "Action, Drama",
-                ratingHint = "8.2/10",
-            ),
-            GeminiTitleRecommendation(
-                title = "Inception",
-                alternateTitle = "استهلال",
-                year = 2010,
-                mediaType = "MOVIE",
-                reason = if (isArabic) "مثال تجريبي لفيلم خيال علمي وغموض." else "Sample pick for sci-fi mystery and thriller.",
-                actors = "Leonardo DiCaprio, Joseph Gordon-Levitt, Tom Hardy",
-                genres = if (isArabic) "خيال علمي، أكشن، غموض" else "Sci-Fi, Action, Mystery",
-                ratingHint = "8.8/10",
-            ),
-            GeminiTitleRecommendation(
-                title = "Shutter Island",
-                alternateTitle = "جزيرة شاتر",
-                year = 2010,
-                mediaType = "MOVIE",
-                reason = if (isArabic) "مثال تجريبي لإثارة نفسية وغموض." else "Sample pick for psychological thriller and mystery.",
-                actors = "Leonardo DiCaprio, Mark Ruffalo, Ben Kingsley",
-                genres = if (isArabic) "غموض، إثارة، رعب نفسي" else "Mystery, Thriller",
-                ratingHint = "8.2/10",
-            ),
-            GeminiTitleRecommendation(
-                title = "Severance",
-                alternateTitle = "الفصل",
-                year = 2022,
-                mediaType = "SERIES",
-                reason = if (isArabic) "مثال تجريبي لمسلسل غموض ودراما مشوق." else "Sample pick for a gripping mystery drama series.",
-                actors = "Adam Scott, Britt Lower, John Turturro",
-                genres = if (isArabic) "دراما، غموض، خيال علمي" else "Drama, Mystery, Sci-Fi",
-                ratingHint = "8.7/10",
-            ),
-            GeminiTitleRecommendation(
-                title = "Dark",
-                alternateTitle = "دارك",
-                year = 2017,
-                mediaType = "SERIES",
-                reason = if (isArabic) "مثال تجريبي لمسلسل غموض وخيال علمي مترابط." else "Sample pick for intricate mystery sci-fi series.",
-                actors = "Louis Hofmann, Lisa Vicari",
-                genres = if (isArabic) "غموض، دراما، خيال علمي" else "Mystery, Drama, Sci-Fi",
-                ratingHint = "8.7/10",
-            ),
-        )
-        val filtered = if (preferSeries) {
-            samplePool.filter { it.mediaType == "SERIES" }
-        } else {
-            val lower = prompt.lowercase()
-            val prioritized = samplePool.filter { rec ->
-                lower.contains("cruise") && rec.actors.contains("Cruise", ignoreCase = true) ||
-                    lower.contains("كروز") && rec.actors.contains("Cruise", ignoreCase = true) ||
-                    lower.contains("dicaprio") && rec.actors.contains("DiCaprio", ignoreCase = true) ||
-                    lower.contains("كابريو") && rec.actors.contains("DiCaprio", ignoreCase = true)
-            }
-            prioritized.ifEmpty { samplePool.take(3) }
+    ): String {
+        val parts = mutableListOf<String>()
+        if (item.categoryName.isNotBlank()) {
+            parts += if (isArabic) "القسم: ${item.categoryName}" else "Category: ${item.categoryName}"
         }
-        return filtered.take(3)
+        if (ratingThreshold != null && item.rating >= ratingThreshold) {
+            parts += if (isArabic) "بتقييم مرتفع ★ ${String.format(java.util.Locale.US, "%.1f", item.rating)}" else "Rated ★ ${String.format(java.util.Locale.US, "%.1f", item.rating)}"
+        } else if (inferredGenres.isNotEmpty()) {
+            val gText = LocalMetadataTranslator.translateGenres(inferredGenres, isArabic).joinToString(if (isArabic) "، " else ", ")
+            parts += if (isArabic) "يطابق تصنيف $gText" else "Matches $gText"
+        }
+        if (item.qualityLabel.isNotBlank()) {
+            parts += item.qualityLabel
+        }
+        return parts.joinToString(" • ").ifBlank {
+            if (isArabic) "متوفر للمشاهدة الآن من السيرفر" else "Available to stream directly from your server"
+        }
+    }
+
+    private fun normalizeTitleForMatch(raw: String): String {
+        if (raw.isBlank()) return ""
+        return ImdbArabicMetadataFetcher.cleanMediaQueryTitle(raw)
+            .lowercase()
+            .replace(Regex("[\\p{Punct}]+"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
     }
 }
 
+class PlaceholderAiRepository : AiRepository {
+    private val delegate = ServerSmartAiRepository()
+
+    override suspend fun askMovieAssistant(
+        userPrompt: String,
+        history: List<AiConversationTurn>,
+        catalog: List<MediaItem>,
+        isArabic: Boolean,
+    ): GeminiRecommendationResult = delegate.askMovieAssistant(
+        userPrompt = userPrompt,
+        history = history,
+        catalog = catalog,
+        isArabic = isArabic,
+    )
+}
+
 object GeminiMovieSearchService {
-    var activeRepository: AiRepository = PlaceholderAiRepository()
+    var activeRepository: AiRepository = ServerSmartAiRepository()
 
     suspend fun askMovieAssistant(
         userPrompt: String,
@@ -227,26 +323,42 @@ object GeminiMovieSearchService {
         catalog: List<MediaItem>,
     ): List<GeminiMatchedRecommendation> {
         if (recommendations.isEmpty()) return emptyList()
-        val vodCatalog = catalog.filter { it.type == MediaType.MOVIE || it.type == MediaType.SERIES }
-        if (vodCatalog.isEmpty()) {
+        if (catalog.isEmpty()) {
             return recommendations.map { GeminiMatchedRecommendation(it, null) }
         }
         return recommendations.map { rec ->
-            val targetType = if (rec.mediaType == "SERIES") MediaType.SERIES else MediaType.MOVIE
+            val targetType = when (rec.mediaType.uppercase()) {
+                "SERIES" -> MediaType.SERIES
+                "LIVE" -> MediaType.LIVE
+                else -> MediaType.MOVIE
+            }
+            val candidatePool = if (targetType == MediaType.LIVE) {
+                catalog.filter { it.type == MediaType.LIVE }
+            } else {
+                catalog.filter { it.type == MediaType.MOVIE || it.type == MediaType.SERIES }
+            }
             val normPrimary = normalizeTitleForMatch(rec.title)
             val normAlt = normalizeTitleForMatch(rec.alternateTitle)
+            val arPrimary = LocalMetadataTranslator.normalizeArabic(rec.title)
+            val arAlt = LocalMetadataTranslator.normalizeArabic(rec.alternateTitle)
 
             var bestItem: MediaItem? = null
             var bestScore = 0
-            for (item in vodCatalog) {
+            for (item in candidatePool) {
                 val itemNormTitle = normalizeTitleForMatch(item.title)
                 val itemNormOriginal = normalizeTitleForMatch(item.originalTitle)
+                val itemArTitle = LocalMetadataTranslator.normalizeArabic(item.title)
+                val itemArOriginal = LocalMetadataTranslator.normalizeArabic(item.originalTitle)
                 var score = 0
 
                 if (normPrimary.isNotBlank() && (itemNormTitle == normPrimary || itemNormOriginal == normPrimary)) {
                     score += 120
                 } else if (normAlt.isNotBlank() && (itemNormTitle == normAlt || itemNormOriginal == normAlt)) {
                     score += 110
+                } else if (arPrimary.isNotBlank() && (itemArTitle == arPrimary || itemArOriginal == arPrimary)) {
+                    score += 115
+                } else if (arAlt.isNotBlank() && (itemArTitle == arAlt || itemArOriginal == arAlt)) {
+                    score += 105
                 } else if (normPrimary.length >= 4 && (itemNormTitle.contains(normPrimary) || itemNormOriginal.contains(normPrimary))) {
                     score += 70
                 } else if (normAlt.length >= 4 && (itemNormTitle.contains(normAlt) || itemNormOriginal.contains(normAlt))) {

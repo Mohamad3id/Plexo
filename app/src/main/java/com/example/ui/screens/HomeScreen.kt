@@ -983,6 +983,7 @@ fun HomeScreen(
                                                 TeamLogoBadge(
                                                     logoUrl = team.logoUrl,
                                                     teamName = team.displayName(strings.isArabic),
+                                                    lookupName = team.teamName,
                                                     size = 26.dp,
                                                     sportSlug = team.sportSlug,
                                                     teamId = team.teamId,
@@ -1303,9 +1304,10 @@ fun HomeScreen(
                                         }
                                         val hasMatchupTeams = event.homeTeamName.isNotBlank() && event.awayTeamName.isNotBlank()
                                         val homeFollowTeam = if (event.homeTeamName.isNotBlank()) {
+                                            val homeEn = event.homeTeamNameEn.ifBlank { event.homeTeamName }
                                             FollowedTeam(
-                                                teamId = event.homeTeamId.ifBlank { "name_${event.homeTeamName.lowercase(Locale.ROOT)}" },
-                                                teamName = event.homeTeamName,
+                                                teamId = event.homeTeamId.ifBlank { "name_${homeEn.lowercase(Locale.ROOT)}" },
+                                                teamName = homeEn,
                                                 teamNameAr = event.homeTeamName,
                                                 logoUrl = event.homeTeamLogo,
                                                 sportSlug = event.sportSlug.ifBlank { "soccer" },
@@ -1314,9 +1316,10 @@ fun HomeScreen(
                                             )
                                         } else null
                                         val awayFollowTeam = if (event.awayTeamName.isNotBlank()) {
+                                            val awayEn = event.awayTeamNameEn.ifBlank { event.awayTeamName }
                                             FollowedTeam(
-                                                teamId = event.awayTeamId.ifBlank { "name_${event.awayTeamName.lowercase(Locale.ROOT)}" },
-                                                teamName = event.awayTeamName,
+                                                teamId = event.awayTeamId.ifBlank { "name_${awayEn.lowercase(Locale.ROOT)}" },
+                                                teamName = awayEn,
                                                 teamNameAr = event.awayTeamName,
                                                 logoUrl = event.awayTeamLogo,
                                                 sportSlug = event.sportSlug.ifBlank { "soccer" },
@@ -1409,6 +1412,7 @@ fun HomeScreen(
                                                                 TeamLogoBadge(
                                                                     logoUrl = event.homeTeamLogo,
                                                                     teamName = event.homeTeamName,
+                                                                    lookupName = event.homeTeamNameEn,
                                                                     size = 38.dp,
                                                                     sportSlug = event.sportSlug,
                                                                     teamId = event.homeTeamId,
@@ -1425,7 +1429,7 @@ fun HomeScreen(
                                                             }
                                                         }
 
-                                                        // Center Score / VS
+                                                        // Center Score / VS & Local Kick-off Clock
                                                         Column(
                                                             horizontalAlignment = Alignment.CenterHorizontally,
                                                             modifier = Modifier.padding(horizontal = 6.dp),
@@ -1437,6 +1441,27 @@ fun HomeScreen(
                                                                 color = RoyalGold,
                                                                 fontWeight = FontWeight.ExtraBold,
                                                             )
+                                                            val kickOffClock = remember(event.startTimeMs, weatherInfo?.timezoneId) {
+                                                                WorldSportsService.formatKickOffClock(
+                                                                    startTimeMs = event.startTimeMs,
+                                                                    timezoneId = weatherInfo?.timezoneId.orEmpty(),
+                                                                )
+                                                            }
+                                                            if (kickOffClock.isNotBlank() && !event.isCompleted) {
+                                                                Spacer(modifier = Modifier.height(2.dp))
+                                                                Surface(
+                                                                    color = if (event.isLiveNow) PlexoCrimson.copy(alpha = 0.22f) else ElectricSky.copy(alpha = 0.16f),
+                                                                    shape = RoundedCornerShape(6.dp),
+                                                                ) {
+                                                                    Text(
+                                                                        text = kickOffClock,
+                                                                        style = MaterialTheme.typography.labelSmall,
+                                                                        color = if (event.isLiveNow) PlexoCrimson else ElectricSky,
+                                                                        fontWeight = FontWeight.Bold,
+                                                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                                                                    )
+                                                                }
+                                                            }
                                                         }
 
                                                         // Away Club (Directly D-pad focusable for Stats, Schedule & Results)
@@ -1464,6 +1489,7 @@ fun HomeScreen(
                                                                 TeamLogoBadge(
                                                                     logoUrl = event.awayTeamLogo,
                                                                     teamName = event.awayTeamName,
+                                                                    lookupName = event.awayTeamNameEn,
                                                                     size = 38.dp,
                                                                     sportSlug = event.sportSlug,
                                                                     teamId = event.awayTeamId,
@@ -2517,6 +2543,7 @@ private fun SportsEventBroadcastersDialog(
                         TeamLogoBadge(
                             logoUrl = event.homeTeamLogo,
                             teamName = event.homeTeamName,
+                            lookupName = event.homeTeamNameEn,
                             size = 38.dp,
                             sportSlug = event.sportSlug,
                             teamId = event.homeTeamId,
@@ -2524,6 +2551,7 @@ private fun SportsEventBroadcastersDialog(
                         TeamLogoBadge(
                             logoUrl = event.awayTeamLogo,
                             teamName = event.awayTeamName,
+                            lookupName = event.awayTeamNameEn,
                             size = 38.dp,
                             sportSlug = event.sportSlug,
                             teamId = event.awayTeamId,
@@ -2751,15 +2779,18 @@ private fun TeamLogoBadge(
     logoUrl: String,
     size: androidx.compose.ui.unit.Dp,
     teamName: String = "",
+    lookupName: String = "",
     sportSlug: String = "soccer",
     teamId: String = "",
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val staticFallback = remember(teamName, sportSlug, teamId) {
-        com.example.data.network.WorldSportsService.resolveTeamCrest(teamName, sportSlug, teamId)
+    val effectiveLookup = lookupName.ifBlank { teamName }
+    val staticFallback = remember(effectiveLookup, teamName, sportSlug, teamId) {
+        com.example.data.network.WorldSportsService.resolveTeamCrest(effectiveLookup, sportSlug, teamId)
+            .ifBlank { com.example.data.network.WorldSportsService.resolveTeamCrest(teamName, sportSlug, teamId) }
     }
-    var asyncFallback by remember(teamName, sportSlug, teamId) { mutableStateOf("") }
+    var asyncFallback by remember(effectiveLookup, sportSlug, teamId) { mutableStateOf("") }
     var candidateIdx by remember(logoUrl, staticFallback, asyncFallback) { mutableIntStateOf(0) }
 
     val candidates = remember(logoUrl, staticFallback, asyncFallback) {
@@ -2770,10 +2801,10 @@ private fun TeamLogoBadge(
     }
     val activeUrl = candidates.getOrNull(candidateIdx).orEmpty()
 
-    LaunchedEffect(logoUrl, staticFallback, candidateIdx, candidates.size, teamName, sportSlug, teamId) {
+    LaunchedEffect(logoUrl, staticFallback, candidateIdx, candidates.size, effectiveLookup, sportSlug, teamId) {
         val exhaustedStatic = activeUrl.isBlank() || candidateIdx >= candidates.size
-        if (exhaustedStatic && asyncFallback.isBlank() && teamName.isNotBlank()) {
-            val fetched = com.example.data.network.WorldSportsService.resolveOrFetchTeamCrest(teamName, sportSlug, teamId)
+        if (exhaustedStatic && asyncFallback.isBlank() && effectiveLookup.isNotBlank()) {
+            val fetched = com.example.data.network.WorldSportsService.resolveOrFetchTeamCrest(effectiveLookup, sportSlug, teamId)
             if (fetched.isNotBlank()) {
                 asyncFallback = fetched
             }
@@ -2794,6 +2825,7 @@ private fun TeamLogoBadge(
                 val request = remember(activeUrl, context) {
                     ImageRequest.Builder(context)
                         .data(activeUrl)
+                        .addHeader("User-Agent", "Plexo-Android/1.4")
                         .size(128, 128)
                         .crossfade(false)
                         .build()
@@ -2874,6 +2906,7 @@ private fun TeamDetailsModalDialog(
                     TeamLogoBadge(
                         logoUrl = details.team.logoUrl,
                         teamName = details.team.displayName(strings.isArabic),
+                        lookupName = details.team.teamName,
                         size = 54.dp,
                         sportSlug = details.team.sportSlug,
                         teamId = details.team.teamId,

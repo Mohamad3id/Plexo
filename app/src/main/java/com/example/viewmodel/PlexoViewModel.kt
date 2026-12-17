@@ -830,10 +830,22 @@ class PlexoViewModel @JvmOverloads constructor(
             _isLoadingSportsEvents.value = true
             _sportsEventsError.value = false
             val w = _weatherInfo.value
+            val resolvedGeo = if (w == null || w.timezoneId.isBlank() || w.city.isBlank()) {
+                WeatherLocationService.fetchDeviceGeoSnapshot(forceRefresh = false)
+            } else null
+            if (w == null) {
+                refreshWeatherInfo()
+            }
+            val tzId = w?.timezoneId?.takeIf { it.isNotBlank() }
+                ?: resolvedGeo?.timezone?.takeIf { it.isNotBlank() }
+                .orEmpty()
+            val city = w?.city?.takeIf { it.isNotBlank() }
+                ?: resolvedGeo?.city?.takeIf { it.isNotBlank() }
+                ?: resolvedGeo?.country.orEmpty()
             val res = WorldSportsService.fetchWorldSportsEvents(
                 isArabic = strings.value.isArabic,
-                timezoneId = w?.timezoneId.orEmpty(),
-                locationCity = w?.city.orEmpty(),
+                timezoneId = tzId,
+                locationCity = city,
             )
             _isLoadingSportsEvents.value = false
             res.onSuccess { list ->
@@ -2471,7 +2483,14 @@ class PlexoViewModel @JvmOverloads constructor(
         viewModelScope.launch {
             try {
                 val historySnapshot = aiConversationHistory.toList()
-                val catalogSnapshot = visibleCatalog.value
+                var catalogSnapshot = visibleCatalog.value.ifEmpty { catalog.value }
+                if (catalogSnapshot.isEmpty()) {
+                    val sid = activeServerId.value
+                    if (sid != null) {
+                        runCatching { repository.refreshActiveServer(sid, isAr) }
+                        catalogSnapshot = visibleCatalog.value.ifEmpty { catalog.value }
+                    }
+                }
                 val result = GeminiMovieSearchService.askMovieAssistant(
                     userPrompt = cleanPrompt,
                     history = historySnapshot,
@@ -2480,6 +2499,14 @@ class PlexoViewModel @JvmOverloads constructor(
                 )
                 val matched = withContext(Dispatchers.Default) {
                     GeminiMovieSearchService.matchRecommendationsToCatalog(result.recommendations, catalogSnapshot)
+                }
+                val itemsToEnrich = matched.mapNotNull { it.matchedCatalogItem }.take(4)
+                if (itemsToEnrich.isNotEmpty()) {
+                    viewModelScope.launch {
+                        for (item in itemsToEnrich) {
+                            runCatching { repository.enrichMediaDetailsIfNeeded(item, fetchImdbArabic = true) }
+                        }
+                    }
                 }
                 val compactSummary = buildString {
                     append(result.reply.take(220))
@@ -2493,7 +2520,7 @@ class PlexoViewModel @JvmOverloads constructor(
                 aiConversationHistory.add(AiConversationTurn(role = "model", text = compactSummary))
 
                 val replyText = result.reply.ifBlank {
-                    if (isAr) "إليك أفضل الاقتراحات المناسبة لطلبك:" else "Here are the best picks matching your request:"
+                    if (isAr) "إليك أفضل النتائج المتوفرة على سيرفرك:" else "Here are the best matches available on your server:"
                 }
                 val assistantMessage = AiChatMessageUi(
                     id = "m_${System.currentTimeMillis()}_${_aiSearchChatState.value.messages.size}",
@@ -2509,26 +2536,26 @@ class PlexoViewModel @JvmOverloads constructor(
                     lastFailedPrompt = null,
                 )
             } catch (e: TimeoutCancellationException) {
-                Log.e("PlexoAiSearch", "Gemini search timed out", e)
+                Log.e("PlexoAiSearch", "Smart server search timed out", e)
                 _aiSearchChatState.value = _aiSearchChatState.value.copy(
                     isLoading = false,
                     errorMessage = if (isAr) {
-                        "انتهت مهلة الاتصال بمساعد Gemini. يرجى المحاولة مرة أخرى."
+                        "انتهت مهلة البحث الذكي. يرجى المحاولة مرة أخرى."
                     } else {
-                        "Gemini AI request timed out. Please try again."
+                        "Smart search request timed out. Please try again."
                     },
                     lastFailedPrompt = cleanPrompt,
                 )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e("PlexoAiSearch", "Gemini movie search failed", e)
+                Log.e("PlexoAiSearch", "Smart server search failed", e)
                 _aiSearchChatState.value = _aiSearchChatState.value.copy(
                     isLoading = false,
                     errorMessage = e.localizedMessage?.takeIf { it.isNotBlank() } ?: if (isAr) {
-                        "تعذر الاتصال بخدمة Gemini الذكية. تحقق من الاتصال وإعدادات التطبيق."
+                        "تعذر إتمام البحث الذكي حالياً. حاول مرة أخرى."
                     } else {
-                        "Unable to reach Gemini AI service."
+                        "Unable to complete smart search right now."
                     },
                     lastFailedPrompt = cleanPrompt,
                 )

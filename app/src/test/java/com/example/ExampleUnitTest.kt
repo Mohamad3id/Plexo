@@ -1978,7 +1978,7 @@ class ExampleUnitTest {
         assertTrue(arStrings.allTournamentsLabel.isNotBlank() && enStrings.allTournamentsLabel.isNotBlank())
         assertTrue(arStrings.macAddressLabel.isNotBlank() && enStrings.activationKeyLabel.isNotBlank())
         assertTrue(arStrings.screensaverTitle.isNotBlank() && enStrings.screensaverTitle.isNotBlank())
-        assertTrue(arStrings.aiSearchModeTab.contains("Gemini") && enStrings.aiSearchModeTab.contains("Gemini"))
+        assertTrue(arStrings.aiSearchModeTab.contains("البحث الذكي") && enStrings.aiSearchModeTab.contains("Smart"))
     }
 
     @Test
@@ -2190,27 +2190,36 @@ class ExampleUnitTest {
     }
 
     @Test
-    fun placeholderAiRepository_returnsLabeledSampleRecommendations() = runBlocking {
-        val sampleMovie = sampleItem(
+    fun serverSmartAiRepository_returnsRealCatalogMatchesWithoutPlaceholder() = runBlocking {
+        val highRatedAction = sampleItem(
             id = "m_ai_1",
             title = "Top Gun Maverick",
             category = "Action",
             type = MediaType.MOVIE,
-            genres = listOf("Action", "Drama"),
+            genres = listOf("Action", "Thriller"),
             rating = 8.4,
         ).copy(cast = listOf("Tom Cruise", "Miles Teller"))
+        val lowRatedAction = sampleItem(
+            id = "m_ai_low",
+            title = "Generic Action B",
+            category = "Action",
+            type = MediaType.MOVIE,
+            genres = listOf("Action", "Thriller"),
+            rating = 5.2,
+        )
         val resultAr = com.example.ai.GeminiMovieSearchService.askMovieAssistant(
-            userPrompt = "فيلم أكشن توم كروز",
+            userPrompt = "اقترح لي فيلم أكشن وإثارة تقييمه فوق 8",
             history = emptyList(),
-            catalog = listOf(sampleMovie),
+            catalog = listOf(lowRatedAction, highRatedAction),
             isArabic = true,
         )
-        assertTrue(resultAr.isPlaceholder)
-        assertTrue(resultAr.reply.contains("Firebase"))
+        assertFalse(resultAr.isPlaceholder)
+        assertFalse(resultAr.reply.contains("Firebase"))
         assertTrue(resultAr.recommendations.isNotEmpty())
+        assertEquals("Top Gun Maverick", resultAr.recommendations.first().title)
         val matched = com.example.ai.GeminiMovieSearchService.matchRecommendationsToCatalog(
             resultAr.recommendations,
-            listOf(sampleMovie),
+            listOf(lowRatedAction, highRatedAction),
         )
         assertEquals("m_ai_1", matched.first().matchedCatalogItem?.id)
     }
@@ -2293,5 +2302,93 @@ class ExampleUnitTest {
         assertTrue(ar.panelActivatedUnlockBadge.isNotBlank() && en.panelActivatedUnlockBadge.isNotBlank())
         assertTrue(ar.manualLoginCardTitle.isNotBlank() && en.manualLoginCardTitle.isNotBlank())
         assertTrue(ar.adminAlertBannerTitle.isNotBlank() && en.adminAlertBannerTitle.isNotBlank())
+    }
+
+    @Test
+    fun worldSportsService_parsesTheSportsDb_espnHeader_utcDates_andSaudiCrests() {
+        val bareUtcMs = WorldSportsService.parseIsoDateMs("2026-12-17T17:30:00")
+        val explicitUtcMs = WorldSportsService.parseIsoDateMs("2026-12-17T17:30:00Z")
+        assertTrue(bareUtcMs > 0L)
+        assertEquals(explicitUtcMs, bareUtcMs)
+        assertEquals("20:30", WorldSportsService.formatKickOffClock(bareUtcMs, "Asia/Riyadh"))
+        assertEquals("19:30", WorldSportsService.formatKickOffClock(bareUtcMs, "Africa/Cairo"))
+
+        assertEquals("https://a.espncdn.com/i/teamlogos/soccer/500/929.png", WorldSportsService.resolveTeamCrest("Al Hilal", "soccer"))
+        assertEquals("https://a.espncdn.com/i/teamlogos/soccer/500/817.png", WorldSportsService.resolveTeamCrest("Al Nassr", "soccer"))
+        assertEquals("https://a.espncdn.com/i/teamlogos/soccer/500/2276.png", WorldSportsService.resolveTeamCrest("Al Ittihad", "soccer"))
+        assertEquals("https://a.espncdn.com/i/teamlogos/soccer/500/8346.png", WorldSportsService.resolveTeamCrest("Al Ahli", "soccer"))
+
+        val tsdbJson = """
+            {
+              "events": [
+                {
+                  "idEvent": "9001",
+                  "strLeague": "Saudi Pro League",
+                  "strHomeTeam": "Al Hilal",
+                  "strAwayTeam": "Al Nassr",
+                  "strTimestamp": "2026-12-17T17:30:00",
+                  "strStatus": "NS",
+                  "idHomeTeam": "134001",
+                  "idAwayTeam": "134002",
+                  "strHomeTeamBadge": "https://r2.thesportsdb.com/images/media/team/badge/hilal.png",
+                  "strAwayTeamBadge": "https://r2.thesportsdb.com/images/media/team/badge/nassr.png",
+                  "strVenue": "Kingdom Arena"
+                }
+              ]
+            }
+        """.trimIndent()
+        val tsdbEvents = WorldSportsService.parseTheSportsDbEventsJson(
+            rawJson = tsdbJson,
+            isArabic = true,
+            timezoneId = "Asia/Riyadh",
+            locationCity = "Riyadh",
+        )
+        assertEquals(1, tsdbEvents.size)
+        assertEquals("الهلال السعودي", tsdbEvents.first().homeTeamName)
+        assertEquals("النصر السعودي", tsdbEvents.first().awayTeamName)
+        assertEquals("Al Hilal", tsdbEvents.first().homeTeamNameEn)
+        assertEquals("Al Nassr", tsdbEvents.first().awayTeamNameEn)
+        assertEquals("دوري روشن السعودي", tsdbEvents.first().leagueName)
+        assertEquals(explicitUtcMs, tsdbEvents.first().startTimeMs)
+        assertTrue(tsdbEvents.first().subtitle.contains("20:30"))
+
+        val headerJson = """
+            {
+              "sports": [
+                {
+                  "leagues": [
+                    {
+                      "slug": "uefa.champions",
+                      "name": "UEFA Champions League",
+                      "events": [
+                        {
+                          "id": "7701",
+                          "date": "2026-12-17T20:00:00Z",
+                          "location": "Santiago Bernabeu",
+                          "fullStatus": { "type": { "state": "pre", "shortDetail": "20:00" } },
+                          "broadcasts": [{ "shortName": "beIN Sports" }],
+                          "competitors": [
+                            { "id": "86", "homeAway": "home", "displayName": "Real Madrid", "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/86.png" },
+                            { "id": "83", "homeAway": "away", "displayName": "Barcelona", "logo": "https://a.espncdn.com/i/teamlogos/soccer/500/83.png" }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+        val hdrEvents = WorldSportsService.parseEspnSoccerHeaderJson(
+            rawJson = headerJson,
+            isArabic = true,
+            timezoneId = "Asia/Riyadh",
+            locationCity = "Riyadh",
+        )
+        assertEquals(1, hdrEvents.size)
+        assertEquals("ريال مدريد", hdrEvents.first().homeTeamName)
+        assertEquals("برشلونة", hdrEvents.first().awayTeamName)
+        assertEquals("Real Madrid", hdrEvents.first().homeTeamNameEn)
+        assertTrue(hdrEvents.first().broadcastNetworks.contains("beIN Sports"))
     }
 }

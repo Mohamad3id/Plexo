@@ -223,6 +223,7 @@ class LocalMetadataTranslator : MetadataTranslationRepository {
             "will smith" to "ويل سميث",
             "brad pitt" to "براد بيت",
             "leonardo dicaprio" to "ليوناردو دي كابريو",
+            "leonardo dicaprio" to "ليوناردو ديكابريو",
             "robert downey" to "روبرت داوني",
             "johnny depp" to "جوني ديب",
             "dwayne johnson" to "دواين جونسون",
@@ -234,6 +235,16 @@ class LocalMetadataTranslator : MetadataTranslationRepository {
             "quentin tarantino" to "كوينتن تارانتينو",
             "scarlett johansson" to "سكارليت جوهانسون",
             "angelina jolie" to "أنجلينا جولي",
+            "tom hardy" to "توم هاردي",
+            "cillian murphy" to "كيليان مورفي",
+            "matthew mcconaughey" to "ماثيو ماكونهي",
+            "ryan gosling" to "رايان غوسلينغ",
+            "ryan reynolds" to "رايان رينولدز",
+            "chris hemsworth" to "كريس هيمسورث",
+            "hugh jackman" to "هيو جاكمان",
+            "liam neeson" to "ليام نيسون",
+            "arnold schwarzenegger" to "أرنولد شوارزنيغر",
+            "sylvester stallone" to "سيلفستر ستالون",
             "shah rukh khan" to "شاروخان",
             "salman khan" to "سلمان خان",
             "aamir khan" to "عامر خان",
@@ -250,6 +261,34 @@ class LocalMetadataTranslator : MetadataTranslationRepository {
             "kosai khauli" to "قصي خولي",
             "burak ozcivit" to "بوراك أوزجيفيت",
             "kivanc tatlitug" to "كيفانش تاتليتوغ",
+            "thriller" to "اثاره",
+            "thriller" to "تشويق",
+            "sci-fi" to "خيال",
+            "psychological" to "نفسي",
+            "mystery" to "غموض",
+            "horror" to "رعب",
+            "comedy" to "كوميديا",
+            "comedy" to "كوميدي",
+            "comedy" to "مضحك",
+            "romantic" to "رومانسي",
+            "animation" to "رسوم متحركه",
+            "anime" to "انمي",
+            "syrian" to "سوري",
+            "egyptian" to "مصري",
+            "gulf" to "خليجي",
+        )
+
+        private val stopWordsNormalized = setOf(
+            "اقترح", "لي", "ابحث", "عن", "اريد", "عاوز", "ابغي", "ابغا", "ابي", "ممكن",
+            "افضل", "احسن", "اجمل", "اقوي", "جديد", "تقييم", "تقييمه", "تقيم", "فوق",
+            "اعلي", "اكثر", "من", "في", "علي", "او", "و", "مع", "الي", "الى", "للسهره",
+            "ممتع", "قصير", "مشوق", "جدا", "فيلم", "افلام", "مسلسل", "مسلسلات", "قناه",
+            "قنوات", "بث", "مباشر", "شاهد", "مشاهده", "اليوم", "الليله", "اعطني", "هات",
+            "suggest", "recommend", "find", "me", "give", "show", "a", "an", "the", "with",
+            "rated", "rating", "above", "over", "more", "than", "best", "top", "good", "great",
+            "movie", "movies", "film", "films", "series", "shows", "starring", "featuring",
+            "for", "tonight", "short", "gripping", "fun", "suspenseful", "and", "or", "in",
+            "of", "to", "that", "is", "are", "watch",
         )
 
         private val enToArLookup: Map<String, List<String>> by lazy {
@@ -388,12 +427,16 @@ class LocalMetadataTranslator : MetadataTranslationRepository {
         data class CompiledSearchQuery(
             val rawClean: String,
             val expandedVariants: List<String>,
+            val tokenVariantGroups: List<List<String>>,
             val phoneticTokens: List<String>,
             val yearQuery: Int?,
             val ratingQuery: Double?,
         ) {
             fun scorePrepared(doc: PreparedSearchDoc): Int {
                 if (rawClean.isEmpty()) return 1
+                if (ratingQuery != null && tokenVariantGroups.isNotEmpty() && doc.item.rating > 0.0 && doc.item.rating < ratingQuery) {
+                    return 0
+                }
                 var score = 0
                 val lowerQ = expandedVariants.firstOrNull().orEmpty()
                 val normQ = expandedVariants.getOrNull(1) ?: lowerQ
@@ -417,6 +460,48 @@ class LocalMetadataTranslator : MetadataTranslationRepository {
                             doc.item.cast.any { it.contains(q, ignoreCase = true) }
                         score += if (inPeople) 160 else 110
                         break
+                    }
+                }
+
+                // Multi-word tokenized matching (supports natural phrases like "أكشن وإثارة" or "توم كروز")
+                if (tokenVariantGroups.isNotEmpty()) {
+                    var matchedGroups = 0
+                    var titleMatchedGroups = 0
+                    var peopleMatchedGroups = 0
+                    for (group in tokenVariantGroups) {
+                        var hitTitle = false
+                        var hitText = false
+                        for (v in group) {
+                            if (doc.lowerTitle.contains(v) || doc.normTitle.contains(v)) {
+                                hitTitle = true
+                                hitText = true
+                                break
+                            }
+                            if (doc.lowerText.contains(v) || doc.normText.contains(v)) {
+                                hitText = true
+                            }
+                        }
+                        if (hitText) {
+                            matchedGroups++
+                            if (hitTitle) titleMatchedGroups++
+                            if (doc.item.director.isNotBlank() && group.any { doc.item.director.contains(it, ignoreCase = true) }) {
+                                peopleMatchedGroups++
+                            } else if (doc.item.cast.any { c -> group.any { c.contains(it, ignoreCase = true) } }) {
+                                peopleMatchedGroups++
+                            }
+                        }
+                    }
+                    val required = when {
+                        tokenVariantGroups.size == 1 -> 1
+                        tokenVariantGroups.size == 2 -> 2
+                        else -> ((tokenVariantGroups.size + 1) / 2).coerceAtLeast(2)
+                    }
+                    if (matchedGroups >= required) {
+                        score += matchedGroups * 95 + titleMatchedGroups * 80 + peopleMatchedGroups * 70
+                        if (matchedGroups == tokenVariantGroups.size) score += 160
+                    } else if (tokenVariantGroups.size == 2 && matchedGroups == 1 && score == 0) {
+                        // Allow single-token partial match with lower weight if two tokens are joined (e.g. "أكشن إثارة")
+                        score += 55 + titleMatchedGroups * 40 + peopleMatchedGroups * 35
                     }
                 }
 
@@ -455,6 +540,14 @@ class LocalMetadataTranslator : MetadataTranslationRepository {
                         return 320 + person.workCount
                     }
                 }
+                if (tokenVariantGroups.isNotEmpty()) {
+                    val matched = tokenVariantGroups.count { grp ->
+                        grp.any { v -> person.lowerName.contains(v) || person.normName.contains(v) }
+                    }
+                    if (matched == tokenVariantGroups.size || matched >= 2) {
+                        return 260 + matched * 40 + person.workCount
+                    }
+                }
                 if (phoneticTokens.isNotEmpty()) {
                     val personSkel = person.phoneticCompact.ifEmpty {
                         canonicalPhoneticSkeleton(person.rawName).replace(" ", "")
@@ -470,16 +563,30 @@ class LocalMetadataTranslator : MetadataTranslationRepository {
 
             fun matchesItem(item: MediaItem): Boolean {
                 if (rawClean.isEmpty()) return true
+                if (ratingQuery != null && tokenVariantGroups.isNotEmpty() && item.rating > 0.0 && item.rating < ratingQuery) {
+                    return false
+                }
                 if (yearQuery != null && item.year == yearQuery) return true
                 if (ratingQuery != null &&
                     (String.format(Locale.US, "%.1f", item.rating).contains(rawClean) || item.rating >= ratingQuery)
                 ) return true
-                return matchesField(item.title) ||
+                val direct = matchesField(item.title) ||
                     matchesField(item.originalTitle) ||
                     matchesField(item.categoryName) ||
                     matchesField(item.director) ||
                     item.cast.any { matchesField(it) } ||
                     item.genres.any { matchesField(it) }
+                if (direct) return true
+                if (tokenVariantGroups.isEmpty()) return false
+                val haystackNorm = normalizeArabic(
+                    "${item.title} ${item.originalTitle} ${item.categoryName} ${item.director} ${item.cast.joinToString(" ")} ${item.genres.joinToString(" ")} ${item.overviewAr} ${item.overview}",
+                )
+                val haystackLower = "${item.title} ${item.originalTitle} ${item.categoryName} ${item.director} ${item.cast.joinToString(" ")} ${item.genres.joinToString(" ")} ${item.overviewAr} ${item.overview}".lowercase(Locale.ROOT)
+                val matched = tokenVariantGroups.count { grp ->
+                    grp.any { v -> haystackNorm.contains(v) || haystackLower.contains(v) }
+                }
+                val required = if (tokenVariantGroups.size <= 1) 1 else ((tokenVariantGroups.size + 1) / 2).coerceAtLeast(1)
+                return matched >= required
             }
 
             fun matchesField(candidate: String): Boolean {
@@ -530,20 +637,72 @@ class LocalMetadataTranslator : MetadataTranslationRepository {
             val people: List<PreparedPersonDoc> = emptyList(),
         )
 
+        private val ratingHintRegex = Regex("(?:فوق|اعلى\\s+من|اكثر\\s+من|تقييمه?|above|over|rated|>=?|\\+)\\s*(\\d(?:\\.\\d)?)|(\\d(?:\\.\\d)?)\\s*\\+", RegexOption.IGNORE_CASE)
+        private val embeddedYearRegex = Regex("\\b(19[6-9]\\d|20[0-3]\\d)\\b")
+
+        fun extractCoreKeywords(query: String): List<String> {
+            val cleaned = query
+                .replace(Regex("[؟?!.,،:;\"'()\\[\\]]+"), " ")
+                .trim()
+            if (cleaned.isEmpty()) return emptyList()
+            val rawTokens = cleaned.split(WHITESPACE_REGEX)
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+            val filtered = rawTokens.filter { tok ->
+                val norm = normalizeArabic(tok)
+                val strippedWaw = if (norm.startsWith("و") && norm.length >= 3) norm.drop(1) else norm
+                norm.length >= 2 &&
+                    norm !in stopWordsNormalized &&
+                    strippedWaw !in stopWordsNormalized &&
+                    norm.toDoubleOrNull() == null
+            }
+            return filtered.ifEmpty { rawTokens }
+        }
+
         fun compileSearchQuery(query: String): CompiledSearchQuery {
             val clean = query.trim()
             if (clean.isEmpty()) {
-                return CompiledSearchQuery("", emptyList(), emptyList(), null, null)
+                return CompiledSearchQuery("", emptyList(), emptyList(), emptyList(), null, null)
             }
-            val expanded = expandBilingualQueries(clean)
-            val pTokens = canonicalPhoneticSkeleton(clean)
+            val keywords = extractCoreKeywords(clean)
+            val expanded = linkedSetOf<String>()
+            expanded.addAll(expandBilingualQueries(clean))
+            if (keywords.isNotEmpty()) {
+                val joinedCore = keywords.joinToString(" ")
+                expanded.addAll(expandBilingualQueries(joinedCore))
+            }
+
+            val tokenGroups = keywords.map { rawTok ->
+                val normTok = normalizeArabic(rawTok)
+                val subClean = if (normTok.startsWith("و") && normTok.length >= 4 && !rawTok.equals("war", true)) {
+                    normTok.drop(1)
+                } else {
+                    normTok
+                }
+                val grp = linkedSetOf<String>()
+                grp += rawTok.lowercase(Locale.ROOT)
+                grp += normTok
+                if (subClean != normTok) grp += subClean
+                enToArLookup[rawTok.lowercase(Locale.ROOT)]?.forEach { grp += normalizeArabic(it) }
+                arToEnLookup[normTok]?.forEach { grp += it.lowercase(Locale.ROOT) }
+                arToEnLookup[subClean]?.forEach { grp += it.lowercase(Locale.ROOT) }
+                grp.filter { it.length >= 2 }.toList()
+            }.filter { it.isNotEmpty() }
+
+            val pTokens = canonicalPhoneticSkeleton(keywords.joinToString(" ").ifBlank { clean })
                 .split(' ')
                 .filter { it.length >= 3 }
-            val yearVal = if (clean.length == 4) clean.toIntOrNull() else null
-            val numVal = clean.toDoubleOrNull()?.takeIf { it in 1.0..10.0 && clean.length <= 4 }
+            val yearVal = if (clean.length == 4) clean.toIntOrNull() else embeddedYearRegex.find(clean)?.groupValues?.getOrNull(1)?.toIntOrNull()
+            val directNumVal = clean.toDoubleOrNull()?.takeIf { it in 1.0..10.0 && clean.length <= 4 }
+            val hintNumVal = ratingHintRegex.find(normalizeArabic(clean))?.let { m ->
+                (m.groupValues[1].ifBlank { m.groupValues[2] }).toDoubleOrNull()
+            }?.takeIf { it in 1.0..10.0 }
+            val numVal = directNumVal ?: hintNumVal
+
             return CompiledSearchQuery(
                 rawClean = clean,
-                expandedVariants = expanded,
+                expandedVariants = expanded.toList(),
+                tokenVariantGroups = tokenGroups,
                 phoneticTokens = pTokens,
                 yearQuery = yearVal,
                 ratingQuery = numVal,
@@ -558,14 +717,18 @@ class LocalMetadataTranslator : MetadataTranslationRepository {
                 } else {
                     item.title
                 }
+                val realOv = item.overview.takeUnless { isSyntheticOverview(it, item.categoryName) }.orEmpty()
+                val realOvAr = item.overviewAr.takeUnless { isSyntheticOverview(it, item.categoryName) }.orEmpty()
                 val hasExtraMeta = item.categoryName.isNotBlank() ||
                     item.director.isNotBlank() ||
                     item.cast.isNotEmpty() ||
-                    item.genres.isNotEmpty()
+                    item.genres.isNotEmpty() ||
+                    realOv.isNotBlank() ||
+                    realOvAr.isNotBlank()
                 val rawMeta = if (!hasExtraMeta) {
                     rawTitle
                 } else {
-                    buildString(96) {
+                    buildString(128) {
                         append(rawTitle)
                         if (item.categoryName.isNotBlank()) append(' ').append(item.categoryName)
                         if (item.director.isNotBlank()) append(' ').append(item.director)
@@ -575,6 +738,8 @@ class LocalMetadataTranslator : MetadataTranslationRepository {
                         if (item.genres.isNotEmpty()) {
                             for (g in item.genres) append(' ').append(g)
                         }
+                        if (realOvAr.isNotBlank()) append(' ').append(realOvAr)
+                        if (realOv.isNotBlank()) append(' ').append(realOv)
                     }
                 }
                 val lowerTitle = rawTitle.lowercase(Locale.ROOT)

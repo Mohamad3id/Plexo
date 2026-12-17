@@ -426,23 +426,23 @@ class PlexoStrings(
     val screensaverLatestBadge: String = if (isArabic) "🆕 أحدث الإضافات" else "🆕 LATEST ADDED"
     val screensaverWakeHint: String = if (isArabic) "اضغط أي زر في الريموت أو المس الشاشة للمتابعة" else "Press any remote key or tap screen to continue"
 
-    // Gemini AI Smart Search chat
-    val aiSearchModeTab: String = if (isArabic) "✨ محادثة Gemini الذكية" else "✨ Gemini AI Chat"
+    // Smart Server Assistant Search chat
+    val aiSearchModeTab: String = if (isArabic) "✨ البحث الذكي بالسيرفر" else "✨ Smart Server Search"
     val classicSearchModeTab: String = if (isArabic) "🔍 البحث السريع" else "🔍 Quick Search"
-    val aiSearchWelcomeTitle: String = if (isArabic) "🤖 مساعد Plexo السينمائي (Gemini)" else "🤖 Plexo Cinema AI (Gemini)"
-    val aiSearchWelcomeSubtitle: String = if (isArabic) "اسألني عن فيلم أو مسلسل حسب الممثل، النوع (دراما، أكشن، رعب)، التقييم، أو المزاج وسأقترح لك فوراً من مكتبتك!" else "Ask by actor, genre, rating, or mood and I'll recommend movies & series with direct matches from your server!"
-    val aiSearchInputHint: String = if (isArabic) "اسأل Gemini: مثلاً اقترح فيلم أكشن لتوم كروز تقييمه فوق 8..." else "Ask Gemini: e.g. Suggest a thrilling Tom Cruise movie rated 8+..."
-    val aiSearchSendAction: String = if (isArabic) "إرسال" else "Send"
-    val aiSearchThinkingLabel: String = if (isArabic) "✨ جاري التفكير والبحث..." else "✨ Thinking & matching..."
+    val aiSearchWelcomeTitle: String = if (isArabic) "🤖 المساعد الذكي لمكتبة السيرفر" else "🤖 Plexo Smart Server Assistant"
+    val aiSearchWelcomeSubtitle: String = if (isArabic) "اكتب ما تبحث عنه بالعربية أو الإنكليزية (ممثل، نوع، تقييم، أو اسم عمل) وسأجلب لك النتائج الحقيقية المتوفرة للتشغيل فوراً من السيرفر!" else "Ask in Arabic or English by actor, genre, rating, or title and get instant playable results directly from your connected server!"
+    val aiSearchInputHint: String = if (isArabic) "اسأل مثلاً: فيلم أكشن تقييمه فوق 8 أو أفلام توم كروز..." else "Ask: e.g. Action movie rated above 8 or Tom Cruise movies..."
+    val aiSearchSendAction: String = if (isArabic) "بحث" else "Send"
+    val aiSearchThinkingLabel: String = if (isArabic) "✨ جاري البحث في مكتبة السيرفر..." else "✨ Searching your server library..."
     val aiSearchResetChat: String = if (isArabic) "محادثة جديدة" else "New Chat"
-    val aiSearchMatchedOnServer: String = if (isArabic) "✅ متوفر في سيرفرك" else "✅ Available on Your Server"
-    val aiSearchSearchServerBtn: String = if (isArabic) "🔍 بحث في السيرفر" else "🔍 Search Server"
+    val aiSearchMatchedOnServer: String = if (isArabic) "▶️ تشغيل من السيرفر" else "▶️ Play from Server"
+    val aiSearchSearchServerBtn: String = if (isArabic) "🔍 عرض كل النتائج" else "🔍 Show All Matches"
     val aiSearchRequiresFirebaseNotice: String = if (isArabic) {
-        "ملاحظة: ميزات الذكاء الاصطناعي تتطلب تفعيل Firebase. الردود المعروضة حالياً هي اقتراحات نموذجية تجريبية."
+        "البحث الذكي متصل مباشرة بمكتبة السيرفر لعرض النتائج الحقيقية الجاهزة للتشغيل."
     } else {
-        "Notice: AI features require Firebase. Responses shown are labeled sample suggestions."
+        "Smart Search is connected directly to your server library for live playable results."
     }
-    val aiSearchPlaceholderBadge: String = if (isArabic) "رد تجريبي • يتطلب Firebase" else "Sample Response • Requires Firebase"
+    val aiSearchPlaceholderBadge: String = if (isArabic) "نتيجة مباشرة من السيرفر" else "Live Server Match"
 
     // Panel Activation + Manual Login + Admin Alerts
     val panelActivatedUnlockBadge: String = if (isArabic) "✅ التطبيق مفعّل من لوحة التحكم" else "✅ App Activated by Control Panel"
