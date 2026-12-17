@@ -1,29 +1,11 @@
 package com.example.ai
 
-import android.util.Log
 import com.example.data.network.ImdbArabicMetadataFetcher
 import com.example.data.translation.LocalMetadataTranslator
 import com.example.model.MediaItem
 import com.example.model.MediaType
-import com.google.firebase.Firebase
-import com.google.firebase.ai.GenerativeModel
-import com.google.firebase.ai.ai
-import com.google.firebase.ai.type.Content
-import com.google.firebase.ai.type.QuotaExceededException
-import com.google.firebase.ai.type.RequestTimeoutException
-import com.google.firebase.ai.type.Schema
-import com.google.firebase.ai.type.ServerException
-import com.google.firebase.ai.type.ThinkingLevel
-import com.google.firebase.ai.type.content
-import com.google.firebase.ai.type.generationConfig
-import com.google.firebase.ai.type.thinkingConfig
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -51,6 +33,7 @@ data class GeminiRecommendationResult(
     val reply: String,
     val recommendations: List<GeminiTitleRecommendation>,
     val rawJson: String,
+    val isPlaceholder: Boolean = true,
 )
 
 data class GeminiMatchedRecommendation(
@@ -58,256 +41,186 @@ data class GeminiMatchedRecommendation(
     val matchedCatalogItem: MediaItem? = null,
 )
 
-object GeminiMovieSearchService {
-    private const val TAG = "GeminiMovieSearch"
-    private const val PRIMARY_MODEL_NAME = "gemini-4-hydrogen"
-    private const val FALLBACK_MODEL_NAME = "gemini-3.5-flash-lite"
-    private const val PRIMARY_TIMEOUT_MS = 25_000L
-    private const val FALLBACK_TIMEOUT_MS = 35_000L
+/**
+ * Single abstraction for conversational cinema recommendations.
+ * Backed by [PlaceholderAiRepository] while Firebase AI Logic is disabled.
+ */
+interface AiRepository {
+    suspend fun askMovieAssistant(
+        userPrompt: String,
+        history: List<AiConversationTurn>,
+        catalog: List<MediaItem>,
+        isArabic: Boolean,
+    ): GeminiRecommendationResult
+}
 
-    private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
-    private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
-    private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
-        "unavailable",
-        "overloaded",
-        "high demand",
-        "resource exhausted",
-        "resource_exhausted",
-        "quota",
-        "rate limit",
-        "too many requests",
-        "deadline exceeded",
-    )
+/**
+ * Placeholder implementation returning clearly labeled sample movie & series
+ * suggestions filtered from the user's loaded catalog and curated samples.
+ */
+class PlaceholderAiRepository : AiRepository {
+    override suspend fun askMovieAssistant(
+        userPrompt: String,
+        history: List<AiConversationTurn>,
+        catalog: List<MediaItem>,
+        isArabic: Boolean,
+    ): GeminiRecommendationResult = withContext(Dispatchers.Default) {
+        val cleanPrompt = userPrompt.trim()
+        val compiled = LocalMetadataTranslator.compileSearchQuery(cleanPrompt)
+        val vodCatalog = catalog.filter { it.type == MediaType.MOVIE || it.type == MediaType.SERIES }
 
-    private val recommendationItemSchema = Schema.obj(
-        properties = mapOf(
-            "title" to Schema.string(description = "Primary title of the movie or TV series (usually official English or Arabic title)."),
-            "alternateTitle" to Schema.string(description = "Arabic title if primary is English, or English title if primary is Arabic."),
-            "year" to Schema.integer(description = "Release year, e.g. 2024."),
-            "mediaType" to Schema.enumeration(
-                values = listOf("MOVIE", "SERIES"),
-                description = "Whether this title is a MOVIE or SERIES.",
-            ),
-            "reason" to Schema.string(description = "Short explanation why it fits the user's actor, genre, rating, or mood request."),
-            "actors" to Schema.string(description = "Main cast members separated by commas."),
-            "genres" to Schema.string(description = "Genres separated by commas, e.g. Action, Thriller, Drama."),
-            "ratingHint" to Schema.string(description = "Approximate IMDb rating, e.g. 8.3/10."),
-        ),
-        optionalProperties = listOf("alternateTitle", "year", "actors", "genres", "ratingHint"),
-    )
+        val promptLower = cleanPrompt.lowercase()
+        val wantsSeries = "مسلسل" in promptLower || "series" in promptLower || "show" in promptLower
+        val wantsMovie = "فيلم" in promptLower || "movie" in promptLower || "film" in promptLower
 
-    private val responseSchema = Schema.obj(
-        properties = mapOf(
-            "reply" to Schema.string(description = "Conversational assistant reply introducing the picks or answering the user's follow-up."),
-            "recommendations" to Schema.array(
-                items = recommendationItemSchema,
-                description = "Between 0 and 6 curated movie or TV series recommendations matching the user request.",
-            ),
-        ),
-    )
+        val catalogMatches = vodCatalog
+            .asSequence()
+            .filter { item ->
+                val matchesType = when {
+                    wantsSeries && !wantsMovie -> item.type == MediaType.SERIES
+                    wantsMovie && !wantsSeries -> item.type == MediaType.MOVIE
+                    else -> true
+                }
+                matchesType && compiled.matchesItem(item)
+            }
+            .sortedByDescending { it.rating * 10.0 + (it.year / 100.0) }
+            .distinctBy { it.groupKey }
+            .take(4)
+            .toList()
 
-    private fun buildSystemInstruction(isArabic: Boolean): Content = content {
-        text(
-            if (isArabic) {
-                """
-                أنت مساعد Plexo الذكي المتخصص في اختيار واقتراح الأفلام والمسلسلات فقط.
-                تخصصك مساعدة المستخدم على إيجاد أو اختيار فيلم أو مسلسل حسب الممثل أو المخرج أو النوع (دراما، أكشن، رعب، خيال علمي، كوميديا، جريمة، غموض، عائلي) أو التقييم أو المزاج.
-                أجب دائماً باللغة العربية بأسلوب ودي وواضح ومختصر داخل حقل reply.
-                عند اقتراح عناوين، ضع الاسم الرسمي الدقيق في title والترجمة أو الاسم الإنجليزي المقابل في alternateTitle لتسهيل مطابقتها مع سيرفر المستخدم.
-                التزم بالبنية JSON المحددة فقط.
-                """.trimIndent()
+        val recommendations: List<GeminiTitleRecommendation> = if (catalogMatches.isNotEmpty()) {
+            catalogMatches.map { item ->
+                val displayGenres = LocalMetadataTranslator.translateGenres(item.genres, isArabic)
+                    .ifEmpty { listOfNotNull(item.categoryName.takeIf { it.isNotBlank() }) }
+                    .joinToString(", ")
+                GeminiTitleRecommendation(
+                    title = item.originalTitle.ifBlank { item.title },
+                    alternateTitle = if (isArabic) item.title else "",
+                    year = item.year,
+                    mediaType = if (item.type == MediaType.SERIES) "SERIES" else "MOVIE",
+                    reason = if (isArabic) {
+                        "اقتراح تجريبي مطابق لطلبك من مكتبة السيرفر المتوفرة."
+                    } else {
+                        "Sample suggestion matched locally from your server catalog."
+                    },
+                    actors = item.cast.joinToString(", "),
+                    genres = displayGenres,
+                    ratingHint = item.rating.takeIf { it > 0.0 }?.let { "$it/10" }.orEmpty(),
+                )
+            }
+        } else {
+            buildSampleCinemaRecommendations(cleanPrompt, wantsSeries && !wantsMovie, isArabic)
+        }
+
+        val reply = if (isArabic) {
+            if (catalogMatches.isNotEmpty()) {
+                "[استجابة نموذجية تجريبية — تتطلب ميزة Gemini تفعيل Firebase]\nإليك ${recommendations.size} اقتراحات تجريبية من مكتبتك لطلبك «$cleanPrompt»:"
             } else {
-                """
-                You are Plexo Cinema AI, a specialized conversational assistant for choosing and discovering movies and TV series.
-                Help the user find movies or series by actor, director, genre (Drama, Action, Horror, Thriller, Comedy, Sci-Fi, Mystery), rating, or mood.
-                Respond concisely and warmly in English inside the 'reply' field.
-                For every recommendation, provide the official English title in 'title' and any widely used Arabic title in 'alternateTitle' so it can be matched against the user's server library.
-                Follow the structured JSON schema strictly.
-                """.trimIndent()
-            },
+                "[استجابة نموذجية تجريبية — تتطلب ميزة Gemini تفعيل Firebase]\nإليك أمثلة سينمائية تجريبية قريبة من طلبك «$cleanPrompt»:"
+            }
+        } else {
+            if (catalogMatches.isNotEmpty()) {
+                "[Sample Placeholder Response — Firebase Required for Gemini AI]\nHere are ${recommendations.size} sample picks from your library for \"$cleanPrompt\":"
+            } else {
+                "[Sample Placeholder Response — Firebase Required for Gemini AI]\nHere are curated sample suggestions related to \"$cleanPrompt\":"
+            }
+        }
+
+        GeminiRecommendationResult(
+            reply = reply,
+            recommendations = recommendations,
+            rawJson = "",
+            isPlaceholder = true,
         )
     }
 
-    private fun buildGenerationConfig(level: ThinkingLevel) = generationConfig {
-        responseMimeType = "application/json"
-        responseSchema = this@GeminiMovieSearchService.responseSchema
-        maxOutputTokens = 6144
-        thinkingConfig = thinkingConfig {
-            thinkingLevel = level
-        }
-    }
-
-    private fun createModel(
-        modelName: String,
-        level: ThinkingLevel,
+    private fun buildSampleCinemaRecommendations(
+        prompt: String,
+        preferSeries: Boolean,
         isArabic: Boolean,
-    ): GenerativeModel = Firebase.ai.generativeModel(
-        modelName = modelName,
-        generationConfig = buildGenerationConfig(level),
-        systemInstruction = buildSystemInstruction(isArabic),
-    )
-
-    private val primaryModelAr by lazy { createModel(PRIMARY_MODEL_NAME, ThinkingLevel.LOW, isArabic = true) }
-    private val fallbackModelAr by lazy { createModel(FALLBACK_MODEL_NAME, ThinkingLevel.MINIMAL, isArabic = true) }
-    private val primaryModelEn by lazy { createModel(PRIMARY_MODEL_NAME, ThinkingLevel.LOW, isArabic = false) }
-    private val fallbackModelEn by lazy { createModel(FALLBACK_MODEL_NAME, ThinkingLevel.MINIMAL, isArabic = false) }
-
-    private fun isTransientAiFailure(e: Exception): Boolean {
-        if (e is RequestTimeoutException || e is QuotaExceededException) {
-            return true
-        }
-        if (e is ServerException) {
-            val message = e.message.orEmpty().lowercase()
-            if ("app check" in message || NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message)) {
-                return false
+    ): List<GeminiTitleRecommendation> {
+        val samplePool = listOf(
+            GeminiTitleRecommendation(
+                title = "Top Gun: Maverick",
+                alternateTitle = "توب غن: مافريك",
+                year = 2022,
+                mediaType = "MOVIE",
+                reason = if (isArabic) "مثال تجريبي لفيلم أكشن وتشويق بتقييم مرتفع." else "Sample pick for high-rated action and suspense.",
+                actors = "Tom Cruise, Miles Teller, Jennifer Connelly",
+                genres = if (isArabic) "أكشن، دراما" else "Action, Drama",
+                ratingHint = "8.2/10",
+            ),
+            GeminiTitleRecommendation(
+                title = "Inception",
+                alternateTitle = "استهلال",
+                year = 2010,
+                mediaType = "MOVIE",
+                reason = if (isArabic) "مثال تجريبي لفيلم خيال علمي وغموض." else "Sample pick for sci-fi mystery and thriller.",
+                actors = "Leonardo DiCaprio, Joseph Gordon-Levitt, Tom Hardy",
+                genres = if (isArabic) "خيال علمي، أكشن، غموض" else "Sci-Fi, Action, Mystery",
+                ratingHint = "8.8/10",
+            ),
+            GeminiTitleRecommendation(
+                title = "Shutter Island",
+                alternateTitle = "جزيرة شاتر",
+                year = 2010,
+                mediaType = "MOVIE",
+                reason = if (isArabic) "مثال تجريبي لإثارة نفسية وغموض." else "Sample pick for psychological thriller and mystery.",
+                actors = "Leonardo DiCaprio, Mark Ruffalo, Ben Kingsley",
+                genres = if (isArabic) "غموض، إثارة، رعب نفسي" else "Mystery, Thriller",
+                ratingHint = "8.2/10",
+            ),
+            GeminiTitleRecommendation(
+                title = "Severance",
+                alternateTitle = "الفصل",
+                year = 2022,
+                mediaType = "SERIES",
+                reason = if (isArabic) "مثال تجريبي لمسلسل غموض ودراما مشوق." else "Sample pick for a gripping mystery drama series.",
+                actors = "Adam Scott, Britt Lower, John Turturro",
+                genres = if (isArabic) "دراما، غموض، خيال علمي" else "Drama, Mystery, Sci-Fi",
+                ratingHint = "8.7/10",
+            ),
+            GeminiTitleRecommendation(
+                title = "Dark",
+                alternateTitle = "دارك",
+                year = 2017,
+                mediaType = "SERIES",
+                reason = if (isArabic) "مثال تجريبي لمسلسل غموض وخيال علمي مترابط." else "Sample pick for intricate mystery sci-fi series.",
+                actors = "Louis Hofmann, Lisa Vicari",
+                genres = if (isArabic) "غموض، دراما، خيال علمي" else "Mystery, Drama, Sci-Fi",
+                ratingHint = "8.7/10",
+            ),
+        )
+        val filtered = if (preferSeries) {
+            samplePool.filter { it.mediaType == "SERIES" }
+        } else {
+            val lower = prompt.lowercase()
+            val prioritized = samplePool.filter { rec ->
+                lower.contains("cruise") && rec.actors.contains("Cruise", ignoreCase = true) ||
+                    lower.contains("كروز") && rec.actors.contains("Cruise", ignoreCase = true) ||
+                    lower.contains("dicaprio") && rec.actors.contains("DiCaprio", ignoreCase = true) ||
+                    lower.contains("كابريو") && rec.actors.contains("DiCaprio", ignoreCase = true)
             }
-            return TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message) ||
-                TRANSIENT_SERVER_ERROR_PHRASES.any { phrase -> phrase in message }
+            prioritized.ifEmpty { samplePool.take(3) }
         }
-        return false
+        return filtered.take(3)
     }
+}
 
-    private suspend fun <T> runWithFallback(
-        isArabic: Boolean,
-        block: suspend (GenerativeModel) -> T,
-    ): T {
-        val primary = if (isArabic) primaryModelAr else primaryModelEn
-        val fallback = if (isArabic) fallbackModelAr else fallbackModelEn
-        try {
-            return withTimeout(PRIMARY_TIMEOUT_MS) { block(primary) }
-        } catch (e: TimeoutCancellationException) {
-            currentCoroutineContext().ensureActive()
-            Log.w(TAG, "Primary model timed out after ${PRIMARY_TIMEOUT_MS}ms; falling back", e)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            if (!isTransientAiFailure(e)) {
-                throw e
-            }
-            Log.w(TAG, "Primary model hit transient failure; falling back", e)
-        }
-        return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallback) }
-    }
+object GeminiMovieSearchService {
+    var activeRepository: AiRepository = PlaceholderAiRepository()
 
     suspend fun askMovieAssistant(
         userPrompt: String,
         history: List<AiConversationTurn>,
         catalog: List<MediaItem>,
         isArabic: Boolean,
-    ): GeminiRecommendationResult {
-        val cleanPrompt = userPrompt.trim()
-        val libraryHint = withContext(Dispatchers.Default) {
-            buildRelevantLibrarySnippet(cleanPrompt, catalog)
-        }
-        val augmentedPrompt = if (libraryHint.isNotBlank()) {
-            "$cleanPrompt\n\n[User Server Catalog Hints (prefer matching from these if fitting, or also include best cinema matches):\n$libraryHint]"
-        } else {
-            cleanPrompt
-        }
-
-        val chatHistory = history.takeLast(6).map { turn ->
-            content(turn.role) { text(turn.text) }
-        }
-
-        val rawJson = runWithFallback(isArabic) { model ->
-            val chat = model.startChat(history = chatHistory)
-            val accumulated = StringBuilder()
-            chat.sendMessageStream(augmentedPrompt).collect { chunk ->
-                val delta = chunk.text
-                if (!delta.isNullOrEmpty()) {
-                    accumulated.append(delta)
-                }
-            }
-            if (accumulated.isBlank()) {
-                val unaryReply = model.generateContent(
-                    content {
-                        for (turn in chatHistory) {
-                            turn.parts.forEach { part ->
-                                if (part is com.google.firebase.ai.type.TextPart) {
-                                    text("${turn.role}: ${part.text}")
-                                }
-                            }
-                        }
-                        text(augmentedPrompt)
-                    },
-                ).text.orEmpty()
-                if (unaryReply.isNotBlank()) {
-                    accumulated.append(unaryReply)
-                }
-            }
-            accumulated.toString()
-        }
-
-        if (rawJson.isBlank()) {
-            throw IllegalStateException(
-                if (isArabic) "أعاد Gemini استجابة فارغة. حاول صياغة الطلب مجدداً."
-                else "Gemini returned an empty response. Please try again.",
-            )
-        }
-
-        return parseRecommendationJson(rawJson)
-    }
-
-    private val relaxedJson = Json { ignoreUnknownKeys = true }
-
-    fun parseRecommendationJson(rawJson: String): GeminiRecommendationResult {
-        val trimmed = rawJson.trim()
-        val parsedDirect = runCatching { relaxedJson.parseToJsonElement(trimmed) as? JsonObject }.getOrNull()
-        val root = parsedDirect ?: run {
-            val startIdx = trimmed.indexOf('{')
-            val endIdx = trimmed.lastIndexOf('}')
-            if (startIdx >= 0 && endIdx > startIdx) {
-                runCatching {
-                    relaxedJson.parseToJsonElement(trimmed.substring(startIdx, endIdx + 1)) as? JsonObject
-                }.getOrNull()
-            } else null
-        } ?: return GeminiRecommendationResult(
-            reply = trimmed.take(300),
-            recommendations = emptyList(),
-            rawJson = trimmed,
-        )
-
-        fun JsonObject.str(key: String): String =
-            (this[key] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
-
-        val reply = root.str("reply")
-        val array = root["recommendations"] as? JsonArray
-        val recs = ArrayList<GeminiTitleRecommendation>(array?.size ?: 0)
-        if (array != null) {
-            for (el in array) {
-                val obj = el as? JsonObject ?: continue
-                val title = obj.str("title")
-                if (title.isBlank()) continue
-                val alt = obj.str("alternateTitle")
-                val year = (obj["year"] as? JsonPrimitive)?.intOrNull
-                    ?: obj.str("year").toIntOrNull()
-                    ?: 0
-                val typeRaw = obj.str("mediaType").uppercase()
-                val mediaType = if (typeRaw == "SERIES") "SERIES" else "MOVIE"
-                val reason = obj.str("reason")
-                val actors = obj.str("actors")
-                val genres = obj.str("genres")
-                val ratingHint = obj.str("ratingHint")
-                recs.add(
-                    GeminiTitleRecommendation(
-                        title = title,
-                        alternateTitle = alt,
-                        year = year,
-                        mediaType = mediaType,
-                        reason = reason,
-                        actors = actors,
-                        genres = genres,
-                        ratingHint = ratingHint,
-                    ),
-                )
-            }
-        }
-        return GeminiRecommendationResult(
-            reply = reply,
-            recommendations = recs,
-            rawJson = trimmed,
-        )
-    }
+    ): GeminiRecommendationResult = activeRepository.askMovieAssistant(
+        userPrompt = userPrompt,
+        history = history,
+        catalog = catalog,
+        isArabic = isArabic,
+    )
 
     fun matchRecommendationsToCatalog(
         recommendations: List<GeminiTitleRecommendation>,
@@ -358,34 +271,67 @@ object GeminiMovieSearchService {
         }
     }
 
-    private fun buildRelevantLibrarySnippet(prompt: String, catalog: List<MediaItem>): String {
-        val vod = catalog.filter { it.type == MediaType.MOVIE || it.type == MediaType.SERIES }
-        if (vod.isEmpty()) return ""
-        val compiled = LocalMetadataTranslator.compileSearchQuery(prompt)
-        val tokenMatches = vod
-            .asSequence()
-            .filter { item -> compiled.matchesItem(item) }
-            .distinctBy { it.groupKey }
-            .take(18)
-            .toList()
-        val chosen = if (tokenMatches.isNotEmpty()) {
-            tokenMatches
-        } else {
-            vod.asSequence()
-                .sortedByDescending { it.rating * 10.0 + (it.year / 100.0) }
-                .distinctBy { it.groupKey }
-                .take(15)
-                .toList()
+    private val relaxedJson = Json { ignoreUnknownKeys = true }
+
+    fun parseRecommendationJson(rawJson: String): GeminiRecommendationResult {
+        val trimmed = rawJson.trim()
+        val parsedDirect = runCatching { relaxedJson.parseToJsonElement(trimmed) as? JsonObject }.getOrNull()
+        val root = parsedDirect ?: run {
+            val startIdx = trimmed.indexOf('{')
+            val endIdx = trimmed.lastIndexOf('}')
+            if (startIdx >= 0 && endIdx > startIdx) {
+                runCatching {
+                    relaxedJson.parseToJsonElement(trimmed.substring(startIdx, endIdx + 1)) as? JsonObject
+                }.getOrNull()
+            } else null
+        } ?: return GeminiRecommendationResult(
+            reply = trimmed.take(300),
+            recommendations = emptyList(),
+            rawJson = trimmed,
+            isPlaceholder = false,
+        )
+
+        fun JsonObject.str(key: String): String =
+            (this[key] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+
+        val reply = root.str("reply")
+        val array = root["recommendations"] as? JsonArray
+        val recs = ArrayList<GeminiTitleRecommendation>(array?.size ?: 0)
+        if (array != null) {
+            for (el in array) {
+                val obj = el as? JsonObject ?: continue
+                val title = obj.str("title")
+                if (title.isBlank()) continue
+                val alt = obj.str("alternateTitle")
+                val year = (obj["year"] as? JsonPrimitive)?.intOrNull
+                    ?: obj.str("year").toIntOrNull()
+                    ?: 0
+                val typeRaw = obj.str("mediaType").uppercase()
+                val mediaType = if (typeRaw == "SERIES") "SERIES" else "MOVIE"
+                val reason = obj.str("reason")
+                val actors = obj.str("actors")
+                val genres = obj.str("genres")
+                val ratingHint = obj.str("ratingHint")
+                recs.add(
+                    GeminiTitleRecommendation(
+                        title = title,
+                        alternateTitle = alt,
+                        year = year,
+                        mediaType = mediaType,
+                        reason = reason,
+                        actors = actors,
+                        genres = genres,
+                        ratingHint = ratingHint,
+                    ),
+                )
+            }
         }
-        return chosen.joinToString("\n") { item ->
-            val kind = if (item.type == MediaType.SERIES) "SERIES" else "MOVIE"
-            val meta = listOfNotNull(
-                item.year.takeIf { it > 1900 }?.toString(),
-                item.genres.takeIf { it.isNotEmpty() }?.joinToString(", "),
-                item.rating.takeIf { it > 0.0 }?.let { "★$it" },
-            ).joinToString(" | ")
-            "- ${item.title} [$kind] ($meta)"
-        }
+        return GeminiRecommendationResult(
+            reply = reply,
+            recommendations = recs,
+            rawJson = trimmed,
+            isPlaceholder = false,
+        )
     }
 
     private fun normalizeTitleForMatch(raw: String): String {

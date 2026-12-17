@@ -23,8 +23,10 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.ContentCopy
@@ -36,8 +38,11 @@ import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.NetworkCheck
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -74,6 +79,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
@@ -110,11 +118,14 @@ fun LoginScreen(
     deviceMacAddress: String = "",
     deviceActivationKey: String = "",
     controlPanelRemoteUrl: String = "",
+    isPanelActivated: Boolean = false,
+    allowManualUserPass: Boolean = true,
     isConnecting: Boolean,
     authError: String?,
     onActivateViaControlPanel: () -> Unit = {},
     onPollControlPanelSilent: suspend () -> Boolean = { false },
     onSaveControlPanelRemoteUrl: (String) -> Unit = {},
+    onManualLoginAfterActivation: (serverName: String, serverUrl: String, username: String, password: String) -> Unit = { _, _, _, _ -> },
     onOpenQrPairing: () -> Unit = {},
     onRegenerateActivationKey: () -> Unit = {},
     onOpenSpeedTest: () -> Unit = {},
@@ -130,6 +141,11 @@ fun LoginScreen(
     var showGuide by remember { mutableStateOf(false) }
     var showPanelUrlDialog by remember { mutableStateOf(false) }
     var serverPendingDelete by remember { mutableStateOf<ServerConnectionEntity?>(null) }
+    var manualServerName by remember { mutableStateOf("") }
+    var manualServerUrl by remember { mutableStateOf("") }
+    var manualUsername by remember { mutableStateOf("") }
+    var manualPassword by remember { mutableStateOf("") }
+    var showManualPassword by remember { mutableStateOf(false) }
 
     val innerLayoutDirection = if (strings.isArabic) LayoutDirection.Rtl else LayoutDirection.Ltr
 
@@ -661,6 +677,193 @@ fun LoginScreen(
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
+                                        }
+                                    }
+                                }
+                            }
+
+                            AnimatedVisibility(visible = isPanelActivated) {
+                                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Surface(
+                                        color = LiveEmerald.copy(alpha = 0.14f),
+                                        border = BorderStroke(1.5.dp, LiveEmerald.copy(alpha = 0.72f)),
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("panel_activated_badge"),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(14.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.CheckCircle,
+                                                contentDescription = strings.panelActivatedUnlockBadge,
+                                                tint = LiveEmerald,
+                                                modifier = Modifier.size(22.dp),
+                                            )
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = strings.panelActivatedUnlockBadge,
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    color = LiveEmerald,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                )
+                                                Spacer(modifier = Modifier.height(2.dp))
+                                                Text(
+                                                    text = strings.panelActivatedUnlockHint,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = TextPrimary,
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    if (allowManualUserPass) {
+                                        Card(
+                                            colors = CardDefaults.cardColors(containerColor = MidnightSurface.copy(alpha = 0.94f)),
+                                            border = BorderStroke(1.5.dp, LiveEmerald.copy(alpha = 0.6f)),
+                                            shape = MaterialTheme.shapes.large,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("manual_login_card"),
+                                        ) {
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(16.dp),
+                                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                            ) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Person,
+                                                        contentDescription = null,
+                                                        tint = LiveEmerald,
+                                                        modifier = Modifier.size(20.dp),
+                                                    )
+                                                    Text(
+                                                        text = strings.manualLoginCardTitle,
+                                                        style = MaterialTheme.typography.titleMedium,
+                                                        color = LiveEmerald,
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                    )
+                                                }
+
+                                                OutlinedTextField(
+                                                    value = manualUsername,
+                                                    onValueChange = {
+                                                        onClearError()
+                                                        manualUsername = it
+                                                    },
+                                                    label = { Text(strings.usernameHint) },
+                                                    singleLine = true,
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .testTag("manual_username_input"),
+                                                )
+
+                                                OutlinedTextField(
+                                                    value = manualPassword,
+                                                    onValueChange = {
+                                                        onClearError()
+                                                        manualPassword = it
+                                                    },
+                                                    label = { Text(strings.passwordHint) },
+                                                    singleLine = true,
+                                                    visualTransformation = if (showManualPassword) {
+                                                        VisualTransformation.None
+                                                    } else {
+                                                        PasswordVisualTransformation()
+                                                    },
+                                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                                                    trailingIcon = {
+                                                        IconButton(
+                                                            onClick = { showManualPassword = !showManualPassword },
+                                                            modifier = Modifier.size(48.dp),
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = if (showManualPassword) {
+                                                                    Icons.Default.VisibilityOff
+                                                                } else {
+                                                                    Icons.Default.Visibility
+                                                                },
+                                                                contentDescription = if (showManualPassword) {
+                                                                    strings.hidePasswordDesc
+                                                                } else {
+                                                                    strings.showPasswordDesc
+                                                                },
+                                                                tint = TextSecondary,
+                                                            )
+                                                        }
+                                                    },
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .testTag("manual_password_input"),
+                                                )
+
+                                                OutlinedTextField(
+                                                    value = manualServerUrl,
+                                                    onValueChange = {
+                                                        onClearError()
+                                                        manualServerUrl = it
+                                                    },
+                                                    label = { Text(strings.serverUrlHint) },
+                                                    singleLine = true,
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .testTag("manual_server_url_input"),
+                                                )
+
+                                                OutlinedTextField(
+                                                    value = manualServerName,
+                                                    onValueChange = { manualServerName = it },
+                                                    label = { Text(strings.serverNameHint) },
+                                                    singleLine = true,
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .testTag("manual_server_name_input"),
+                                                )
+
+                                                Button(
+                                                    onClick = {
+                                                        onClearError()
+                                                        onManualLoginAfterActivation(
+                                                            manualServerName,
+                                                            manualServerUrl,
+                                                            manualUsername,
+                                                            manualPassword,
+                                                        )
+                                                    },
+                                                    enabled = !isConnecting && manualUsername.isNotBlank() && manualPassword.isNotBlank(),
+                                                    colors = ButtonDefaults.buttonColors(
+                                                        containerColor = LiveEmerald,
+                                                        contentColor = ObsidianBlack,
+                                                    ),
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .heightIn(min = 50.dp)
+                                                        .tvFocusHighlight(RoundedCornerShape(14.dp))
+                                                        .testTag("manual_login_submit_button"),
+                                                ) {
+                                                    if (isConnecting) {
+                                                        CircularProgressIndicator(
+                                                            color = ObsidianBlack,
+                                                            modifier = Modifier.size(22.dp),
+                                                            strokeWidth = 2.dp,
+                                                        )
+                                                    } else {
+                                                        Text(
+                                                            text = strings.connectButton,
+                                                            style = MaterialTheme.typography.labelLarge,
+                                                            fontWeight = FontWeight.ExtraBold,
+                                                        )
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
                                 }

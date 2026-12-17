@@ -2188,4 +2188,105 @@ class ExampleUnitTest {
         val onlyEpisodes = PlexoRepository.filterNotificationMediaItems(candidates, masterEnabled = true, moviesEnabled = true, seriesEnabled = true, newMoviesEnabled = false, newEpisodesEnabled = true)
         assertEquals(listOf("ser_1"), onlyEpisodes.map { it.id })
     }
+
+    @Test
+    fun placeholderAiRepository_returnsLabeledSampleRecommendations() = runBlocking {
+        val sampleMovie = sampleItem(
+            id = "m_ai_1",
+            title = "Top Gun Maverick",
+            category = "Action",
+            type = MediaType.MOVIE,
+            genres = listOf("Action", "Drama"),
+            rating = 8.4,
+        ).copy(cast = listOf("Tom Cruise", "Miles Teller"))
+        val resultAr = com.example.ai.GeminiMovieSearchService.askMovieAssistant(
+            userPrompt = "فيلم أكشن توم كروز",
+            history = emptyList(),
+            catalog = listOf(sampleMovie),
+            isArabic = true,
+        )
+        assertTrue(resultAr.isPlaceholder)
+        assertTrue(resultAr.reply.contains("Firebase"))
+        assertTrue(resultAr.recommendations.isNotEmpty())
+        val matched = com.example.ai.GeminiMovieSearchService.matchRecommendationsToCatalog(
+            resultAr.recommendations,
+            listOf(sampleMovie),
+        )
+        assertEquals("m_ai_1", matched.first().matchedCatalogItem?.id)
+    }
+
+    @Test
+    fun controlPanelHeartbeat_parsesActivationManualLoginGateAndAdminMessages() {
+        val activationOnlyPayload = """
+            {
+              "registered": true,
+              "device": {
+                "macAddress": "A2:1B:2C:3D:4E:5F",
+                "activationKey": "112233",
+                "activated": true,
+                "allowManualUserPass": true,
+                "authMethod": "USERNAME_PASSWORD",
+                "updatedAtMs": 1765000000000
+              },
+              "adminMessages": [
+                {
+                  "id": "msg_1",
+                  "title": "Maintenance Notice",
+                  "body": "Server upgrade completed tonight.",
+                  "priority": "URGENT",
+                  "targetMac": "A2:1B:2C:3D:4E:5F",
+                  "targetDeviceId": "112233",
+                  "createdAtMs": 1765000005000
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val outcome = com.example.data.sync.ControlPanelService.parseHeartbeatResponseJson(activationOnlyPayload)
+        assertTrue(outcome.registeredOnPanel)
+        assertNotNull(outcome.binding)
+        assertTrue(outcome.binding!!.activated)
+        assertTrue(outcome.binding!!.allowManualUserPass)
+        assertFalse(outcome.binding!!.hasProvisionedCredentials())
+        assertEquals(1, outcome.adminMessages.size)
+        assertEquals("msg_1", outcome.adminMessages.first().id)
+        assertEquals("URGENT", outcome.adminMessages.first().priority)
+
+        val pushedPayload = """
+            {
+              "registered": true,
+              "device": {
+                "macAddress": "A2:1B:2C:3D:4E:5F",
+                "activationKey": "112233",
+                "activated": true,
+                "allowManualUserPass": false,
+                "authMethod": "XTREAM_SERVER",
+                "serverName": "VIP Stream",
+                "serverUrl": "http://vip.example:8080",
+                "username": "user99",
+                "password": "secret"
+              },
+              "adminMessages": []
+            }
+        """.trimIndent()
+
+        val pushedOutcome = com.example.data.sync.ControlPanelService.parseHeartbeatResponseJson(pushedPayload)
+        assertNotNull(pushedOutcome.binding)
+        assertTrue(pushedOutcome.binding!!.activated)
+        assertFalse(pushedOutcome.binding!!.allowManualUserPass)
+        assertTrue(pushedOutcome.binding!!.hasProvisionedCredentials())
+
+        val linkOnlyActivate = "plexo://activate?mac=a2:1b:2c:3d:4e:5f&id=112233&activated=1&manual=1"
+        val parsedLink = com.example.data.sync.ControlPanelService.parseActivationDeepLink(linkOnlyActivate)
+        assertNotNull(parsedLink)
+        assertTrue(parsedLink!!.activated)
+        assertTrue(parsedLink.allowManualUserPass)
+        assertFalse(parsedLink.hasProvisionedCredentials())
+
+        val ar = resolveStrings(AppLanguage.ARABIC)
+        val en = resolveStrings(AppLanguage.ENGLISH)
+        assertTrue(ar.panelActivatedUnlockBadge.isNotBlank() && en.panelActivatedUnlockBadge.isNotBlank())
+        assertTrue(ar.manualLoginCardTitle.isNotBlank() && en.manualLoginCardTitle.isNotBlank())
+        assertTrue(ar.adminAlertBannerTitle.isNotBlank() && en.adminAlertBannerTitle.isNotBlank())
+    }
 }

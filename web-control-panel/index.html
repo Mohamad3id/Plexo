@@ -6,15 +6,16 @@
   <title>Plexo Control Panel • لوحة التحكم الخارجية</title>
   <style>
     :root {
-      --bg: #08090e;
-      --surface: #121622;
-      --surface-2: #192030;
-      --border: #2a334a;
+      --bg: #07090f;
+      --surface: #111623;
+      --surface-2: #182032;
+      --border: #2a344c;
       --crimson: #e50914;
       --gold: #f5b841;
       --sky: #38bdf8;
       --emerald: #10b981;
       --rose: #fb7185;
+      --amber: #f59e0b;
       --text: #f8fafc;
       --muted: #94a3b8;
     }
@@ -22,13 +23,13 @@
     body {
       margin: 0;
       min-height: 100vh;
-      background: radial-gradient(circle at top right, #2b0b12 0%, var(--bg) 42%, #05070c 100%);
+      background: radial-gradient(circle at top right, #2e0c14 0%, var(--bg) 42%, #05070c 100%);
       color: var(--text);
       font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-      padding: 24px 16px 48px;
+      padding: 20px 16px 56px;
     }
     .container {
-      max-width: 1100px;
+      max-width: 1240px;
       margin: 0 auto;
       display: grid;
       gap: 18px;
@@ -39,29 +40,46 @@
       justify-content: space-between;
       align-items: center;
       gap: 12px;
-      background: rgba(18, 22, 34, 0.92);
+      background: rgba(17, 22, 35, 0.94);
       border: 1px solid var(--border);
       border-radius: 18px;
       padding: 16px 20px;
     }
     .brand { display: flex; align-items: center; gap: 12px; }
     .logo {
-      width: 44px; height: 44px; border-radius: 12px;
-      background: linear-gradient(135deg, var(--crimson), #8b0000);
+      width: 46px; height: 46px; border-radius: 13px;
+      background: linear-gradient(135deg, var(--crimson), #800000);
       border: 1.5px solid var(--gold);
-      display: grid; place-items: center; font-weight: 900; font-size: 20px; color: #fff;
+      display: grid; place-items: center; font-weight: 900; font-size: 21px; color: #fff;
     }
     h1 { margin: 0; font-size: 20px; color: var(--gold); }
     .subtitle { margin: 2px 0 0; font-size: 13px; color: var(--muted); }
+    .stats-row {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 12px;
+    }
+    .stat-card {
+      background: rgba(17, 22, 35, 0.92);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .stat-val { font-size: 24px; font-weight: 900; color: var(--text); }
+    .stat-lbl { font-size: 12px; color: var(--muted); font-weight: 600; }
     .grid {
       display: grid;
-      grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+      grid-template-columns: minmax(0, 1.02fr) minmax(0, 0.98fr);
       gap: 18px;
       align-items: start;
     }
-    @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+    @media (max-width: 920px) { .grid { grid-template-columns: 1fr; } }
+    .stack { display: grid; gap: 18px; }
     .card {
-      background: rgba(18, 22, 34, 0.95);
+      background: rgba(17, 22, 35, 0.95);
       border: 1px solid var(--border);
       border-radius: 18px;
       padding: 20px;
@@ -74,21 +92,42 @@
       align-items: center;
       justify-content: space-between;
       gap: 8px;
+      flex-wrap: wrap;
     }
     label { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 5px; font-weight: 600; }
     input, select, textarea {
       width: 100%;
-      background: #0b0e16;
+      background: #0a0e17;
       color: var(--text);
       border: 1px solid var(--border);
       border-radius: 11px;
-      padding: 11px 12px;
+      padding: 10px 12px;
       font-size: 14px;
       outline: none;
+      font-family: inherit;
     }
-    input:focus, select:focus { border-color: var(--gold); }
+    textarea { min-height: 76px; resize: vertical; }
+    input:focus, select:focus, textarea:focus { border-color: var(--gold); }
     .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
     @media (max-width: 520px) { .row2 { grid-template-columns: 1fr; } }
+    .check-row {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      background: #0c111c;
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      padding: 10px 12px;
+      margin-top: 10px;
+      cursor: pointer;
+    }
+    .check-row input[type="checkbox"] {
+      width: 18px;
+      height: 18px;
+      margin: 0;
+      accent-color: var(--emerald);
+    }
+    .check-row span { font-size: 13px; color: var(--text); font-weight: 600; }
     button {
       cursor: pointer;
       border: 0;
@@ -100,39 +139,81 @@
     }
     button:active { transform: scale(0.98); }
     .btn-primary { width: 100%; margin-top: 16px; padding: 13px; background: var(--crimson); color: #fff; font-size: 14px; }
+    .btn-gold { width: 100%; margin-top: 14px; padding: 12px; background: var(--gold); color: #090b10; font-size: 14px; }
     .btn-lang { background: var(--surface-2); color: var(--gold); border: 1px solid rgba(245, 184, 65, 0.45); }
     .btn-small { padding: 6px 10px; font-size: 12px; border-radius: 8px; }
     .btn-edit { background: rgba(56, 189, 248, 0.16); color: var(--sky); border: 1px solid rgba(56, 189, 248, 0.4); }
     .btn-link { background: rgba(16, 185, 129, 0.16); color: var(--emerald); border: 1px solid rgba(16, 185, 129, 0.4); }
+    .btn-warn { background: rgba(245, 184, 65, 0.16); color: var(--gold); border: 1px solid rgba(245, 184, 65, 0.4); }
     .btn-del { background: rgba(251, 113, 133, 0.16); color: var(--rose); border: 1px solid rgba(251, 113, 133, 0.4); }
     .status { margin-top: 12px; font-size: 13px; font-weight: 700; color: var(--emerald); min-height: 18px; }
     .status.err { color: var(--rose); }
     .device-card {
-      background: #0c1019;
+      background: #0b101a;
       border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 12px 14px;
+      border-radius: 15px;
+      padding: 14px;
       margin-top: 10px;
       display: grid;
-      gap: 8px;
+      gap: 9px;
     }
-    .device-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .device-card.online { border-color: rgba(16, 185, 129, 0.55); }
+    .device-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; flex-wrap: wrap; }
+    .badges { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
     .badge {
-      display: inline-block;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
       background: rgba(56, 189, 248, 0.14);
-      border: 1px solid rgba(56, 189, 248, 0.45);
+      border: 1px solid rgba(56, 189, 248, 0.42);
       color: var(--sky);
       border-radius: 8px;
       padding: 3px 8px;
-      font-size: 12px;
+      font-size: 11.5px;
       font-weight: 700;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     }
     .badge-id {
-      background: rgba(16, 185, 129, 0.14);
-      border-color: rgba(16, 185, 129, 0.45);
+      background: rgba(245, 184, 65, 0.14);
+      border-color: rgba(245, 184, 65, 0.45);
+      color: var(--gold);
+    }
+    .badge-online {
+      font-family: inherit;
+      background: rgba(16, 185, 129, 0.16);
+      border-color: rgba(16, 185, 129, 0.5);
       color: var(--emerald);
     }
+    .badge-offline {
+      font-family: inherit;
+      background: rgba(251, 113, 133, 0.14);
+      border-color: rgba(251, 113, 133, 0.4);
+      color: var(--rose);
+    }
+    .badge-active {
+      font-family: inherit;
+      background: rgba(16, 185, 129, 0.22);
+      border-color: var(--emerald);
+      color: #a7f3d0;
+    }
+    .badge-pending {
+      font-family: inherit;
+      background: rgba(245, 158, 11, 0.16);
+      border-color: rgba(245, 158, 11, 0.45);
+      color: var(--amber);
+    }
+    .telemetry-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 6px 10px;
+      background: #080b12;
+      border: 1px solid #1d2538;
+      border-radius: 10px;
+      padding: 9px 11px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .telemetry-grid strong { color: var(--text); }
     .actions { display: flex; gap: 6px; flex-wrap: wrap; }
     .meta { font-size: 12px; color: var(--muted); }
     .api-pill {
@@ -145,6 +226,15 @@
       border-radius: 9px;
       word-break: break-all;
     }
+    .msg-item {
+      background: #0b101a;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 11px 13px;
+      margin-top: 8px;
+      display: grid;
+      gap: 4px;
+    }
   </style>
 </head>
 <body>
@@ -153,8 +243,8 @@
       <div class="brand">
         <div class="logo">P</div>
         <div>
-          <h1 id="tHeading">لوحة تحكم Plexo الخارجية • التفعيل عبر MAC و ID</h1>
-          <p class="subtitle" id="tSub">استقبل رقم الماك (MAC) ومعرف الجهاز (ID) من شاشة التطبيق وفعّل الاشتراك مباشرة من هنا.</p>
+          <h1 id="tHeading">لوحة تحكم Plexo الخارجية • التفعيل، الحالة والإشعارات</h1>
+          <p class="subtitle" id="tSub">تحكم بتفعيل التطبيق، أرسل بيانات السيرفر مباشرة، أرسل إشعارات الإدارة، وتابع اتصال الأجهزة والدولة لحظياً.</p>
         </div>
       </div>
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
@@ -163,70 +253,152 @@
       </div>
     </header>
 
+    <section class="stats-row">
+      <div class="stat-card">
+        <span class="stat-val" id="statTotal">0</span>
+        <span class="stat-lbl" id="tStatTotal">إجمالي الأجهزة</span>
+      </div>
+      <div class="stat-card" style="border-color: rgba(16,185,129,0.45)">
+        <span class="stat-val" style="color:var(--emerald)" id="statOnline">0</span>
+        <span class="stat-lbl" id="tStatOnline">🟢 متصل بالإنترنت الآن</span>
+      </div>
+      <div class="stat-card" style="border-color: rgba(251,113,133,0.4)">
+        <span class="stat-val" style="color:var(--rose)" id="statOffline">0</span>
+        <span class="stat-lbl" id="tStatOffline">🔴 غير متصل</span>
+      </div>
+      <div class="stat-card" style="border-color: rgba(245,184,65,0.45)">
+        <span class="stat-val" style="color:var(--gold)" id="statActivated">0</span>
+        <span class="stat-lbl" id="tStatActivated">✅ أجهزة مفعّلة</span>
+      </div>
+      <div class="stat-card" style="border-color: rgba(56,189,248,0.45)">
+        <span class="stat-val" style="color:var(--sky)" id="statMessages">0</span>
+        <span class="stat-lbl" id="tStatMessages">📣 إشعارات مرسلة</span>
+      </div>
+    </section>
+
     <div class="grid">
-      <section class="card">
-        <h2 id="tFormTitle">➕ تفعيل أو تعديل مشترك</h2>
-        <form id="subForm" onsubmit="saveDevice(event)">
-          <div class="row2">
-            <div>
-              <label id="tMacLbl">رقم الماك (MAC Address)</label>
-              <input id="mac" required placeholder="A2:1B:2C:3D:4E:5F" />
+      <div class="stack">
+        <!-- Activation & Push Credentials Form -->
+        <section class="card">
+          <h2 id="tFormTitle">➕ تفعيل التطبيق وإرسال البيانات للجهاز</h2>
+          <form id="subForm" onsubmit="saveDevice(event)">
+            <div class="row2">
+              <div>
+                <label id="tMacLbl">رقم الماك (MAC Address)</label>
+                <input id="mac" required placeholder="A2:1B:2C:3D:4E:5F" />
+              </div>
+              <div>
+                <label id="tIdLbl">معرف الجهاز (Device ID)</label>
+                <input id="deviceId" required placeholder="482910" />
+              </div>
             </div>
-            <div>
-              <label id="tIdLbl">معرف الجهاز (Device ID)</label>
-              <input id="deviceId" required placeholder="482910" />
+
+            <label class="check-row">
+              <input id="activatedFlag" type="checkbox" checked />
+              <span id="tActivatedChk">✅ تفعيل التطبيق لهذا الجهاز (يفتح التطبيق ويفعّل الدخول)</span>
+            </label>
+
+            <label class="check-row">
+              <input id="allowManualFlag" type="checkbox" checked />
+              <span id="tManualChk">👤 إظهار إمكانية إدخال اسم مستخدم وكلمة سر داخل التطبيق</span>
+            </label>
+
+            <label id="tMethodLbl">طريقة إرسال بيانات الاشتراك من الصفحة (اختياري)</label>
+            <select id="method" onchange="updateFieldVisibility()">
+              <option value="USERNAME_PASSWORD">اسم مستخدم وكلمة مرور (من الصفحة أو من التطبيق)</option>
+              <option value="XTREAM_SERVER">Xtream URL + User + Pass</option>
+              <option value="M3U_PLAYLIST">رابط M3U / M3U8 مباشر</option>
+              <option value="ACTIVATION_CODE_12">كود تفعيل 12 رقم</option>
+            </select>
+
+            <label id="tSrvNameLbl">اسم السيرفر / الباقة</label>
+            <input id="srvName" placeholder="Plexo VIP Server" />
+
+            <div id="urlWrap">
+              <label id="tSrvUrlLbl">رابط السيرفر (Server URL)</label>
+              <input id="srvUrl" placeholder="http://domain.com:8080" />
             </div>
-          </div>
 
-          <label id="tMethodLbl">نوع الاشتراك</label>
-          <select id="method" onchange="updateFieldVisibility()">
-            <option value="USERNAME_PASSWORD">Username &amp; Password</option>
-            <option value="XTREAM_SERVER">Xtream URL + User + Pass</option>
-            <option value="M3U_PLAYLIST">M3U / M3U8 URL</option>
-            <option value="ACTIVATION_CODE_12">12-Digit Code</option>
-          </select>
-
-          <label id="tSrvNameLbl">اسم السيرفر / الباقة</label>
-          <input id="srvName" placeholder="Plexo VIP Server" />
-
-          <div id="urlWrap">
-            <label id="tSrvUrlLbl">رابط السيرفر (Server URL)</label>
-            <input id="srvUrl" placeholder="http://domain.com:8080" />
-          </div>
-
-          <div id="userWrap" class="row2">
-            <div>
-              <label id="tUserLbl">اسم المستخدم</label>
-              <input id="user" />
+            <div id="userWrap" class="row2">
+              <div>
+                <label id="tUserLbl">اسم المستخدم (يُرسل للتطبيق عند تعبئته)</label>
+                <input id="user" placeholder="اتركه فارغاً ليدخله المستخدم بنفسه" />
+              </div>
+              <div>
+                <label id="tPassLbl">كلمة المرور</label>
+                <input id="pass" type="text" />
+              </div>
             </div>
-            <div>
-              <label id="tPassLbl">كلمة المرور</label>
-              <input id="pass" type="text" />
+
+            <div id="codeWrap" style="display:none">
+              <label id="tCodeLbl">كود التفعيل (12 رقماً)</label>
+              <input id="actCode" placeholder="123456789012" />
             </div>
-          </div>
 
-          <div id="codeWrap" style="display:none">
-            <label id="tCodeLbl">كود التفعيل (12 رقماً)</label>
-            <input id="actCode" placeholder="123456789012" />
-          </div>
+            <div id="m3uWrap" style="display:none">
+              <label id="tM3uLbl">رابط قائمة M3U</label>
+              <input id="m3u" placeholder="https://example.com/playlist.m3u" />
+            </div>
 
-          <div id="m3uWrap" style="display:none">
-            <label id="tM3uLbl">رابط قائمة M3U</label>
-            <input id="m3u" placeholder="https://example.com/playlist.m3u" />
-          </div>
+            <label id="tNotesLbl">اسم المشترك أو ملاحظات</label>
+            <input id="notes" placeholder="اشتراك سنوي VIP" />
 
-          <label id="tNotesLbl">اسم المشترك أو ملاحظات</label>
-          <input id="notes" placeholder="اشتراك سنوي VIP" />
+            <button type="submit" class="btn-primary" id="tSaveBtn">💾 حفظ التفعيل وإرسال البيانات للتطبيق فوراً</button>
+            <div id="statusMsg" class="status"></div>
+          </form>
+        </section>
 
-          <button type="submit" class="btn-primary" id="tSaveBtn">💾 حفظ وتفعيل الجهاز فوراً</button>
-          <div id="statusMsg" class="status"></div>
-        </form>
-      </section>
+        <!-- Admin Notifications & Messages Composer -->
+        <section class="card">
+          <h2 id="tMsgFormTitle">📣 إرسال إشعار أو رسالة من الإدارة إلى التطبيق</h2>
+          <form id="msgForm" onsubmit="sendAdminMessage(event)">
+            <div class="row2">
+              <div>
+                <label id="tMsgTargetLbl">الجهة المستهدفة</label>
+                <select id="msgTargetSelect" onchange="syncTargetInputs()">
+                  <option value="ALL">🌍 جميع الأجهزة المتصلة بالتطبيق</option>
+                </select>
+              </div>
+              <div>
+                <label id="tMsgPriorityLbl">نوع الرسالة / الإشعار</label>
+                <select id="msgPriority">
+                  <option value="INFO">ℹ️ إشعار عام</option>
+                  <option value="ALERT">⚠️ تنبيه هام</option>
+                  <option value="PROMO">🎬 عرض / إضافة جديدة</option>
+                  <option value="URGENT">🚨 رسالة عاجلة</option>
+                </select>
+              </div>
+            </div>
 
+            <div class="row2">
+              <div>
+                <label id="tMsgTargetMacLbl">MAC محدد (اختياري)</label>
+                <input id="msgTargetMac" placeholder="فارغ = كل الأجهزة" />
+              </div>
+              <div>
+                <label id="tMsgTargetIdLbl">Device ID محدد (اختياري)</label>
+                <input id="msgTargetId" placeholder="فارغ = كل الأجهزة" />
+              </div>
+            </div>
+
+            <label id="tMsgTitleLbl">عنوان الإشعار / الرسالة</label>
+            <input id="msgTitle" required placeholder="رسالة من الإدارة / تحديث جديد" />
+
+            <label id="tMsgBodyLbl">نص الرسالة (يظهر كإشعار وتنبيه داخل التطبيق)</label>
+            <textarea id="msgBody" required placeholder="اكتب رسالتك للمشترك هنا..."></textarea>
+
+            <button type="submit" class="btn-gold" id="tMsgSendBtn">📨 إرسال الإشعار الآن إلى التطبيق</button>
+            <div id="msgStatus" class="status"></div>
+          </form>
+          <div id="messagesList" style="margin-top:14px"></div>
+        </section>
+      </div>
+
+      <!-- Devices Live Telemetry & Control List -->
       <section class="card">
         <h2>
-          <span id="tListTitle">📋 الأجهزة والمشتركون المفعّلون</span>
-          <input id="filterInput" style="max-width:190px;padding:7px 10px;font-size:12px" placeholder="بحث بـ MAC أو ID..." oninput="renderList()" />
+          <span id="tListTitle">📡 الأجهزة المتصلة والمشتركون (تحديث لحظي)</span>
+          <input id="filterInput" style="max-width:210px;padding:7px 10px;font-size:12px" placeholder="بحث بـ MAC أو الدولة أو الاسم..." oninput="renderList()" />
         </h2>
         <div id="devicesList"></div>
       </section>
@@ -236,59 +408,134 @@
   <script>
     let isAr = true;
     let devices = [];
+    let adminMessages = [];
 
     const copyText = {
       ar: {
-        heading: 'لوحة تحكم Plexo الخارجية • التفعيل عبر MAC و ID',
-        sub: 'استقبل رقم الماك (MAC) ومعرف الجهاز (ID) من شاشة التطبيق وفعّل الاشتراك مباشرة من هنا.',
+        heading: 'لوحة تحكم Plexo الخارجية • التفعيل، الحالة والإشعارات',
+        sub: 'تحكم بتفعيل التطبيق، أرسل بيانات السيرفر مباشرة، أرسل إشعارات الإدارة، وتابع اتصال الأجهزة والدولة لحظياً.',
         langBtn: 'English',
-        formTitle: '➕ تفعيل أو تعديل مشترك',
+        statTotal: 'إجمالي الأجهزة',
+        statOnline: '🟢 متصل بالإنترنت الآن',
+        statOffline: '🔴 غير متصل',
+        statActivated: '✅ أجهزة مفعّلة',
+        statMessages: '📣 إشعارات مرسلة',
+        formTitle: '➕ تفعيل التطبيق وإرسال البيانات للجهاز',
         mac: 'رقم الماك (MAC Address)',
         id: 'معرف الجهاز (Device ID)',
-        method: 'نوع الاشتراك',
+        activatedChk: '✅ تفعيل التطبيق لهذا الجهاز (يفتح التطبيق ويفعّل الدخول)',
+        manualChk: '👤 إظهار إمكانية إدخال اسم مستخدم وكلمة سر داخل التطبيق',
+        method: 'طريقة إرسال بيانات الاشتراك من الصفحة (اختياري)',
         srvName: 'اسم السيرفر / الباقة',
         srvUrl: 'رابط السيرفر (Server URL)',
-        user: 'اسم المستخدم',
+        user: 'اسم المستخدم (يُرسل للتطبيق عند تعبئته)',
         pass: 'كلمة المرور',
         code: 'كود التفعيل (12 رقماً)',
         m3u: 'رابط قائمة M3U',
         notes: 'اسم المشترك أو ملاحظات',
-        save: '💾 حفظ وتفعيل الجهاز فوراً',
-        listTitle: '📋 الأجهزة والمشتركون المفعّلون',
-        filterPlaceholder: 'بحث بـ MAC أو ID...',
-        edit: 'تعديل',
+        save: '💾 حفظ التفعيل وإرسال البيانات للتطبيق فوراً',
+        msgFormTitle: '📣 إرسال إشعار أو رسالة من الإدارة إلى التطبيق',
+        msgTarget: 'الجهة المستهدفة',
+        msgPriority: 'نوع الرسالة / الإشعار',
+        msgTargetMac: 'MAC محدد (اختياري)',
+        msgTargetId: 'Device ID محدد (اختياري)',
+        msgTitle: 'عنوان الإشعار / الرسالة',
+        msgBody: 'نص الرسالة (يظهر كإشعار وتنبيه داخل التطبيق)',
+        msgSend: '📨 إرسال الإشعار الآن إلى التطبيق',
+        listTitle: '📡 الأجهزة المتصلة والمشتركون (تحديث لحظي)',
+        filterPlaceholder: 'بحث بـ MAC أو الدولة أو الاسم...',
+        online: '🟢 متصل بالإنترنت',
+        offline: '🔴 غير متصل',
+        activated: '✅ التطبيق مفعّل',
+        pending: '⏳ غير مفعّل',
+        country: 'الدولة والموقع',
+        network: 'الشبكة والـ IP',
+        device: 'الجهاز والنسخة',
+        lastSeen: 'آخر ظهور',
+        edit: 'تعديل / إرسال بيانات',
+        toggleActivateOn: 'تفعيل التطبيق',
+        toggleActivateOff: 'إيقاف التفعيل',
+        notifyDevice: 'إرسال إشعار',
         copyLink: 'نسخ رابط التفعيل',
         del: 'حذف',
-        empty: 'لا توجد أجهزة مفعّلة بعد.',
-        savedOk: '✅ تم الحفظ! التطبيق سيتصل تلقائياً عند التطابق أو عند الضغط على تفعيل مباشر.',
+        empty: 'لا توجد أجهزة متصلة أو مسجلة بعد. عند فتح التطبيق وتعيين رابط اللوحة سيظهر تلقائياً هنا.',
+        savedOk: '✅ تم الحفظ! التطبيق يستقبل التفعيل والبيانات مباشرة.',
+        msgSentOk: '✅ تم إرسال الإشعار وسيظهر فوراً على التطبيق!',
         linkCopied: '✅ تم نسخ رابط التفعيل المباشر plexo://activate',
+        allDevicesOpt: '🌍 جميع الأجهزة المتصلة بالتطبيق',
       },
       en: {
-        heading: 'Plexo External Control Panel • MAC & Device ID Activation',
-        sub: 'Receive subscriber MAC Address & Device ID from the app login screen and provision subscriptions remotely.',
+        heading: 'Plexo External Control Panel • Activation, Live Telemetry & Alerts',
+        sub: 'Activate devices remotely, push login credentials to the app, send admin notifications, and track online status & country live.',
         langBtn: 'العربية',
-        formTitle: '➕ Activate or Edit Subscriber',
+        statTotal: 'Total Devices',
+        statOnline: '🟢 Online Now',
+        statOffline: '🔴 Offline',
+        statActivated: '✅ Activated',
+        statMessages: '📣 Alerts Sent',
+        formTitle: '➕ Activate App & Push Data to Device',
         mac: 'MAC Address',
         id: 'Device ID',
-        method: 'Subscription Method',
+        activatedChk: '✅ Activate App on This Device (unlocks access)',
+        manualChk: '👤 Show Username & Password login form inside the App',
+        method: 'Subscription Method (Optional Remote Push)',
         srvName: 'Server / Plan Name',
         srvUrl: 'Server URL',
-        user: 'Username',
+        user: 'Username (pushed to app if filled)',
         pass: 'Password',
         code: '12-Digit Code',
         m3u: 'M3U Playlist URL',
         notes: 'Subscriber / Notes',
-        save: '💾 Save & Activate Device Now',
-        listTitle: '📋 Provisioned Subscribers',
-        filterPlaceholder: 'Search MAC or ID...',
-        edit: 'Edit',
-        copyLink: 'Copy Activation Link',
+        save: '💾 Save Activation & Push to App Now',
+        msgFormTitle: '📣 Send Admin Notification / Message to App',
+        msgTarget: 'Target Audience',
+        msgPriority: 'Message Type',
+        msgTargetMac: 'Specific MAC (Optional)',
+        msgTargetId: 'Specific Device ID (Optional)',
+        msgTitle: 'Notification Title',
+        msgBody: 'Message Body (shows as system notification & in-app alert)',
+        msgSend: '📨 Send Notification to App Now',
+        listTitle: '📡 Live Connected Devices & Subscribers',
+        filterPlaceholder: 'Search MAC, Country, Name...',
+        online: '🟢 Online',
+        offline: '🔴 Offline',
+        activated: '✅ App Activated',
+        pending: '⏳ Pending Activation',
+        country: 'Country & City',
+        network: 'Network & IP',
+        device: 'Device & App',
+        lastSeen: 'Last Seen',
+        edit: 'Edit / Push Data',
+        toggleActivateOn: 'Activate App',
+        toggleActivateOff: 'Deactivate',
+        notifyDevice: 'Send Alert',
+        copyLink: 'Copy Link',
         del: 'Delete',
-        empty: 'No subscribers provisioned yet.',
-        savedOk: '✅ Saved! The Plexo app will detect and activate directly on login.',
+        empty: 'No devices connected or provisioned yet. Once an app points to this panel URL, it will appear live here.',
+        savedOk: '✅ Saved! App will activate and receive data directly.',
+        msgSentOk: '✅ Notification sent and will pop up on the app!',
         linkCopied: '✅ Copied plexo://activate deep link',
+        allDevicesOpt: '🌍 All Connected App Devices',
       }
     };
+
+    function countryFlag(code) {
+      const c = String(code || '').trim().toUpperCase();
+      if (!/^[A-Z]{2}$/.test(c)) return '🌐';
+      return String.fromCodePoint(...[...c].map((ch) => 127397 + ch.charCodeAt(0)));
+    }
+
+    function formatAgo(ms) {
+      if (!ms || ms <= 0) return isAr ? 'لم يتصل بعد' : 'Never';
+      const diffSec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+      if (diffSec < 10) return isAr ? 'الآن' : 'Just now';
+      if (diffSec < 60) return isAr ? `منذ ${diffSec} ثانية` : `${diffSec}s ago`;
+      const min = Math.floor(diffSec / 60);
+      if (min < 60) return isAr ? `منذ ${min} دقيقة` : `${min}m ago`;
+      const hr = Math.floor(min / 60);
+      if (hr < 24) return isAr ? `منذ ${hr} ساعة` : `${hr}h ago`;
+      return new Date(ms).toLocaleString();
+    }
 
     function applyTranslations() {
       const t = isAr ? copyText.ar : copyText.en;
@@ -297,9 +544,16 @@
       document.getElementById('tHeading').textContent = t.heading;
       document.getElementById('tSub').textContent = t.sub;
       document.getElementById('tLangBtn').textContent = t.langBtn;
+      document.getElementById('tStatTotal').textContent = t.statTotal;
+      document.getElementById('tStatOnline').textContent = t.statOnline;
+      document.getElementById('tStatOffline').textContent = t.statOffline;
+      document.getElementById('tStatActivated').textContent = t.statActivated;
+      document.getElementById('tStatMessages').textContent = t.statMessages;
       document.getElementById('tFormTitle').textContent = t.formTitle;
       document.getElementById('tMacLbl').textContent = t.mac;
       document.getElementById('tIdLbl').textContent = t.id;
+      document.getElementById('tActivatedChk').textContent = t.activatedChk;
+      document.getElementById('tManualChk').textContent = t.manualChk;
       document.getElementById('tMethodLbl').textContent = t.method;
       document.getElementById('tSrvNameLbl').textContent = t.srvName;
       document.getElementById('tSrvUrlLbl').textContent = t.srvUrl;
@@ -309,10 +563,20 @@
       document.getElementById('tM3uLbl').textContent = t.m3u;
       document.getElementById('tNotesLbl').textContent = t.notes;
       document.getElementById('tSaveBtn').textContent = t.save;
+      document.getElementById('tMsgFormTitle').textContent = t.msgFormTitle;
+      document.getElementById('tMsgTargetLbl').textContent = t.msgTarget;
+      document.getElementById('tMsgPriorityLbl').textContent = t.msgPriority;
+      document.getElementById('tMsgTargetMacLbl').textContent = t.msgTargetMac;
+      document.getElementById('tMsgTargetIdLbl').textContent = t.msgTargetId;
+      document.getElementById('tMsgTitleLbl').textContent = t.msgTitle;
+      document.getElementById('tMsgBodyLbl').textContent = t.msgBody;
+      document.getElementById('tMsgSendBtn').textContent = t.msgSend;
       document.getElementById('tListTitle').textContent = t.listTitle;
       document.getElementById('filterInput').placeholder = t.filterPlaceholder;
       document.getElementById('apiOriginPill').textContent = window.location.origin;
+      rebuildTargetDropdown();
       renderList();
+      renderMessages();
     }
 
     function toggleLang() {
@@ -322,10 +586,53 @@
 
     function updateFieldVisibility() {
       const m = document.getElementById('method').value;
-      document.getElementById('urlWrap').style.display = (m === 'XTREAM_SERVER') ? 'block' : 'none';
+      document.getElementById('urlWrap').style.display = (m === 'XTREAM_SERVER' || m === 'USERNAME_PASSWORD') ? 'block' : 'none';
       document.getElementById('userWrap').style.display = (m === 'USERNAME_PASSWORD' || m === 'XTREAM_SERVER') ? 'grid' : 'none';
       document.getElementById('codeWrap').style.display = (m === 'ACTIVATION_CODE_12') ? 'block' : 'none';
       document.getElementById('m3uWrap').style.display = (m === 'M3U_PLAYLIST') ? 'block' : 'none';
+    }
+
+    function rebuildTargetDropdown() {
+      const sel = document.getElementById('msgTargetSelect');
+      const prev = sel.value;
+      const t = isAr ? copyText.ar : copyText.en;
+      sel.innerHTML = '';
+      const allOpt = document.createElement('option');
+      allOpt.value = 'ALL';
+      allOpt.textContent = t.allDevicesOpt;
+      sel.appendChild(allOpt);
+      devices.forEach((d) => {
+        const opt = document.createElement('option');
+        const key = d.activationKey || d.deviceId || '';
+        opt.value = `${d.macAddress}|${key}`;
+        const labelParts = [d.deviceName || d.notes || d.macAddress, `ID: ${key}`, d.country || ''].filter(Boolean);
+        opt.textContent = labelParts.join(' • ');
+        sel.appendChild(opt);
+      });
+      if ([...sel.options].some((o) => o.value === prev)) sel.value = prev;
+    }
+
+    function syncTargetInputs() {
+      const val = document.getElementById('msgTargetSelect').value;
+      if (val === 'ALL') {
+        document.getElementById('msgTargetMac').value = '';
+        document.getElementById('msgTargetId').value = '';
+      } else {
+        const [mac, key] = val.split('|');
+        document.getElementById('msgTargetMac').value = mac || '';
+        document.getElementById('msgTargetId').value = key || '';
+      }
+    }
+
+    function targetMessageToDevice(d) {
+      const key = d.activationKey || d.deviceId || '';
+      document.getElementById('msgTargetMac').value = d.macAddress || '';
+      document.getElementById('msgTargetId').value = key;
+      const selVal = `${d.macAddress}|${key}`;
+      const sel = document.getElementById('msgTargetSelect');
+      if ([...sel.options].some((o) => o.value === selVal)) sel.value = selVal;
+      document.getElementById('msgTitle').focus();
+      document.getElementById('msgForm').scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
 
     function buildDeepLink(d) {
@@ -333,6 +640,8 @@
       p.set('mac', d.macAddress || '');
       p.set('id', d.activationKey || d.deviceId || '');
       p.set('method', d.authMethod || 'USERNAME_PASSWORD');
+      p.set('activated', d.activated === false ? '0' : '1');
+      p.set('manual', d.allowManualUserPass === false ? '0' : '1');
       if (d.serverName) p.set('name', d.serverName);
       if (d.serverUrl) p.set('url', d.serverUrl);
       if (d.username) p.set('user', d.username);
@@ -347,11 +656,7 @@
       const d = devices[idx];
       if (!d) return;
       const link = buildDeepLink(d);
-      try {
-        await navigator.clipboard.writeText(link);
-      } catch {
-        prompt(isAr ? 'انسخ رابط التفعيل:' : 'Copy activation link:', link);
-      }
+      try { await navigator.clipboard.writeText(link); } catch { prompt('plexo://activate', link); }
       const st = document.getElementById('statusMsg');
       st.className = 'status';
       st.textContent = (isAr ? copyText.ar : copyText.en).linkCopied;
@@ -362,6 +667,8 @@
       if (!d) return;
       document.getElementById('mac').value = d.macAddress || '';
       document.getElementById('deviceId').value = d.activationKey || d.deviceId || '';
+      document.getElementById('activatedFlag').checked = d.activated !== false;
+      document.getElementById('allowManualFlag').checked = d.allowManualUserPass !== false;
       document.getElementById('method').value = d.authMethod || 'USERNAME_PASSWORD';
       document.getElementById('srvName').value = d.serverName || '';
       document.getElementById('srvUrl').value = d.serverUrl || '';
@@ -374,13 +681,75 @@
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
+    async function toggleActivationQuick(d) {
+      await fetch('/api/devices/toggle-activation', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          macAddress: d.macAddress,
+          activationKey: d.activationKey || d.deviceId,
+          activated: !Boolean(d.activated),
+        }),
+      });
+      await loadAll();
+    }
+
     async function deleteDevice(idx) {
       const d = devices[idx];
       if (!d) return;
       await fetch(`/api/devices?mac=${encodeURIComponent(d.macAddress)}&id=${encodeURIComponent(d.activationKey || d.deviceId || '')}`, {
-        method: 'DELETE'
+        method: 'DELETE',
       });
-      await loadDevices();
+      await loadAll();
+    }
+
+    async function deleteAdminMessage(id) {
+      await fetch(`/api/messages?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+      await loadAll();
+    }
+
+    function updateStats() {
+      const online = devices.filter((d) => d.isOnline).length;
+      const offline = Math.max(0, devices.length - online);
+      const activated = devices.filter((d) => d.activated !== false).length;
+      document.getElementById('statTotal').textContent = devices.length;
+      document.getElementById('statOnline').textContent = online;
+      document.getElementById('statOffline').textContent = offline;
+      document.getElementById('statActivated').textContent = activated;
+      document.getElementById('statMessages').textContent = adminMessages.length;
+    }
+
+    function renderMessages() {
+      const host = document.getElementById('messagesList');
+      host.innerHTML = '';
+      adminMessages.slice(0, 8).forEach((m) => {
+        const box = document.createElement('div');
+        box.className = 'msg-item';
+        const top = document.createElement('div');
+        top.className = 'device-head';
+        const title = document.createElement('strong');
+        title.style.color = 'var(--gold)';
+        title.style.fontSize = '13px';
+        title.textContent = `${m.title} (${m.priority || 'INFO'})`;
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'btn-small btn-del';
+        delBtn.textContent = isAr ? 'حذف' : 'Del';
+        delBtn.onclick = () => deleteAdminMessage(m.id);
+        top.append(title, delBtn);
+
+        const body = document.createElement('div');
+        body.style.fontSize = '12.5px';
+        body.style.color = 'var(--text)';
+        body.textContent = m.body;
+
+        const meta = document.createElement('div');
+        meta.className = 'meta';
+        const target = m.targetMac ? `MAC: ${m.targetMac} ${m.targetDeviceId ? `• ID: ${m.targetDeviceId}` : ''}` : (isAr ? 'الكل' : 'All devices');
+        meta.textContent = `${target} • ${formatAgo(m.createdAtMs)}`;
+        box.append(top, body, meta);
+        host.appendChild(box);
+      });
     }
 
     function renderList() {
@@ -392,7 +761,7 @@
         .map((d, idx) => ({ d, idx }))
         .filter(({ d }) => {
           if (!q) return true;
-          return [d.macAddress, d.activationKey, d.deviceId, d.serverName, d.notes, d.username]
+          return [d.macAddress, d.activationKey, d.deviceId, d.serverName, d.notes, d.username, d.country, d.city, d.deviceName, d.ipAddress]
             .filter(Boolean)
             .some((v) => String(v).toLowerCase().includes(q));
         });
@@ -407,25 +776,47 @@
 
       filtered.forEach(({ d, idx }) => {
         const card = document.createElement('div');
-        card.className = 'device-card';
+        card.className = `device-card ${d.isOnline ? 'online' : ''}`;
 
         const head = document.createElement('div');
         head.className = 'device-head';
 
         const badges = document.createElement('div');
-        badges.style.display = 'flex';
-        badges.style.gap = '6px';
-        badges.style.flexWrap = 'wrap';
+        badges.className = 'badges';
+
+        const onlineB = document.createElement('span');
+        onlineB.className = `badge ${d.isOnline ? 'badge-online' : 'badge-offline'}`;
+        onlineB.textContent = d.isOnline ? t.online : t.offline;
+
+        const actB = document.createElement('span');
+        actB.className = `badge ${d.activated !== false ? 'badge-active' : 'badge-pending'}`;
+        actB.textContent = d.activated !== false ? t.activated : t.pending;
+
         const macB = document.createElement('span');
         macB.className = 'badge';
         macB.textContent = `MAC: ${d.macAddress}`;
+
         const idB = document.createElement('span');
         idB.className = 'badge badge-id';
         idB.textContent = `ID: ${d.activationKey || d.deviceId}`;
-        badges.append(macB, idB);
+
+        badges.append(onlineB, actB, macB, idB);
 
         const actions = document.createElement('div');
         actions.className = 'actions';
+
+        const bToggle = document.createElement('button');
+        bToggle.className = `btn-small ${d.activated !== false ? 'btn-warn' : 'btn-link'}`;
+        bToggle.type = 'button';
+        bToggle.textContent = d.activated !== false ? t.toggleActivateOff : t.toggleActivateOn;
+        bToggle.onclick = () => toggleActivationQuick(d);
+
+        const bMsg = document.createElement('button');
+        bMsg.className = 'btn-small btn-warn';
+        bMsg.type = 'button';
+        bMsg.textContent = t.notifyDevice;
+        bMsg.onclick = () => targetMessageToDevice(d);
+
         const bEdit = document.createElement('button');
         bEdit.className = 'btn-small btn-edit';
         bEdit.type = 'button';
@@ -444,28 +835,60 @@
         bDel.textContent = t.del;
         bDel.onclick = () => deleteDevice(idx);
 
-        actions.append(bEdit, bLink, bDel);
+        actions.append(bToggle, bMsg, bEdit, bLink, bDel);
         head.append(badges, actions);
+
+        const tel = document.createElement('div');
+        tel.className = 'telemetry-grid';
+        const countryText = [countryFlag(d.countryCode), d.country || d.localeCountry || '-', d.city || ''].filter(Boolean).join(' ');
+        const netText = [d.networkType || '-', d.ipAddress || '', d.isp || ''].filter(Boolean).join(' • ');
+        const devText = [d.deviceName || '-', d.deviceType || '', d.appVersion ? `v${d.appVersion}` : ''].filter(Boolean).join(' • ');
+        const seenText = `${formatAgo(d.lastSeenMs)}${d.timezone ? ` (${d.timezone})` : ''}`;
+
+        tel.innerHTML = `
+          <div>🌍 <span>${t.country}:</span><br/><strong>${escapeHtml(countryText)}</strong></div>
+          <div>📶 <span>${t.network}:</span><br/><strong>${escapeHtml(netText)}</strong></div>
+          <div>📱 <span>${t.device}:</span><br/><strong>${escapeHtml(devText)}</strong></div>
+          <div>⏱️ <span>${t.lastSeen}:</span><br/><strong>${escapeHtml(seenText)}</strong></div>
+        `;
 
         const meta = document.createElement('div');
         meta.className = 'meta';
-        const parts = [d.serverName || d.authMethod, d.username ? `User: ${d.username}` : '', d.notes || ''].filter(Boolean);
+        const activeInfo = d.isAppSignedIn ? `🟢 ${d.activeServerName || 'Signed In'} (${d.activeUsername || ''})` : '';
+        const parts = [
+          d.serverName || d.authMethod,
+          d.username ? `User: ${d.username}` : '',
+          d.allowManualUserPass !== false ? (isAr ? 'دخول يدوي متاح' : 'Manual login enabled') : '',
+          activeInfo,
+          d.notes || '',
+        ].filter(Boolean);
         meta.textContent = parts.join(' • ');
 
-        card.append(head, meta);
+        card.append(head, tel, meta);
         host.appendChild(card);
       });
     }
 
-    async function loadDevices() {
+    function escapeHtml(str) {
+      return String(str || '').replace(/[&<>"']/g, (c) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[c]));
+    }
+
+    async function loadAll() {
       try {
-        const r = await fetch('/api/devices');
-        const arr = await r.json();
-        devices = Array.isArray(arr) ? arr : [];
+        const [devR, msgR] = await Promise.all([fetch('/api/devices'), fetch('/api/messages')]);
+        const devJson = await devR.json();
+        const msgJson = await msgR.json();
+        devices = Array.isArray(devJson) ? devJson : [];
+        adminMessages = Array.isArray(msgJson) ? msgJson : [];
       } catch {
-        devices = [];
+        // Keep last view on transient fetch error
       }
+      updateStats();
+      rebuildTargetDropdown();
       renderList();
+      renderMessages();
     }
 
     async function saveDevice(e) {
@@ -475,6 +898,8 @@
         macAddress: document.getElementById('mac').value.trim(),
         activationKey: document.getElementById('deviceId').value.trim(),
         deviceId: document.getElementById('deviceId').value.trim(),
+        activated: document.getElementById('activatedFlag').checked,
+        allowManualUserPass: document.getElementById('allowManualFlag').checked,
         authMethod: document.getElementById('method').value,
         serverName: document.getElementById('srvName').value.trim(),
         serverUrl: document.getElementById('srvUrl').value.trim(),
@@ -497,12 +922,41 @@
       }
       st.className = 'status';
       st.textContent = (isAr ? copyText.ar : copyText.en).savedOk;
-      await loadDevices();
+      await loadAll();
+    }
+
+    async function sendAdminMessage(e) {
+      e.preventDefault();
+      const st = document.getElementById('msgStatus');
+      const payload = {
+        title: document.getElementById('msgTitle').value.trim(),
+        body: document.getElementById('msgBody').value.trim(),
+        priority: document.getElementById('msgPriority').value,
+        targetMac: document.getElementById('msgTargetMac').value.trim(),
+        targetDeviceId: document.getElementById('msgTargetId').value.trim(),
+      };
+      const resp = await fetch('/api/messages', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const json = await resp.json();
+      if (!resp.ok) {
+        st.className = 'status err';
+        st.textContent = json.error || 'Error sending message';
+        return;
+      }
+      document.getElementById('msgTitle').value = '';
+      document.getElementById('msgBody').value = '';
+      st.className = 'status';
+      st.textContent = (isAr ? copyText.ar : copyText.en).msgSentOk;
+      await loadAll();
     }
 
     updateFieldVisibility();
     applyTranslations();
-    loadDevices();
+    loadAll();
+    setInterval(loadAll, 5000);
   </script>
 </body>
 </html>

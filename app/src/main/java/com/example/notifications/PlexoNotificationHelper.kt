@@ -54,6 +54,51 @@ class PlexoNotificationHelper(private val context: Context) {
         }
     }
 
+    fun postAdminMessageNotification(
+        title: String,
+        body: String,
+        isArabic: Boolean,
+        notificationId: Int = 2001,
+    ) {
+        val adminChannelId = "plexo_admin_messages"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (nm.getNotificationChannel(adminChannelId) == null) {
+                val chName = if (isArabic) "رسائل وإشعارات الإدارة" else "Admin Messages & Alerts"
+                val ch = NotificationChannel(adminChannelId, chName, NotificationManager.IMPORTANCE_HIGH).apply {
+                    description = if (isArabic) "إشعارات مباشرة مرسلة من لوحة التحكم" else "Direct alerts sent from the Control Panel"
+                }
+                nm.createNotificationChannel(ch)
+            }
+        }
+        if (!hasPermission()) return
+        val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pendingIntent = launchIntent?.let {
+            PendingIntent.getActivity(
+                context,
+                notificationId,
+                it,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        }
+        val notification = NotificationCompat.Builder(context, adminChannelId)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .apply {
+                if (pendingIntent != null) setContentIntent(pendingIntent)
+            }
+            .build()
+        runCatching {
+            NotificationManagerCompat.from(context).notify(notificationId, notification)
+        }
+    }
+
     fun scheduleProgramReminder(
         programId: String,
         channelTitle: String,

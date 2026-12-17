@@ -437,6 +437,24 @@ class PlexoStrings(
     val aiSearchResetChat: String = if (isArabic) "محادثة جديدة" else "New Chat"
     val aiSearchMatchedOnServer: String = if (isArabic) "✅ متوفر في سيرفرك" else "✅ Available on Your Server"
     val aiSearchSearchServerBtn: String = if (isArabic) "🔍 بحث في السيرفر" else "🔍 Search Server"
+    val aiSearchRequiresFirebaseNotice: String = if (isArabic) {
+        "ملاحظة: ميزات الذكاء الاصطناعي تتطلب تفعيل Firebase. الردود المعروضة حالياً هي اقتراحات نموذجية تجريبية."
+    } else {
+        "Notice: AI features require Firebase. Responses shown are labeled sample suggestions."
+    }
+    val aiSearchPlaceholderBadge: String = if (isArabic) "رد تجريبي • يتطلب Firebase" else "Sample Response • Requires Firebase"
+
+    // Panel Activation + Manual Login + Admin Alerts
+    val panelActivatedUnlockBadge: String = if (isArabic) "✅ التطبيق مفعّل من لوحة التحكم" else "✅ App Activated by Control Panel"
+    val panelActivatedUnlockHint: String = if (isArabic) {
+        "تم تفعيل جهازك! يمكنك الآن إدخال اسم المستخدم وكلمة المرور للدخول، أو استقبال البيانات مباشرة من لوحة التحكم."
+    } else {
+        "Your device is activated! You can now sign in with Username & Password below or wait for direct credentials push from the panel."
+    }
+    val manualLoginCardTitle: String = if (isArabic) "👤 الدخول باسم المستخدم وكلمة المرور" else "👤 Sign In with Username & Password"
+    val adminAlertBannerTitle: String = if (isArabic) "📣 إشعار من الإدارة" else "📣 Admin Notification"
+    val adminAlertsSectionTitle: String = if (isArabic) "📣 رسائل وإشعارات الإدارة" else "📣 Admin Messages & Alerts"
+    val dismissAlertAction: String = if (isArabic) "حسناً" else "Dismiss"
 
     override fun equals(other: Any?): Boolean =
         this === other || (other is PlexoStrings && other.isArabic == isArabic)

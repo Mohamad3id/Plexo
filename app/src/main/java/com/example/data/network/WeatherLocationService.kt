@@ -20,6 +20,15 @@ import okhttp3.Request
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
+data class DeviceGeoSnapshot(
+    val country: String = "",
+    val countryCode: String = "",
+    val city: String = "",
+    val publicIp: String = "",
+    val isp: String = "",
+    val timezone: String = "",
+)
+
 object WeatherLocationService {
     private val client = OkHttpClient.Builder()
         .connectTimeout(6, TimeUnit.SECONDS)
@@ -27,6 +36,39 @@ object WeatherLocationService {
         .build()
 
     private val json = Json { ignoreUnknownKeys = true }
+    @Volatile
+    private var cachedGeo: DeviceGeoSnapshot? = null
+    @Volatile
+    private var cachedGeoFetchedMs: Long = 0L
+
+    suspend fun fetchDeviceGeoSnapshot(forceRefresh: Boolean = false): DeviceGeoSnapshot? = withContext(Dispatchers.IO) {
+        val existing = cachedGeo
+        val now = System.currentTimeMillis()
+        if (!forceRefresh && existing != null && (now - cachedGeoFetchedMs) < 30 * 60_000L) {
+            return@withContext existing
+        }
+        runCatching {
+            val req = Request.Builder().url("https://ipwho.is/").get().build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                val obj = json.parseToJsonElement(resp.body?.string().orEmpty()).jsonObject
+                val ok = obj["success"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() ?: true
+                if (!ok) return@use null
+                val snap = DeviceGeoSnapshot(
+                    country = obj["country"]?.jsonPrimitive?.content.orEmpty().trim(),
+                    countryCode = obj["country_code"]?.jsonPrimitive?.content.orEmpty().trim().uppercase(Locale.ROOT),
+                    city = obj["city"]?.jsonPrimitive?.content.orEmpty().trim(),
+                    publicIp = obj["ip"]?.jsonPrimitive?.content.orEmpty().trim(),
+                    isp = obj["connection"]?.jsonObject?.get("isp")?.jsonPrimitive?.content.orEmpty().trim(),
+                    timezone = obj["timezone"]?.jsonObject?.get("id")?.jsonPrimitive?.content.orEmpty()
+                        .ifBlank { java.util.TimeZone.getDefault().id },
+                )
+                cachedGeo = snap
+                cachedGeoFetchedMs = now
+                snap
+            }
+        }.getOrNull() ?: existing
+    }
 
     suspend fun fetchLiveWeatherAndLocation(context: Context): WeatherInfo? = withContext(Dispatchers.IO) {
         var lat: Double? = null

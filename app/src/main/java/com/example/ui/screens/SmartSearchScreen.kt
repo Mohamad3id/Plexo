@@ -1206,6 +1206,35 @@ private fun GeminiAiSearchConversationPane(
     }
 
     Column(modifier = modifier.fillMaxWidth()) {
+        Surface(
+            color = RoyalGold.copy(alpha = 0.12f),
+            border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.55f)),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp)
+                .testTag("ai_firebase_notice_banner"),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.ErrorOutline,
+                    contentDescription = null,
+                    tint = RoyalGold,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = strings.aiSearchRequiresFirebaseNotice,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = RoyalGold,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+
         LazyColumn(
             state = chatListState,
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
@@ -1529,25 +1558,44 @@ private fun AiChatMessageBubble(
                 shape = RoundedCornerShape(topStart = 4.dp, topEnd = 16.dp, bottomStart = 16.dp, bottomEnd = 16.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Row(
+                Column(
                     modifier = Modifier.padding(14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.Top,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.AutoAwesome,
-                        contentDescription = null,
-                        tint = RoyalGold,
-                        modifier = Modifier
-                            .padding(top = 2.dp)
-                            .size(20.dp),
-                    )
-                    Text(
-                        text = message.text,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = TextPrimary,
-                        modifier = Modifier.weight(1f),
-                    )
+                    if (message.isPlaceholder) {
+                        Surface(
+                            color = RoyalGold.copy(alpha = 0.16f),
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.45f)),
+                        ) {
+                            Text(
+                                text = strings.aiSearchPlaceholderBadge,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = RoyalGold,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            )
+                        }
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.AutoAwesome,
+                            contentDescription = null,
+                            tint = RoyalGold,
+                            modifier = Modifier
+                                .padding(top = 2.dp)
+                                .size(20.dp),
+                        )
+                        Text(
+                            text = message.text,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = TextPrimary,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
             }
 

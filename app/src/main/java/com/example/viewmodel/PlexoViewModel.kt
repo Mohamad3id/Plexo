@@ -25,10 +25,13 @@ import com.example.data.network.AppUpdateChecker
 import com.example.data.network.MediaGroupingUtils
 import com.example.data.network.WeatherLocationService
 import com.example.data.network.WorldSportsService
+import com.example.data.sync.AdminPanelMessage
 import com.example.data.sync.ControlPanelDeviceBinding
 import com.example.data.sync.ControlPanelService
+import com.example.data.sync.DeviceHeartbeatRequest
 import com.example.data.sync.QrMatrixData
 import com.example.data.sync.QrSyncManager
+import com.example.notifications.PlexoNotificationHelper
 import com.example.data.translation.LocalMetadataTranslator
 import com.example.data.translation.LocalMetadataTranslator.Companion.PreparedCatalogSearchIndex
 import com.example.data.translation.LocalizedMediaMetadata
@@ -112,6 +115,7 @@ data class AiChatMessageUi(
     val isUser: Boolean,
     val text: String,
     val recommendations: List<GeminiMatchedRecommendation> = emptyList(),
+    val isPlaceholder: Boolean = false,
 )
 
 data class AiSearchChatUiState(
@@ -626,9 +630,34 @@ class PlexoViewModel @JvmOverloads constructor(
     val controlPanelRemoteUrl: StateFlow<String> = repository.prefs.controlPanelRemoteUrl
         .stateIn(viewModelScope, SharingStarted.Eagerly, "")
 
+    val isPanelActivated: StateFlow<Boolean> = repository.prefs.isPanelActivated
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    val allowManualUserPass: StateFlow<Boolean> = repository.prefs.allowManualUserPass
+        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
+    val adminMessages: StateFlow<List<AdminPanelMessage>> = repository.prefs.adminMessagesHistory
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    private val _activeAdminBannerMessage = MutableStateFlow<AdminPanelMessage?>(null)
+    val activeAdminBannerMessage: StateFlow<AdminPanelMessage?> = _activeAdminBannerMessage.asStateFlow()
+
+    @Volatile
+    private var lastAutoActivatedUpdatedAtMs: Long = 0L
+
+    fun dismissActiveAdminBanner() {
+        _activeAdminBannerMessage.value = null
+    }
+
     init {
         viewModelScope.launch {
             repository.prefs.ensureDeviceIdentity()
+        }
+        viewModelScope.launch {
+            while (true) {
+                runCatching { performControlPanelHeartbeatAndPoll() }
+                delay(15_000L)
+            }
         }
         viewModelScope.launch {
             _startupProgress.value = 0.25f
@@ -2170,27 +2199,150 @@ class PlexoViewModel @JvmOverloads constructor(
     fun saveRemoteControlPanelUrl(url: String) {
         viewModelScope.launch {
             repository.prefs.setControlPanelRemoteUrl(url)
+            performControlPanelHeartbeatAndPoll()
         }
+    }
+
+    private fun isTelevisionDevice(): Boolean {
+        val ctx = getApplication<Application>()
+        val uiModeMgr = ctx.getSystemService(Context.UI_MODE_SERVICE) as? android.app.UiModeManager
+        if (uiModeMgr?.currentModeType == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION) {
+            return true
+        }
+        return ctx.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
+    }
+
+    private suspend fun processIncomingAdminMessages(messages: List<AdminPanelMessage>) {
+        if (messages.isEmpty()) return
+        val newOnes = repository.prefs.recordAdminMessages(messages)
+        if (newOnes.isEmpty()) return
+        val isAr = strings.value.isArabic
+        val notifier = PlexoNotificationHelper(getApplication())
+        for (msg in newOnes) {
+            notifier.postAdminMessageNotification(
+                title = msg.title,
+                body = msg.body,
+                isArabic = isAr,
+                notificationId = 2000 + (msg.id.hashCode() and 0x7FFF),
+            )
+        }
+        _activeAdminBannerMessage.value = newOnes.last()
+    }
+
+    suspend fun performControlPanelHeartbeatAndPoll(): Boolean {
+        val remoteBase = controlPanelRemoteUrl.value.trim()
+        if (remoteBase.isBlank()) return false
+        val ctx = getApplication<Application>()
+        val (mac, key) = repository.prefs.ensureDeviceIdentity()
+        val normMac = ControlPanelService.normalizeMacAddress(mac)
+        val normKey = ControlPanelService.normalizeActivationKey(key)
+        val geo = WeatherLocationService.fetchDeviceGeoSnapshot(forceRefresh = false)
+        val srv = activeServer.value
+        val modelName = listOf(android.os.Build.MANUFACTURER, android.os.Build.MODEL)
+            .filter { it.isNotBlank() }
+            .distinct()
+            .joinToString(" ")
+        val req = DeviceHeartbeatRequest(
+            macAddress = normMac,
+            activationKey = normKey,
+            deviceName = modelName.ifBlank { "Android Device" },
+            deviceType = if (isTelevisionDevice()) "Android TV" else "Mobile",
+            appVersion = BuildConfig.VERSION_NAME,
+            networkType = ControlPanelService.detectNetworkType(ctx),
+            isAppSignedIn = activeServerId.value != null,
+            activeServerName = srv?.name.orEmpty(),
+            activeUsername = srv?.username.orEmpty(),
+            publicIp = geo?.publicIp.orEmpty(),
+            country = geo?.country.orEmpty(),
+            countryCode = geo?.countryCode.orEmpty(),
+            city = geo?.city.orEmpty(),
+            isp = geo?.isp.orEmpty(),
+            timezone = geo?.timezone.orEmpty(),
+            localeCountry = java.util.Locale.getDefault().displayCountry.orEmpty(),
+        )
+        val outcome = ControlPanelService.sendHeartbeatAndPoll(remoteBase, req).getOrNull() ?: return false
+        processIncomingAdminMessages(outcome.adminMessages)
+
+        val binding = outcome.binding ?: return false
+        repository.prefs.setPanelActivationState(
+            activated = binding.activated,
+            allowManualUserPass = binding.allowManualUserPass,
+        )
+        if (!binding.activated) {
+            return false
+        }
+        repository.prefs.upsertControlPanelBinding(binding)
+        if (activeServerId.value == null &&
+            !_isConnecting.value &&
+            binding.hasProvisionedCredentials() &&
+            binding.updatedAtMs > lastAutoActivatedUpdatedAtMs
+        ) {
+            lastAutoActivatedUpdatedAtMs = binding.updatedAtMs
+            connectControlPanelBindingInternal(binding)
+            return activeServerId.value != null
+        }
+        return false
     }
 
     suspend fun trySilentControlPanelActivation(): Boolean {
         if (activeServerId.value != null || _isConnecting.value) return false
-        val remoteBase = controlPanelRemoteUrl.value.trim()
-        if (remoteBase.isBlank()) return false
-        val (mac, key) = repository.prefs.ensureDeviceIdentity()
-        val normMac = ControlPanelService.normalizeMacAddress(mac)
-        val normKey = ControlPanelService.normalizeActivationKey(key)
-        val remoteMatch = ControlPanelService.fetchBindingFromRemotePanel(remoteBase, normMac, normKey).getOrNull()
-            ?: return false
-        repository.prefs.upsertControlPanelBinding(remoteMatch)
-        connectControlPanelBindingInternal(remoteMatch)
-        return activeServerId.value != null
+        return performControlPanelHeartbeatAndPoll()
     }
 
     fun activateFromDeepLink(binding: ControlPanelDeviceBinding, onConnected: () -> Unit = {}) {
         viewModelScope.launch {
+            repository.prefs.setPanelActivationState(binding.activated, binding.allowManualUserPass)
             repository.prefs.upsertControlPanelBinding(binding)
-            connectControlPanelBindingInternal(binding, onConnected)
+            if (binding.activated && binding.hasProvisionedCredentials()) {
+                connectControlPanelBindingInternal(binding, onConnected)
+            }
+        }
+    }
+
+    fun connectManualUserPassAfterActivation(
+        serverName: String,
+        serverUrl: String,
+        username: String,
+        password: String,
+        onConnected: () -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            val isAr = strings.value.isArabic
+            if (!isPanelActivated.value) {
+                _authError.value = strings.value.panelNotFoundMsg
+                return@launch
+            }
+            val cleanUrl = serverUrl.trim()
+            val cleanUser = username.trim()
+            val cleanPass = password.trim()
+            if (cleanUser.isBlank() || cleanPass.isBlank()) {
+                _authError.value = if (isAr) "يرجى إدخال اسم المستخدم وكلمة المرور" else "Please enter username and password"
+                return@launch
+            }
+            val method = if (cleanUrl.isNotBlank()) AuthMethod.XTREAM_SERVER else AuthMethod.USERNAME_PASSWORD
+            _isConnecting.value = true
+            _authError.value = null
+            val res = repository.connectWithCredentials(
+                method = method,
+                serverName = serverName.trim(),
+                serverUrl = cleanUrl,
+                username = cleanUser,
+                password = cleanPass,
+                activationCode = "",
+                m3uUrl = "",
+                localM3uUri = null,
+                isArabic = isAr,
+            )
+            _isConnecting.value = false
+            res.onSuccess {
+                _manualThemeOverrideInSpecialMode.value = null
+                _showModeSelector.value = true
+                performControlPanelHeartbeatAndPoll()
+                onConnected()
+            }.onFailure { err ->
+                val msg = err.localizedMessage ?: if (isAr) "تعذر تسجيل الدخول بهذه البيانات" else "Login failed with these credentials"
+                _authError.value = msg
+            }
         }
     }
 
@@ -2206,12 +2358,38 @@ class PlexoViewModel @JvmOverloads constructor(
 
             val remoteBase = controlPanelRemoteUrl.value.trim()
             if (remoteBase.isNotBlank()) {
-                val remoteRes = ControlPanelService.fetchBindingFromRemotePanel(remoteBase, normMac, normKey)
-                val remoteMatch = remoteRes.getOrNull()
+                val outcome = runCatching {
+                    val req = DeviceHeartbeatRequest(
+                        macAddress = normMac,
+                        activationKey = normKey,
+                        deviceName = "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}".trim(),
+                        deviceType = if (isTelevisionDevice()) "Android TV" else "Mobile",
+                        appVersion = BuildConfig.VERSION_NAME,
+                        networkType = ControlPanelService.detectNetworkType(getApplication()),
+                        isAppSignedIn = activeServerId.value != null,
+                    )
+                    ControlPanelService.sendHeartbeatAndPoll(remoteBase, req).getOrNull()
+                }.getOrNull()
+                if (outcome != null) {
+                    processIncomingAdminMessages(outcome.adminMessages)
+                }
+                val remoteMatch = outcome?.binding
+                    ?: ControlPanelService.fetchBindingFromRemotePanel(remoteBase, normMac, normKey).getOrNull()
                 if (remoteMatch != null) {
+                    repository.prefs.setPanelActivationState(remoteMatch.activated, remoteMatch.allowManualUserPass)
+                    if (!remoteMatch.activated) {
+                        _isConnecting.value = false
+                        _authError.value = strings.value.panelNotFoundMsg
+                        return@launch
+                    }
                     repository.prefs.upsertControlPanelBinding(remoteMatch)
-                    connectControlPanelBindingInternal(remoteMatch, onConnected)
-                    return@launch
+                    if (remoteMatch.hasProvisionedCredentials()) {
+                        connectControlPanelBindingInternal(remoteMatch, onConnected)
+                        return@launch
+                    } else {
+                        _isConnecting.value = false
+                        return@launch
+                    }
                 }
             }
 
@@ -2219,9 +2397,15 @@ class PlexoViewModel @JvmOverloads constructor(
                 ControlPanelService.normalizeMacAddress(it.macAddress) == normMac &&
                     ControlPanelService.normalizeActivationKey(it.activationKey) == normKey
             }
-            if (localMatch != null) {
-                connectControlPanelBindingInternal(localMatch, onConnected)
-                return@launch
+            if (localMatch != null && localMatch.activated) {
+                repository.prefs.setPanelActivationState(localMatch.activated, localMatch.allowManualUserPass)
+                if (localMatch.hasProvisionedCredentials()) {
+                    connectControlPanelBindingInternal(localMatch, onConnected)
+                    return@launch
+                } else {
+                    _isConnecting.value = false
+                    return@launch
+                }
             }
 
             _isConnecting.value = false
@@ -2318,6 +2502,7 @@ class PlexoViewModel @JvmOverloads constructor(
                     isUser = false,
                     text = replyText,
                     recommendations = matched,
+                    isPlaceholder = result.isPlaceholder,
                 )
                 _aiSearchChatState.value = _aiSearchChatState.value.copy(
                     messages = _aiSearchChatState.value.messages + assistantMessage,

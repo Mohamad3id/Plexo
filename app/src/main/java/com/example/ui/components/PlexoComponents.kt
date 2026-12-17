@@ -58,6 +58,7 @@ import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
+import com.example.data.sync.AdminPanelMessage
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Tune
@@ -1679,6 +1680,7 @@ fun ProfileManagerSheet(
 fun NotificationsSheet(
     strings: PlexoStrings,
     notifications: List<ReleaseNotificationEntity>,
+    adminMessages: List<AdminPanelMessage> = emptyList(),
     onCheckNewReleases: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -1697,12 +1699,15 @@ fun NotificationsSheet(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(strings.notificationsTitle, style = MaterialTheme.typography.titleLarge, color = TextPrimary)
-                FilledTonalButton(onClick = onCheckNewReleases) {
+                FilledTonalButton(
+                    onClick = onCheckNewReleases,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
                     Text(if (strings.isArabic) "تحديث الآن" else "Check Now")
                 }
             }
             Spacer(modifier = Modifier.height(12.dp))
-            if (notifications.isEmpty()) {
+            if (notifications.isEmpty() && adminMessages.isEmpty()) {
                 Text(
                     text = if (strings.isArabic) "لا توجد إشعارات جديدة حالياً." else "No new release notifications yet.",
                     style = MaterialTheme.typography.bodyMedium,
@@ -1714,10 +1719,42 @@ fun NotificationsSheet(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     contentPadding = PaddingValues(bottom = 28.dp),
                 ) {
+                    if (adminMessages.isNotEmpty()) {
+                        item(key = "admin_alerts_header") {
+                            Text(
+                                text = strings.adminAlertsSectionTitle,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = ElectricSky,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        items(adminMessages, key = { "admin_${it.id}" }) { msg ->
+                            val isUrgent = msg.priority.equals("URGENT", ignoreCase = true)
+                            val accent = if (isUrgent) PlexoCrimson else ElectricSky
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = accent.copy(alpha = 0.14f)),
+                                border = BorderStroke(1.dp, accent.copy(alpha = 0.6f)),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(modifier = Modifier.padding(12.dp)) {
+                                    Text(
+                                        text = "📣 ${msg.title}",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = if (isUrgent) PlexoCrimson else RoyalGold,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(msg.body, style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
+                                }
+                            }
+                        }
+                    }
                     items(notifications, key = { it.id }) { n ->
                         Card(
                             colors = CardDefaults.cardColors(containerColor = ElevatedSlate),
                             shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
                             Column(modifier = Modifier.padding(12.dp)) {
                                 Text(n.title, style = MaterialTheme.typography.titleSmall, color = RoyalGold)

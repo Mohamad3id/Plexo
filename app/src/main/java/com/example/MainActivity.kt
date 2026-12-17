@@ -56,6 +56,7 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
@@ -163,6 +164,7 @@ import com.example.ui.state.SettingsCursorState
 import com.example.ui.state.SimpleListCursorState
 import com.example.ui.state.SmartSearchCursorState
 import com.example.ui.theme.BorderSubtle
+import com.example.ui.theme.ElectricSky
 import com.example.ui.theme.ElevatedSlate
 import com.example.ui.theme.LiveEmerald
 import com.example.ui.theme.LocalPlexoPalette
@@ -191,7 +193,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        com.example.ai.configureAppCheck(this, intent)
         enableEdgeToEdge()
         Coil.setImageLoader {
             ImageLoader.Builder(applicationContext)
@@ -366,6 +367,10 @@ fun PlexoRootApp(
     val deviceMacAddress by viewModel.deviceMacAddress.collectAsStateWithLifecycle()
     val deviceActivationKey by viewModel.deviceActivationKey.collectAsStateWithLifecycle()
     val controlPanelRemoteUrl by viewModel.controlPanelRemoteUrl.collectAsStateWithLifecycle()
+    val isPanelActivated by viewModel.isPanelActivated.collectAsStateWithLifecycle()
+    val allowManualUserPass by viewModel.allowManualUserPass.collectAsStateWithLifecycle()
+    val adminMessages by viewModel.adminMessages.collectAsStateWithLifecycle()
+    val activeAdminBannerMessage by viewModel.activeAdminBannerMessage.collectAsStateWithLifecycle()
 
     val parentalPin by viewModel.parentalPin.collectAsStateWithLifecycle()
     val lockedCategories by viewModel.lockedCategories.collectAsStateWithLifecycle()
@@ -482,8 +487,10 @@ fun PlexoRootApp(
     ) { _ -> }
     var askedNotificationPerm by remember { mutableStateOf(false) }
 
-    LaunchedEffect(activeServerId, notificationsEnabled) {
-        if (activeServerId != null && notificationsEnabled && !askedNotificationPerm &&
+    LaunchedEffect(activeServerId, controlPanelRemoteUrl, notificationsEnabled) {
+        if ((activeServerId != null || controlPanelRemoteUrl.isNotBlank()) &&
+            notificationsEnabled &&
+            !askedNotificationPerm &&
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
         ) {
             askedNotificationPerm = true
@@ -902,6 +909,8 @@ fun PlexoRootApp(
                         deviceMacAddress = deviceMacAddress,
                         deviceActivationKey = deviceActivationKey,
                         controlPanelRemoteUrl = controlPanelRemoteUrl,
+                        isPanelActivated = isPanelActivated,
+                        allowManualUserPass = allowManualUserPass,
                         isConnecting = isConnecting,
                         authError = authError,
                         onActivateViaControlPanel = {
@@ -911,6 +920,11 @@ fun PlexoRootApp(
                         },
                         onPollControlPanelSilent = viewModel::trySilentControlPanelActivation,
                         onSaveControlPanelRemoteUrl = viewModel::saveRemoteControlPanelUrl,
+                        onManualLoginAfterActivation = { srvName, srvUrl, user, pass ->
+                            viewModel.connectManualUserPassAfterActivation(srvName, srvUrl, user, pass) {
+                                currentTab = PlexoTab.HOME
+                            }
+                        },
                         onOpenQrPairing = { openQrModal(QrSheetTab.PAIR_SCAN) },
                         onRegenerateActivationKey = viewModel::regenerateActivationKey,
                         onOpenSpeedTest = { showSpeedTestScreen = true },
@@ -1715,6 +1729,7 @@ fun PlexoRootApp(
             NotificationsSheet(
                 strings = strings,
                 notifications = notifications,
+                adminMessages = adminMessages,
                 onCheckNewReleases = viewModel::triggerReleaseCheckNotification,
                 onDismiss = { showNotificationsSheet = false },
             )
@@ -2090,6 +2105,91 @@ fun PlexoRootApp(
                     }
                 },
             )
+        }
+
+        val activeAdminAlert = activeAdminBannerMessage
+        AnimatedVisibility(
+            visible = activeAdminAlert != null && !isInPipMode,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(horizontal = 16.dp, vertical = 20.dp),
+        ) {
+            activeAdminAlert?.let { msg ->
+                val isUrgent = msg.priority.equals("URGENT", ignoreCase = true)
+                val accent = if (isUrgent) PlexoCrimson else ElectricSky
+                Surface(
+                    color = MidnightSurface.copy(alpha = 0.97f),
+                    border = BorderStroke(1.8.dp, accent),
+                    shape = RoundedCornerShape(18.dp),
+                    shadowElevation = 14.dp,
+                    modifier = Modifier
+                        .widthIn(max = 620.dp)
+                        .fillMaxWidth()
+                        .testTag("admin_message_banner"),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Surface(
+                            color = accent.copy(alpha = 0.18f),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.size(44.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.Notifications,
+                                    contentDescription = strings.adminAlertBannerTitle,
+                                    tint = accent,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Text(
+                                text = strings.adminAlertBannerTitle,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = accent,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = msg.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = RoyalGold,
+                                fontWeight = FontWeight.ExtraBold,
+                            )
+                            Text(
+                                text = msg.body,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextPrimary,
+                            )
+                        }
+                        Button(
+                            onClick = viewModel::dismissActiveAdminBanner,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = accent,
+                                contentColor = Color.White,
+                            ),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .tvFocusHighlight(RoundedCornerShape(12.dp))
+                                .testTag("admin_message_dismiss"),
+                        ) {
+                            Text(
+                                text = strings.dismissAlertAction,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         val screensaverPool = latestCatalogShowcase.ifEmpty {

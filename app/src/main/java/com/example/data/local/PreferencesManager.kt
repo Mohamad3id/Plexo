@@ -12,6 +12,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.data.sync.AdminPanelMessage
 import com.example.data.sync.ControlPanelDeviceBinding
 import com.example.data.sync.ControlPanelService
 import com.example.model.AppLanguage
@@ -70,6 +71,10 @@ class PreferencesManager(private val context: Context) {
         val NOTIF_SERIES_ENABLED = booleanPreferencesKey("notif_series_enabled")
         val NOTIF_NEW_MOVIES_ENABLED = booleanPreferencesKey("notif_new_movies_enabled")
         val NOTIF_NEW_EPISODES_ENABLED = booleanPreferencesKey("notif_new_episodes_enabled")
+        val IS_PANEL_ACTIVATED = booleanPreferencesKey("is_panel_activated")
+        val ALLOW_MANUAL_USER_PASS = booleanPreferencesKey("allow_manual_user_pass")
+        val DELIVERED_ADMIN_MSG_IDS_CSV = stringPreferencesKey("delivered_admin_msg_ids_csv")
+        val ADMIN_MESSAGES_HISTORY_JSON = stringPreferencesKey("admin_messages_history_json")
     }
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -227,6 +232,18 @@ class PreferencesManager(private val context: Context) {
 
     val notifNewEpisodesEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
         prefs[Keys.NOTIF_NEW_EPISODES_ENABLED] ?: true
+    }
+
+    val isPanelActivated: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[Keys.IS_PANEL_ACTIVATED] ?: false
+    }
+
+    val allowManualUserPass: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[Keys.ALLOW_MANUAL_USER_PASS] ?: true
+    }
+
+    val adminMessagesHistory: Flow<List<AdminPanelMessage>> = context.dataStore.data.map { prefs ->
+        ControlPanelService.decodeMessagesList(prefs[Keys.ADMIN_MESSAGES_HISTORY_JSON].orEmpty())
     }
 
     suspend fun setActiveServer(serverId: Long?) {
@@ -510,5 +527,46 @@ class PreferencesManager(private val context: Context) {
         context.dataStore.edit { prefs ->
             prefs[Keys.NOTIF_NEW_EPISODES_ENABLED] = enabled
         }
+    }
+
+    suspend fun setPanelActivationState(activated: Boolean, allowManualUserPass: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.IS_PANEL_ACTIVATED] = activated
+            prefs[Keys.ALLOW_MANUAL_USER_PASS] = allowManualUserPass
+        }
+    }
+
+    suspend fun recordAdminMessages(incoming: List<AdminPanelMessage>): List<AdminPanelMessage> {
+        if (incoming.isEmpty()) return emptyList()
+        val newlyArrived = mutableListOf<AdminPanelMessage>()
+        context.dataStore.edit { prefs ->
+            val deliveredSet = prefs[Keys.DELIVERED_ADMIN_MSG_IDS_CSV]
+                .orEmpty()
+                .split("|")
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .toMutableSet()
+            val existingHistory = ControlPanelService.decodeMessagesList(
+                prefs[Keys.ADMIN_MESSAGES_HISTORY_JSON].orEmpty()
+            ).toMutableList()
+            val existingIds = existingHistory.map { it.id }.toMutableSet()
+
+            for (msg in incoming.sortedBy { it.createdAtMs }) {
+                if (msg.id !in deliveredSet) {
+                    newlyArrived.add(msg)
+                    deliveredSet.add(msg.id)
+                }
+                if (msg.id !in existingIds) {
+                    existingHistory.add(0, msg)
+                    existingIds.add(msg.id)
+                }
+            }
+            val trimmedHistory = existingHistory
+                .sortedByDescending { it.createdAtMs }
+                .take(40)
+            prefs[Keys.ADMIN_MESSAGES_HISTORY_JSON] = ControlPanelService.encodeMessagesList(trimmedHistory)
+            prefs[Keys.DELIVERED_ADMIN_MSG_IDS_CSV] = deliveredSet.toList().takeLast(120).joinToString("|")
+        }
+        return newlyArrived
     }
 }

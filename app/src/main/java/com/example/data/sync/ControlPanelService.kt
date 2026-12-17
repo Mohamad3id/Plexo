@@ -1,21 +1,26 @@
 package com.example.data.sync
 
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.net.URI
-import java.net.URLEncoder
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.longOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.net.URI
 import java.net.URLDecoder
+import java.net.URLEncoder
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Locale
@@ -26,6 +31,8 @@ data class ControlPanelDeviceBinding(
     val id: String = "",
     val macAddress: String,
     val activationKey: String,
+    val activated: Boolean = true,
+    val allowManualUserPass: Boolean = true,
     val authMethod: String = "USERNAME_PASSWORD",
     val serverName: String = "",
     val serverUrl: String = "",
@@ -35,6 +42,50 @@ data class ControlPanelDeviceBinding(
     val m3uUrl: String = "",
     val notes: String = "",
     val updatedAtMs: Long = 0L,
+) {
+    fun hasProvisionedCredentials(): Boolean =
+        when (authMethod.trim().uppercase(Locale.ROOT)) {
+            "M3U_PLAYLIST" -> m3uUrl.isNotBlank()
+            "ACTIVATION_CODE_12" -> activationCode.isNotBlank()
+            else -> username.isNotBlank() && password.isNotBlank()
+        }
+}
+
+@Serializable
+data class AdminPanelMessage(
+    val id: String,
+    val title: String,
+    val body: String,
+    val priority: String = "INFO",
+    val targetMac: String = "",
+    val targetDeviceId: String = "",
+    val createdAtMs: Long = 0L,
+)
+
+@Serializable
+data class DeviceHeartbeatRequest(
+    val macAddress: String,
+    val activationKey: String,
+    val deviceName: String,
+    val deviceType: String,
+    val appVersion: String,
+    val networkType: String,
+    val isAppSignedIn: Boolean,
+    val activeServerName: String = "",
+    val activeUsername: String = "",
+    val publicIp: String = "",
+    val country: String = "",
+    val countryCode: String = "",
+    val city: String = "",
+    val isp: String = "",
+    val timezone: String = "",
+    val localeCountry: String = "",
+)
+
+data class ControlPanelPollOutcome(
+    val registeredOnPanel: Boolean = false,
+    val binding: ControlPanelDeviceBinding? = null,
+    val adminMessages: List<AdminPanelMessage> = emptyList(),
 )
 
 object ControlPanelService {
@@ -94,12 +145,37 @@ object ControlPanelService {
         return digits.toString()
     }
 
+    fun detectNetworkType(context: Context): String {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return "Unknown"
+        val network = cm.activeNetwork ?: return "Offline"
+        val caps = cm.getNetworkCapabilities(network) ?: return "Offline"
+        val hasInternet = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        if (!hasInternet) return "Offline"
+        return when {
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "Cellular"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) -> "VPN"
+            else -> "Online"
+        }
+    }
+
     fun encodeBindingsList(list: List<ControlPanelDeviceBinding>): String =
         json.encodeToString(list)
 
     fun decodeBindingsList(rawJson: String): List<ControlPanelDeviceBinding> {
         if (rawJson.isBlank()) return emptyList()
         return runCatching { json.decodeFromString<List<ControlPanelDeviceBinding>>(rawJson) }
+            .getOrDefault(emptyList())
+    }
+
+    fun encodeMessagesList(list: List<AdminPanelMessage>): String =
+        json.encodeToString(list)
+
+    fun decodeMessagesList(rawJson: String): List<AdminPanelMessage> {
+        if (rawJson.isBlank()) return emptyList()
+        return runCatching { json.decodeFromString<List<AdminPanelMessage>>(rawJson) }
             .getOrDefault(emptyList())
     }
 
@@ -131,6 +207,24 @@ object ControlPanelService {
         }.getOrDefault(emptyList())
     }
 
+    fun parseHeartbeatResponseJson(rawJson: String): ControlPanelPollOutcome {
+        val trimmed = rawJson.trim()
+        if (trimmed.isBlank()) return ControlPanelPollOutcome()
+        return runCatching {
+            val root = json.parseToJsonElement(trimmed) as? JsonObject ?: return ControlPanelPollOutcome()
+            val registered = root.bool("registered", defaultValue = root.obj("device") != null)
+            val binding = (root.obj("device") ?: root.takeIf { it["macAddress"] != null || it["mac"] != null })
+                ?.toBindingOrNull()
+            val messagesArr = root.arr("adminMessages") ?: root.arr("messages")
+            val messages = messagesArr?.mapNotNull { (it as? JsonObject)?.toAdminMessageOrNull() }.orEmpty()
+            ControlPanelPollOutcome(
+                registeredOnPanel = registered,
+                binding = binding,
+                adminMessages = messages,
+            )
+        }.getOrDefault(ControlPanelPollOutcome())
+    }
+
     fun parseActivationDeepLink(rawLink: String): ControlPanelDeviceBinding? {
         val trimmed = rawLink.trim()
         if (trimmed.isBlank()) return null
@@ -154,6 +248,8 @@ object ControlPanelService {
         val method = (queryMap["method"] ?: "USERNAME_PASSWORD")
             .trim()
             .ifBlank { "USERNAME_PASSWORD" }
+        val activated = queryMap["activated"]?.let { it != "0" && !it.equals("false", ignoreCase = true) } ?: true
+        val allowManual = queryMap["manual"]?.let { it != "0" && !it.equals("false", ignoreCase = true) } ?: true
         val srvName = (queryMap["name"] ?: queryMap["serverName"]).orEmpty().trim()
         val srvUrl = (queryMap["url"] ?: queryMap["serverUrl"]).orEmpty().trim()
         val user = (queryMap["user"] ?: queryMap["username"]).orEmpty().trim()
@@ -166,6 +262,8 @@ object ControlPanelService {
             id = "${mac}_$key",
             macAddress = mac,
             activationKey = key,
+            activated = activated,
+            allowManualUserPass = allowManual,
             authMethod = method,
             serverName = srvName,
             serverUrl = srvUrl,
@@ -190,6 +288,8 @@ object ControlPanelService {
         )
         if (mac.isBlank() || key.isBlank()) return null
         val auth = str("authMethod").ifBlank { str("method").ifBlank { "USERNAME_PASSWORD" } }
+        val activated = bool("activated", defaultValue = true)
+        val allowManual = bool("allowManualUserPass", defaultValue = true)
         val srvName = str("serverName").ifBlank { str("name") }
         val srvUrl = str("serverUrl").ifBlank { str("url") }
         val user = str("username").ifBlank { str("user") }
@@ -197,11 +297,13 @@ object ControlPanelService {
         val actCode = str("activationCode").ifBlank { str("code") }
         val m3u = str("m3uUrl").ifBlank { str("m3u") }
         val notes = str("notes").ifBlank { str("note") }
-        val updated = str("updatedAtMs").toLongOrNull() ?: System.currentTimeMillis()
+        val updated = longVal("updatedAtMs") ?: System.currentTimeMillis()
         return ControlPanelDeviceBinding(
             id = str("id").ifBlank { "${mac}_$key" },
             macAddress = mac,
             activationKey = key,
+            activated = activated,
+            allowManualUserPass = allowManual,
             authMethod = auth,
             serverName = srvName,
             serverUrl = srvUrl,
@@ -211,6 +313,22 @@ object ControlPanelService {
             m3uUrl = m3u,
             notes = notes,
             updatedAtMs = updated,
+        )
+    }
+
+    private fun JsonObject.toAdminMessageOrNull(): AdminPanelMessage? {
+        val id = str("id")
+        val title = str("title")
+        val body = str("body").ifBlank { str("message") }
+        if (id.isBlank() || title.isBlank() || body.isBlank()) return null
+        return AdminPanelMessage(
+            id = id,
+            title = title,
+            body = body,
+            priority = str("priority").ifBlank { "INFO" },
+            targetMac = str("targetMac"),
+            targetDeviceId = str("targetDeviceId"),
+            createdAtMs = longVal("createdAtMs") ?: System.currentTimeMillis(),
         )
     }
 
@@ -234,7 +352,7 @@ object ControlPanelService {
         runCatching {
             val req = Request.Builder()
                 .url(endpoint)
-                .header("User-Agent", "Plexo-ControlPanel/2.0")
+                .header("User-Agent", "Plexo-ControlPanel/2.1")
                 .header("Accept", "application/json")
                 .get()
                 .build()
@@ -258,6 +376,33 @@ object ControlPanelService {
         }
     }
 
+    suspend fun sendHeartbeatAndPoll(
+        baseUrl: String,
+        heartbeat: DeviceHeartbeatRequest,
+    ): Result<ControlPanelPollOutcome> = withContext(Dispatchers.IO) {
+        val cleanBase = baseUrl.trim().trimEnd('/')
+        if (!cleanBase.startsWith("http://", ignoreCase = true) &&
+            !cleanBase.startsWith("https://", ignoreCase = true)
+        ) {
+            return@withContext Result.failure(IllegalArgumentException("Invalid panel URL"))
+        }
+        val endpoint = "$cleanBase/api/heartbeat"
+        runCatching {
+            val payload = json.encodeToString(heartbeat)
+            val req = Request.Builder()
+                .url(endpoint)
+                .header("User-Agent", "Plexo-ControlPanel/2.1")
+                .header("Accept", "application/json")
+                .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                val body = resp.body?.string().orEmpty()
+                parseHeartbeatResponseJson(body)
+            }
+        }
+    }
+
     suspend fun pushBindingToRemotePanel(
         baseUrl: String,
         binding: ControlPanelDeviceBinding,
@@ -273,7 +418,7 @@ object ControlPanelService {
             val payload = json.encodeToString(binding)
             val req = Request.Builder()
                 .url(endpoint)
-                .header("User-Agent", "Plexo-ControlPanel/2.0")
+                .header("User-Agent", "Plexo-ControlPanel/2.1")
                 .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
                 .build()
             client.newCall(req).execute().use { resp ->
@@ -298,6 +443,12 @@ object ControlPanelService {
 
     private fun JsonObject.str(key: String): String =
         (this[key] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+
+    private fun JsonObject.bool(key: String, defaultValue: Boolean): Boolean =
+        (this[key] as? JsonPrimitive)?.booleanOrNull ?: defaultValue
+
+    private fun JsonObject.longVal(key: String): Long? =
+        (this[key] as? JsonPrimitive)?.longOrNull ?: str(key).toLongOrNull()
 
     private fun JsonObject.obj(key: String): JsonObject? =
         this[key] as? JsonObject
