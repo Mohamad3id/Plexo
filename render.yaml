@@ -4,6 +4,6 @@ services:
     runtime: node
     plan: free
     rootDir: web-control-panel
-    buildCommand: ""
+    buildCommand: echo ready
     startCommand: node server.js
     healthCheckPath: /api/health
