@@ -20,3 +20,5 @@ debug.keystore
 /app/build/
 *.apk
 *.aab
+web-control-panel/devices.json
+web-control-panel/messages.json

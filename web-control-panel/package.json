@@ -1,0 +1,12 @@
+{
+  "name": "plexo-control-panel",
+  "version": "2.1.0",
+  "description": "Standalone Plexo Web Control Panel for remote device activation, direct credentials push, admin notifications, and live geo/online telemetry.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
