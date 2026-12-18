@@ -1011,6 +1011,7 @@ fun PlexoRootApp(
                             similarItems = similarItems,
                             watchlists = watchlists,
                             watchHistory = watchHistory,
+                            downloads = downloads,
                             isFavorite = activeDetail.id in favoriteIds,
                             favoriteIds = favoriteIds,
                             watchedIds = watchedIds,
@@ -1152,6 +1153,7 @@ fun PlexoRootApp(
                         cursorState = downloadsCursorState,
                         onPlayOffline = viewModel::playOfflineDownload,
                         onDeleteDownload = viewModel::deleteDownload,
+                        onRetryDownload = viewModel::retryOfflineDownload,
                         onBack = { showDownloadsScreen = false },
                     )
                 }

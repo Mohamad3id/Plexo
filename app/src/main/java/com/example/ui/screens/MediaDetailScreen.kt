@@ -36,8 +36,10 @@ import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.OfflinePin
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -46,6 +48,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -75,14 +78,18 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import android.widget.Toast
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.example.data.local.OfflineDownloadEntity
 import com.example.data.local.WatchHistoryEntity
 import com.example.data.local.WatchlistEntity
 import com.example.data.translation.LocalMetadataTranslator
+import com.example.model.DownloadStatus
 import com.example.data.translation.LocalizedMediaMetadata
 import com.example.localization.PlexoStrings
 import com.example.model.CategoryOrderHelper
@@ -147,6 +154,7 @@ fun MediaDetailScreen(
     similarItems: List<MediaItem>,
     watchlists: List<WatchlistEntity>,
     watchHistory: List<WatchHistoryEntity> = emptyList(),
+    downloads: List<OfflineDownloadEntity> = emptyList(),
     activePersonName: String? = null,
     isFavorite: Boolean,
     favoriteIds: Set<String>,
@@ -168,6 +176,8 @@ fun MediaDetailScreen(
 ) {
     BackHandler(onBack = onBack)
 
+    val context = LocalContext.current
+    val downloadsByMediaId = remember(downloads) { downloads.associateBy { it.mediaId } }
     val palette = LocalPlexoPalette.current
     val actorHighlightColor = palette.emerald
     var showWatchlistDialog by remember(item.id) { mutableStateOf(false) }
@@ -488,10 +498,25 @@ fun MediaDetailScreen(
                         Icon(Icons.Default.BookmarkAdd, contentDescription = strings.addToWatchlist, tint = RoyalGold)
                     }
                     if (item.type == MediaType.MOVIE && item.streamUrl.isNotBlank()) {
+                        val movieDl = downloadsByMediaId[item.id]
+                        val movieDlStatus = movieDl?.let { dl ->
+                            DownloadStatus.entries.firstOrNull { it.name == dl.status }
+                        }
                         OutlinedButton(
                             onClick = {
                                 rememberDetailFocus("detail_download")
-                                onDownload(item.id, item.title, item.posterUrl, item.streamUrl, item.qualityLabel)
+                                when (movieDlStatus) {
+                                    DownloadStatus.COMPLETED -> {
+                                        Toast.makeText(context, strings.downloadCompletedMsg, Toast.LENGTH_SHORT).show()
+                                    }
+                                    DownloadStatus.DOWNLOADING -> {
+                                        Toast.makeText(context, strings.downloadInProgressMsg, Toast.LENGTH_SHORT).show()
+                                    }
+                                    else -> {
+                                        onDownload(item.id, item.title, item.posterUrl, item.streamUrl, item.qualityLabel)
+                                        Toast.makeText(context, strings.downloadStartedMsg, Toast.LENGTH_SHORT).show()
+                                    }
+                                }
                             },
                             border = BorderStroke(1.dp, BorderSubtle),
                             modifier = Modifier
@@ -499,7 +524,16 @@ fun MediaDetailScreen(
                                 .rememberPageFocus("detail_download", restoreFocusKey, targetFocusRequester, rememberDetailFocus)
                                 .tvFocusHighlight(RoundedCornerShape(12.dp)),
                         ) {
-                            Icon(Icons.Default.Download, contentDescription = strings.downloadOffline, tint = LiveEmerald)
+                            when (movieDlStatus) {
+                                DownloadStatus.DOWNLOADING -> CircularProgressIndicator(
+                                    color = LiveEmerald,
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                DownloadStatus.COMPLETED -> Icon(Icons.Default.OfflinePin, contentDescription = strings.downloadStatusCompleted, tint = LiveEmerald)
+                                DownloadStatus.FAILED -> Icon(Icons.Default.Refresh, contentDescription = strings.downloadRetryAction, tint = RoyalGold)
+                                else -> Icon(Icons.Default.Download, contentDescription = strings.downloadOffline, tint = LiveEmerald)
+                            }
                         }
                     }
                 }
@@ -869,14 +903,91 @@ fun MediaDetailScreen(
                                 }
                                 Text(epSummary, style = MaterialTheme.typography.bodySmall, color = TextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
+                            val epDl = downloadsByMediaId[ep.id]
+                            val epDlStatus = epDl?.let { dl ->
+                                DownloadStatus.entries.firstOrNull { it.name == dl.status }
+                            }
                             IconButton(
                                 onClick = {
-                                    onDownload(ep.id, "${item.title} - ${ep.title}", ep.stillUrl.ifBlank { item.posterUrl }, ep.streamUrl, ep.qualityLabel)
+                                    when {
+                                        ep.streamUrl.isBlank() -> {
+                                            Toast.makeText(context, strings.downloadMissingUrlMsg, Toast.LENGTH_SHORT).show()
+                                        }
+                                        epDlStatus == DownloadStatus.COMPLETED -> {
+                                            Toast.makeText(context, strings.downloadCompletedMsg, Toast.LENGTH_SHORT).show()
+                                        }
+                                        epDlStatus == DownloadStatus.DOWNLOADING -> {
+                                            Toast.makeText(context, strings.downloadInProgressMsg, Toast.LENGTH_SHORT).show()
+                                        }
+                                        else -> {
+                                            onDownload(ep.id, "${item.title} - ${ep.title}", ep.stillUrl.ifBlank { item.posterUrl }, ep.streamUrl, ep.qualityLabel)
+                                            Toast.makeText(context, strings.downloadStartedMsg, Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
                                 },
-                                modifier = Modifier.tvFocusHighlight(CircleShape, borderColor = LiveEmerald),
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .tvFocusHighlight(CircleShape, borderColor = LiveEmerald)
+                                    .testTag("episode_download_${ep.id}"),
                             ) {
-                                Icon(Icons.Default.Download, contentDescription = strings.downloadOffline, tint = LiveEmerald)
+                                when (epDlStatus) {
+                                    DownloadStatus.DOWNLOADING -> {
+                                        if (epDl.totalBytes > 0L) {
+                                            CircularProgressIndicator(
+                                                progress = { (epDl.downloadedBytes.toFloat() / epDl.totalBytes).coerceIn(0f, 1f) },
+                                                color = LiveEmerald,
+                                                trackColor = BorderSubtle,
+                                                strokeWidth = 2.5.dp,
+                                                modifier = Modifier.size(22.dp),
+                                            )
+                                        } else {
+                                            CircularProgressIndicator(
+                                                color = LiveEmerald,
+                                                strokeWidth = 2.5.dp,
+                                                modifier = Modifier.size(22.dp),
+                                            )
+                                        }
+                                    }
+                                    DownloadStatus.COMPLETED -> Icon(Icons.Default.OfflinePin, contentDescription = strings.downloadStatusCompleted, tint = LiveEmerald)
+                                    DownloadStatus.FAILED -> Icon(Icons.Default.Refresh, contentDescription = strings.downloadRetryAction, tint = RoyalGold)
+                                    else -> Icon(Icons.Default.Download, contentDescription = strings.downloadOffline, tint = LiveEmerald)
+                                }
                             }
+                        }
+
+                        val epActiveDl = downloadsByMediaId[ep.id]
+                        if (epActiveDl != null && epActiveDl.status == DownloadStatus.DOWNLOADING.name) {
+                            val dlMb = String.format("%.1f MB", epActiveDl.downloadedBytes / (1024f * 1024f))
+                            val dlLabel = if (epActiveDl.totalBytes > 0L) {
+                                val totMb = String.format("%.1f MB", epActiveDl.totalBytes / (1024f * 1024f))
+                                "${strings.downloadStatusDownloading}: $dlMb / $totMb"
+                            } else {
+                                "${strings.downloadStatusDownloading}: $dlMb"
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(dlLabel, style = MaterialTheme.typography.labelSmall, color = RoyalGold)
+                            Spacer(modifier = Modifier.height(3.dp))
+                            if (epActiveDl.totalBytes > 0L) {
+                                LinearProgressIndicator(
+                                    progress = { (epActiveDl.downloadedBytes.toFloat() / epActiveDl.totalBytes).coerceIn(0f, 1f) },
+                                    color = RoyalGold,
+                                    trackColor = ObsidianBlack.copy(alpha = 0.65f),
+                                    modifier = Modifier.fillMaxWidth().height(4.dp),
+                                )
+                            } else {
+                                LinearProgressIndicator(
+                                    color = RoyalGold,
+                                    trackColor = ObsidianBlack.copy(alpha = 0.65f),
+                                    modifier = Modifier.fillMaxWidth().height(4.dp),
+                                )
+                            }
+                        } else if (epActiveDl != null && epActiveDl.status == DownloadStatus.FAILED.name) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "${strings.downloadStatusFailed} • ${strings.downloadRetryAction}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFFFF6B81),
+                            )
                         }
 
                         // Episode watch progress bar underneath every episode

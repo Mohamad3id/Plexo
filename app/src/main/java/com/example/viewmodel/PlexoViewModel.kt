@@ -1607,7 +1607,12 @@ class PlexoViewModel @JvmOverloads constructor(
         qualityLabel: String,
     ) {
         val pid = activeProfile.value?.id ?: return
+        if (streamUrl.isBlank()) return
         repository.downloadManager.startDownload(pid, mediaId, title, posterUrl, streamUrl, qualityLabel)
+    }
+
+    fun retryOfflineDownload(download: OfflineDownloadEntity) {
+        repository.downloadManager.retryDownload(download)
     }
 
     fun deleteDownload(download: OfflineDownloadEntity) {

@@ -149,13 +149,23 @@ object WorldSportsService {
         timeMs: Long,
         nowMs: Long = System.currentTimeMillis(),
         timezoneId: String = "",
+    ): Boolean = isEventOnLocalDayOffset(timeMs, offsetDays = 0, nowMs = nowMs, timezoneId = timezoneId)
+
+    fun isEventOnLocalDayOffset(
+        timeMs: Long,
+        offsetDays: Int,
+        nowMs: Long = System.currentTimeMillis(),
+        timezoneId: String = "",
     ): Boolean {
         if (timeMs <= 0L) return false
         val tz = resolveEffectiveTimeZone(timezoneId)
-        val c1 = java.util.Calendar.getInstance(tz).apply { timeInMillis = timeMs }
-        val c2 = java.util.Calendar.getInstance(tz).apply { timeInMillis = nowMs }
-        return c1.get(java.util.Calendar.YEAR) == c2.get(java.util.Calendar.YEAR) &&
-            c1.get(java.util.Calendar.DAY_OF_YEAR) == c2.get(java.util.Calendar.DAY_OF_YEAR)
+        val cEvent = java.util.Calendar.getInstance(tz).apply { timeInMillis = timeMs }
+        val cTarget = java.util.Calendar.getInstance(tz).apply {
+            timeInMillis = nowMs
+            if (offsetDays != 0) add(java.util.Calendar.DAY_OF_YEAR, offsetDays)
+        }
+        return cEvent.get(java.util.Calendar.YEAR) == cTarget.get(java.util.Calendar.YEAR) &&
+            cEvent.get(java.util.Calendar.DAY_OF_YEAR) == cTarget.get(java.util.Calendar.DAY_OF_YEAR)
     }
 
     private fun eventRichnessScore(ev: WorldSportsEvent): Int {

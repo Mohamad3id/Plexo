@@ -72,15 +72,15 @@ class HomeCursorState {
     val pickedSeriesRowState = LazyListState()
     val favRowState = LazyListState()
     var heroIndex by mutableIntStateOf(0)
-    var selectedSportCategory by mutableStateOf(SportCategory.ALL)
-    var selectedSportsWindow by mutableIntStateOf(0)
+    var selectedSportCategory by mutableStateOf<SportCategory?>(null)
+    var selectedSportsWindow by mutableStateOf<Int?>(null)
     var selectedTournamentLeague by mutableStateOf("ALL")
     var lastFocusedKey by mutableStateOf<String?>(null)
 
     fun reset() {
         heroIndex = 0
-        selectedSportCategory = SportCategory.ALL
-        selectedSportsWindow = 0
+        selectedSportCategory = null
+        selectedSportsWindow = null
         selectedTournamentLeague = "ALL"
         lastFocusedKey = null
     }

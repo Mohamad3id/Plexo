@@ -26,6 +26,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.OfflinePin
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -72,6 +73,7 @@ fun DownloadsScreen(
     cursorState: SimpleListCursorState = remember { SimpleListCursorState() },
     onPlayOffline: (OfflineDownloadEntity) -> Unit,
     onDeleteDownload: (OfflineDownloadEntity) -> Unit,
+    onRetryDownload: (OfflineDownloadEntity) -> Unit = {},
     onBack: (() -> Unit)? = null,
 ) {
     if (onBack != null) {
@@ -186,6 +188,12 @@ fun DownloadsScreen(
                                     )
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        val statusLabel = when (status) {
+                                            DownloadStatus.COMPLETED -> strings.downloadStatusCompleted
+                                            DownloadStatus.FAILED -> strings.downloadStatusFailed
+                                            DownloadStatus.PAUSED -> strings.downloadStatusPaused
+                                            DownloadStatus.DOWNLOADING, DownloadStatus.QUEUED -> strings.downloadStatusDownloading
+                                        }
                                         Surface(
                                             color = when (status) {
                                                 DownloadStatus.COMPLETED -> LiveEmerald.copy(alpha = 0.2f)
@@ -195,7 +203,7 @@ fun DownloadsScreen(
                                             shape = RoundedCornerShape(6.dp),
                                         ) {
                                             Text(
-                                                text = status.name,
+                                                text = statusLabel,
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = when (status) {
                                                     DownloadStatus.COMPLETED -> LiveEmerald
@@ -209,22 +217,43 @@ fun DownloadsScreen(
                                     }
                                 }
                                 if (status == DownloadStatus.COMPLETED) {
-                                    IconButton(onClick = { onPlayOffline(dl) }) {
+                                    IconButton(
+                                        onClick = { onPlayOffline(dl) },
+                                        modifier = Modifier.size(48.dp).testTag("download_play_${dl.id}"),
+                                    ) {
                                         Icon(Icons.Default.PlayArrow, contentDescription = strings.watchNow, tint = PlexoCrimson)
                                     }
+                                } else if (status == DownloadStatus.FAILED || status == DownloadStatus.PAUSED) {
+                                    IconButton(
+                                        onClick = { onRetryDownload(dl) },
+                                        modifier = Modifier.size(48.dp).testTag("download_retry_${dl.id}"),
+                                    ) {
+                                        Icon(Icons.Default.Refresh, contentDescription = strings.downloadRetryAction, tint = RoyalGold)
+                                    }
                                 }
-                                IconButton(onClick = { onDeleteDownload(dl) }) {
+                                IconButton(
+                                    onClick = { onDeleteDownload(dl) },
+                                    modifier = Modifier.size(48.dp).testTag("download_delete_${dl.id}"),
+                                ) {
                                     Icon(Icons.Default.Delete, contentDescription = "Delete", tint = TextSecondary)
                                 }
                             }
                             if (status == DownloadStatus.DOWNLOADING) {
                                 Spacer(modifier = Modifier.height(8.dp))
-                                LinearProgressIndicator(
-                                    progress = { progress },
-                                    color = PlexoCrimson,
-                                    trackColor = BorderSubtle,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
+                                if (dl.totalBytes > 0L) {
+                                    LinearProgressIndicator(
+                                        progress = { progress },
+                                        color = PlexoCrimson,
+                                        trackColor = BorderSubtle,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                } else {
+                                    LinearProgressIndicator(
+                                        color = PlexoCrimson,
+                                        trackColor = BorderSubtle,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
                             }
                         }
                     }

@@ -224,14 +224,14 @@ fun HomeScreen(
     val pickedMoviesRowState = cursorState?.pickedMoviesRowState ?: rememberLazyListState()
     val pickedSeriesRowState = cursorState?.pickedSeriesRowState ?: rememberLazyListState()
     val favRowState = cursorState?.favRowState ?: rememberLazyListState()
-    var localSportCategory by remember { mutableStateOf(cursorState?.selectedSportCategory ?: SportCategory.ALL) }
-    val selectedSportCategory = cursorState?.selectedSportCategory ?: localSportCategory
-    val setSportCategory: (SportCategory) -> Unit = { next ->
+    var localSportCategory by remember { mutableStateOf(cursorState?.selectedSportCategory) }
+    val selectedSportCategory: SportCategory? = if (cursorState != null) cursorState.selectedSportCategory else localSportCategory
+    val setSportCategory: (SportCategory?) -> Unit = { next ->
         if (cursorState != null) cursorState.selectedSportCategory = next else localSportCategory = next
     }
-    var localSportsWindow by remember { mutableIntStateOf(cursorState?.selectedSportsWindow ?: 0) }
-    val selectedSportsWindow = cursorState?.selectedSportsWindow ?: localSportsWindow
-    val setSportsWindow: (Int) -> Unit = { next ->
+    var localSportsWindow by remember { mutableStateOf(cursorState?.selectedSportsWindow) }
+    val selectedSportsWindow: Int? = if (cursorState != null) cursorState.selectedSportsWindow else localSportsWindow
+    val setSportsWindow: (Int?) -> Unit = { next ->
         if (cursorState != null) cursorState.selectedSportsWindow = next else localSportsWindow = next
     }
     var localTournamentLeague by remember { mutableStateOf(cursorState?.selectedTournamentLeague ?: "ALL") }
@@ -818,18 +818,29 @@ fun HomeScreen(
             }
 
             item(key = "world_sports_hub") {
+                val hasSelectedSportAndDay = selectedSportCategory != null && selectedSportsWindow != null
+                val effectiveTz = weatherInfo?.timezoneId.orEmpty()
                 val categoryScopedEvents = remember(worldSportsEvents, selectedSportCategory) {
-                    if (selectedSportCategory == SportCategory.ALL) worldSportsEvents
-                    else worldSportsEvents.filter { it.category == selectedSportCategory }
+                    when (selectedSportCategory) {
+                        null -> emptyList()
+                        SportCategory.ALL -> worldSportsEvents
+                        else -> worldSportsEvents.filter { it.category == selectedSportCategory }
+                    }
                 }
-                val filteredSports = remember(categoryScopedEvents, selectedSportsWindow) {
-                    val base = when (selectedSportsWindow) {
-                        1 -> categoryScopedEvents.filter { it.isTodayEvent || it.isLiveNow }
+                val filteredSports = remember(categoryScopedEvents, selectedSportsWindow, effectiveTz) {
+                    when (selectedSportsWindow) {
+                        null -> emptyList()
+                        1 -> categoryScopedEvents.filter {
+                            it.isLiveNow || it.isTodayEvent ||
+                                com.example.data.network.WorldSportsService.isEventOnLocalDayOffset(it.startTimeMs, 0, timezoneId = effectiveTz)
+                        }
+                        4 -> categoryScopedEvents.filter {
+                            com.example.data.network.WorldSportsService.isEventOnLocalDayOffset(it.startTimeMs, 1, timezoneId = effectiveTz)
+                        }
                         2 -> categoryScopedEvents.filter { !it.isCompleted }
                         3 -> categoryScopedEvents.filter { it.isCompleted }
                         else -> categoryScopedEvents
                     }
-                    if (base.isEmpty() && selectedSportsWindow != 0) categoryScopedEvents else base
                 }
                 val availableTournaments = remember(filteredSports) {
                     val map = LinkedHashMap<String, Int>()
@@ -1008,98 +1019,121 @@ fun HomeScreen(
                             }
                         }
 
-                        // Category Filter Strip per Sport
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.testTag("world_sports_category_strip"),
-                        ) {
-                            items(SportCategory.entries, key = { it.name }) { sportCat ->
-                                val catSelected = selectedSportCategory == sportCat
-                                val catLabel = when (sportCat) {
-                                    SportCategory.ALL -> strings.sportCatAll
-                                    SportCategory.FOOTBALL -> strings.sportCatFootball
-                                    SportCategory.BASKETBALL -> strings.sportCatBasketball
-                                    SportCategory.MOTORSPORT -> strings.sportCatMotorsport
-                                    SportCategory.TENNIS -> strings.sportCatTennis
-                                    SportCategory.COMBAT -> strings.sportCatCombat
-                                }
-                                val catTag = "sport_cat_${sportCat.name.lowercase()}"
-                                Surface(
-                                    onClick = {
-                                        rememberHomeFocus(catTag)
-                                        setSportCategory(sportCat)
-                                    },
-                                    color = if (catSelected) ElectricSky else ElevatedSlate,
-                                    border = BorderStroke(1.dp, if (catSelected) RoyalGold else BorderSubtle),
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier
-                                        .heightIn(min = 48.dp)
-                                        .rememberPageFocus(catTag, activeRestoreKey, restoreFocusRequester, rememberHomeFocus)
-                                        .tvFocusHighlight(RoundedCornerShape(12.dp))
-                                        .testTag(catTag),
-                                ) {
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                    ) {
-                                        Text(
-                                            text = catLabel,
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = if (catSelected) ObsidianBlack else TextPrimary,
-                                            fontWeight = FontWeight.Bold,
-                                            maxLines = 1,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        // Schedule Window Filter Strip (All / Today / Upcoming / Results)
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.testTag("world_sports_window_strip"),
-                        ) {
-                            val windows = listOf(
-                                0 to strings.sportsWindowAll,
-                                1 to strings.sportsWindowToday,
-                                2 to strings.sportsWindowUpcoming,
-                                3 to strings.sportsWindowResults,
+                        // Step 1: Choose Sport
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = if (selectedSportCategory != null) "${strings.sportsStepSportLabel} ✓" else strings.sportsStepSportLabel,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (selectedSportCategory != null) LiveEmerald else ElectricSky,
+                                fontWeight = FontWeight.Bold,
                             )
-                            items(windows, key = { it.first }) { (winIdx, winLabel) ->
-                                val isWinSelected = selectedSportsWindow == winIdx
-                                val winTag = "sport_window_$winIdx"
-                                Surface(
-                                    onClick = {
-                                        rememberHomeFocus(winTag)
-                                        setSportsWindow(winIdx)
-                                    },
-                                    color = if (isWinSelected) LiveEmerald else MidnightSurface,
-                                    border = BorderStroke(1.dp, if (isWinSelected) RoyalGold else BorderSubtle),
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier
-                                        .heightIn(min = 48.dp)
-                                        .rememberPageFocus(winTag, activeRestoreKey, restoreFocusRequester, rememberHomeFocus)
-                                        .tvFocusHighlight(RoundedCornerShape(10.dp))
-                                        .testTag(winTag),
-                                ) {
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.testTag("world_sports_category_strip"),
+                            ) {
+                                items(SportCategory.entries, key = { it.name }) { sportCat ->
+                                    val catSelected = selectedSportCategory == sportCat
+                                    val catLabel = when (sportCat) {
+                                        SportCategory.ALL -> strings.sportCatAll
+                                        SportCategory.FOOTBALL -> strings.sportCatFootball
+                                        SportCategory.BASKETBALL -> strings.sportCatBasketball
+                                        SportCategory.MOTORSPORT -> strings.sportCatMotorsport
+                                        SportCategory.TENNIS -> strings.sportCatTennis
+                                        SportCategory.COMBAT -> strings.sportCatCombat
+                                    }
+                                    val catTag = "sport_cat_${sportCat.name.lowercase()}"
+                                    Surface(
+                                        onClick = {
+                                            rememberHomeFocus(catTag)
+                                            setSportCategory(sportCat)
+                                            if (worldSportsEvents.isEmpty() && !isLoadingSportsEvents) {
+                                                onRefreshWorldSports()
+                                            }
+                                        },
+                                        color = if (catSelected) ElectricSky else ElevatedSlate,
+                                        border = BorderStroke(1.dp, if (catSelected) RoyalGold else BorderSubtle),
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .rememberPageFocus(catTag, activeRestoreKey, restoreFocusRequester, rememberHomeFocus)
+                                            .tvFocusHighlight(RoundedCornerShape(12.dp))
+                                            .testTag(catTag),
                                     ) {
-                                        Text(
-                                            text = winLabel,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = if (isWinSelected) ObsidianBlack else TextPrimary,
-                                            fontWeight = FontWeight.Bold,
-                                            maxLines = 1,
-                                        )
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                        ) {
+                                            Text(
+                                                text = catLabel,
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = if (catSelected) ObsidianBlack else TextPrimary,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
 
-                        // Tournament / Championship Filter Strip
-                        if (availableTournaments.size > 1) {
+                        // Step 2: Choose Day
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = if (selectedSportsWindow != null) "${strings.sportsStepDayLabel} ✓" else strings.sportsStepDayLabel,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (selectedSportsWindow != null) LiveEmerald else ElectricSky,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.testTag("world_sports_window_strip"),
+                            ) {
+                                val windows = listOf(
+                                    1 to strings.sportsWindowToday,
+                                    4 to strings.sportsWindowTomorrow,
+                                    2 to strings.sportsWindowUpcoming,
+                                    3 to strings.sportsWindowResults,
+                                    0 to strings.sportsWindowAll,
+                                )
+                                items(windows, key = { it.first }) { (winIdx, winLabel) ->
+                                    val isWinSelected = selectedSportsWindow == winIdx
+                                    val winTag = "sport_window_$winIdx"
+                                    Surface(
+                                        onClick = {
+                                            rememberHomeFocus(winTag)
+                                            setSportsWindow(winIdx)
+                                            if (worldSportsEvents.isEmpty() && !isLoadingSportsEvents) {
+                                                onRefreshWorldSports()
+                                            }
+                                        },
+                                        color = if (isWinSelected) LiveEmerald else MidnightSurface,
+                                        border = BorderStroke(1.dp, if (isWinSelected) RoyalGold else BorderSubtle),
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .rememberPageFocus(winTag, activeRestoreKey, restoreFocusRequester, rememberHomeFocus)
+                                            .tvFocusHighlight(RoundedCornerShape(10.dp))
+                                            .testTag(winTag),
+                                    ) {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                        ) {
+                                            Text(
+                                                text = winLabel,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = if (isWinSelected) ObsidianBlack else TextPrimary,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Tournament / Championship Filter Strip (only after both Sport & Day are selected)
+                        if (hasSelectedSportAndDay && availableTournaments.size > 1) {
                             LazyRow(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier.testTag("world_sports_tournament_strip"),
@@ -1170,6 +1204,41 @@ fun HomeScreen(
                         }
 
                         when {
+                            !hasSelectedSportAndDay -> {
+                                val promptText = when {
+                                    selectedSportCategory == null && selectedSportsWindow == null -> strings.sportsSelectBothPrompt
+                                    selectedSportCategory != null -> strings.sportsSelectDayPrompt
+                                    else -> strings.sportsSelectSportPrompt
+                                }
+                                Surface(
+                                    color = ElevatedSlate.copy(alpha = 0.7f),
+                                    border = BorderStroke(1.dp, ElectricSky.copy(alpha = 0.4f)),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("sports_selection_prompt"),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.EmojiEvents,
+                                            contentDescription = null,
+                                            tint = RoyalGold,
+                                            modifier = Modifier.size(22.dp),
+                                        )
+                                        Text(
+                                            text = promptText,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = TextPrimary,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                    }
+                                }
+                            }
+
                             isLoadingSportsEvents && filteredSports.isEmpty() -> {
                                 Row(
                                     modifier = Modifier
@@ -1222,7 +1291,7 @@ fun HomeScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
                                     Text(
-                                        text = strings.sportsEmptyEvents,
+                                        text = strings.sportsEmptyForSelection,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = TextSecondary,
                                         modifier = Modifier.weight(1f),

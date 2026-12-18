@@ -2503,5 +2503,25 @@ class ExampleUnitTest {
         assertFalse(com.example.localization.PlexoStrings(isArabic = true).googleSportsSourceBadge.contains("Google", ignoreCase = true))
         assertFalse(com.example.localization.PlexoStrings(isArabic = false).googleSportsSourceBadge.contains("Google", ignoreCase = true))
     }
+
+    @Test
+    fun sportsMode_requiresSportAndDay_andMatchesTomorrowByTimezone() {
+        val cursor = com.example.ui.state.HomeCursorState()
+        assertNull(cursor.selectedSportCategory)
+        assertNull(cursor.selectedSportsWindow)
+
+        cursor.selectedSportCategory = SportCategory.FOOTBALL
+        cursor.selectedSportsWindow = 1
+        cursor.reset()
+        assertNull(cursor.selectedSportCategory)
+        assertNull(cursor.selectedSportsWindow)
+
+        val todayMs = WorldSportsService.parseIsoDateMs("2026-12-18T18:00:00Z")
+        val tomorrowMs = WorldSportsService.parseIsoDateMs("2026-12-19T18:00:00Z")
+        assertTrue(WorldSportsService.isEventOnLocalDayOffset(todayMs, 0, nowMs = todayMs, timezoneId = "Asia/Riyadh"))
+        assertFalse(WorldSportsService.isEventOnLocalDayOffset(tomorrowMs, 0, nowMs = todayMs, timezoneId = "Asia/Riyadh"))
+        assertTrue(WorldSportsService.isEventOnLocalDayOffset(tomorrowMs, 1, nowMs = todayMs, timezoneId = "Asia/Riyadh"))
+        assertFalse(WorldSportsService.isEventOnLocalDayOffset(todayMs, 1, nowMs = todayMs, timezoneId = "Asia/Riyadh"))
+    }
 }
 
