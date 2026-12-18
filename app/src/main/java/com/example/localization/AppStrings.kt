@@ -373,7 +373,7 @@ class PlexoStrings(
     val watchModesQuickLabel: String = if (isArabic) "أوضاع المشاهدة" else "Watching Modes"
 
     val allTournamentsLabel: String = if (isArabic) "🏆 كل البطولات" else "🏆 All Tournaments"
-    val googleSportsSourceBadge: String = if (isArabic) "Google رياضة" else "Google Sports"
+    val googleSportsSourceBadge: String = if (isArabic) "عربي وعالمي مباشر" else "Arab & Global Live"
     val matchLocationTimeHint: String = if (isArabic) "بتوقيت موقعك" else "Local Time"
 
     val deviceIdentityTitle: String = if (isArabic) "🛡️ بيانات التفعيل الخاصة بجهازك (MAC & ID)" else "🛡️ Device Activation Identity (MAC & ID)"

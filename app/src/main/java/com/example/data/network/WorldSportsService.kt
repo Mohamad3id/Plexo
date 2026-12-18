@@ -43,16 +43,16 @@ object WorldSportsService {
     private val client = OkHttpClient.Builder()
         .dispatcher(sportsDispatcher)
         .connectionPool(ConnectionPool(20, 5, TimeUnit.MINUTES))
-        .connectTimeout(3, TimeUnit.SECONDS)
-        .readTimeout(4, TimeUnit.SECONDS)
-        .callTimeout(5, TimeUnit.SECONDS)
+        .connectTimeout(4, TimeUnit.SECONDS)
+        .readTimeout(6, TimeUnit.SECONDS)
+        .callTimeout(7, TimeUnit.SECONDS)
         .build()
 
     private val json = Json { ignoreUnknownKeys = true }
     private val dynamicArabicCache = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val dynamicLogoCache = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val fetchedLeagueTeamsDirs = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
-    private val tsdbSemaphore = Semaphore(6)
+    private val tsdbSemaphore = Semaphore(2)
 
     private const val EVENTS_CACHE_TTL_MS = 120_000L
 
@@ -81,6 +81,7 @@ object WorldSportsService {
         SportFeedSpec(SportCategory.FOOTBALL, "https://site.api.espn.com/apis/site/v2/sports/soccer/afc.cup/scoreboard", "soccer", "afc.cup", isArabEvent = true, maxItems = 8),
         SportFeedSpec(SportCategory.FOOTBALL, "https://site.api.espn.com/apis/site/v2/sports/soccer/caf.champions/scoreboard", "soccer", "caf.champions", isArabEvent = true, maxItems = 10),
         SportFeedSpec(SportCategory.FOOTBALL, "https://site.api.espn.com/apis/site/v2/sports/soccer/caf.confed/scoreboard", "soccer", "caf.confed", isArabEvent = true, maxItems = 8),
+        SportFeedSpec(SportCategory.FOOTBALL, "https://site.api.espn.com/apis/site/v2/sports/soccer/caf.nations/scoreboard", "soccer", "caf.nations", isArabEvent = true, maxItems = 8),
         // Major European & Global Football Tournaments
         SportFeedSpec(SportCategory.FOOTBALL, "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.champions/scoreboard", "soccer", "uefa.champions", maxItems = 12),
         SportFeedSpec(SportCategory.FOOTBALL, "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.europa/scoreboard", "soccer", "uefa.europa", maxItems = 10),
@@ -99,6 +100,7 @@ object WorldSportsService {
         SportFeedSpec(SportCategory.FOOTBALL, "https://site.api.espn.com/apis/site/v2/sports/soccer/por.1/scoreboard", "soccer", "por.1", maxItems = 8),
         SportFeedSpec(SportCategory.FOOTBALL, "https://site.api.espn.com/apis/site/v2/sports/soccer/ned.1/scoreboard", "soccer", "ned.1", maxItems = 8),
         SportFeedSpec(SportCategory.FOOTBALL, "https://site.api.espn.com/apis/site/v2/sports/soccer/fifa.cwc/scoreboard", "soccer", "fifa.cwc", maxItems = 8),
+        SportFeedSpec(SportCategory.FOOTBALL, "https://site.api.espn.com/apis/site/v2/sports/soccer/fifa.world/scoreboard", "soccer", "fifa.world", maxItems = 8),
         SportFeedSpec(SportCategory.FOOTBALL, "https://site.api.espn.com/apis/site/v2/sports/soccer/all/scoreboard", "soccer", "all", maxItems = 16),
         // Other Global Sports Tournaments
         SportFeedSpec(SportCategory.BASKETBALL, "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard", "basketball", "nba", maxItems = 12),
@@ -107,12 +109,18 @@ object WorldSportsService {
         SportFeedSpec(SportCategory.COMBAT, "https://site.api.espn.com/apis/site/v2/sports/mma/ufc/scoreboard", "mma", "ufc", maxItems = 6),
     )
 
+    private val tsdbArabLeagueIds: List<Pair<String, String>> = listOf(
+        "4668" to "Saudi Pro League",
+        "4829" to "Egyptian Premier League",
+        "4520" to "Moroccan Championship",
+    )
+
     private val leagueArabicMap: Map<String, String> = WorldSportsDictionary.leagueArabicMap
     private val teamArabicMap: Map<String, String> = WorldSportsDictionary.teamArabicMap
 
     private val arabLeagueSlugs = setOf(
         "ksa.1", "egy.1", "afc.cl", "afc.champions", "afc.cup",
-        "caf.cl", "caf.champions", "caf.confed", "uae.1", "qat.1",
+        "caf.cl", "caf.champions", "caf.confed", "caf.nations", "uae.1", "qat.1", "mar.1",
     )
 
     fun resolveEffectiveTimeZone(timezoneId: String): TimeZone {
@@ -283,7 +291,8 @@ object WorldSportsService {
             val tomorrowIso = formatUtcDayParam(offsetDays = 1, pattern = "yyyy-MM-dd")
             val tomorrowCapableLeagues = setOf("ksa.1", "eng.1", "esp.1", "ita.1", "ger.1", "fra.1", "uefa.champions", "afc.champions", "caf.champions")
 
-            // Flatten every ESPN today + tomorrow request into one parallel wave (no sequential loop per league)
+            // Flatten every ESPN today + tomorrow request into one parallel wave with per-feed timeouts
+            // so a single slow or failing league never cancels or wipes out succeeded feeds.
             val espnRequests = buildList {
                 for (spec in feedSpecs) {
                     add(spec to spec.url)
@@ -294,10 +303,10 @@ object WorldSportsService {
             }
 
             val anyNetworkSuccess = java.util.concurrent.atomic.AtomicBoolean(false)
-            val (espnLists, headerList) = withTimeoutOrNull(4_500L) {
-                coroutineScope {
-                    val espnDeferred = espnRequests.map { (spec, candidateUrl) ->
-                        async {
+            val (espnLists, headerList) = coroutineScope {
+                val espnDeferred = espnRequests.map { (spec, candidateUrl) ->
+                    async {
+                        withTimeoutOrNull(4_800L) {
                             runCatching {
                                 val req = Request.Builder()
                                     .url(candidateUrl)
@@ -322,10 +331,12 @@ object WorldSportsService {
                                     ).take(spec.maxItems)
                                 }
                             }.getOrDefault(emptyList())
-                        }
+                        }.orEmpty()
                     }
+                }
 
-                    val headerDeferred = async {
+                val headerDeferred = async {
+                    withTimeoutOrNull(4_800L) {
                         fetchEspnSoccerHeaderEvents(
                             isArabic = isArabic,
                             timezoneId = effectiveTz,
@@ -333,11 +344,11 @@ object WorldSportsService {
                         ).also {
                             if (it.isNotEmpty()) anyNetworkSuccess.set(true)
                         }
-                    }
-
-                    espnDeferred.awaitAll() to headerDeferred.await()
+                    }.orEmpty()
                 }
-            } ?: (emptyList<List<WorldSportsEvent>>() to emptyList())
+
+                espnDeferred.awaitAll() to headerDeferred.await()
+            }
 
             val primaryEvents = espnLists.flatten() + headerList
             val fastCoreSorted = deduplicateAndSortEvents(primaryEvents)
@@ -345,11 +356,12 @@ object WorldSportsService {
                 onPartialResults?.invoke(fastCoreSorted)
             }
 
-            // Phase 2: Bring in TheSportsDB extra matches + missing crests + official Arabic Wikipedia names in parallel
-            val (tsdbLists, wikiResolved) = coroutineScope {
-                val tsdbDeferred = listOf(todayIso, tomorrowIso).map { dayStr ->
+            // Phase 2: Bring in TheSportsDB Arab + international matches + official Arabic Wikipedia names in parallel
+            // (zero Google sports/translation calls at runtime).
+            val (tsdbDayLists, tsdbArabLists, wikiResolved) = coroutineScope {
+                val tsdbDayDeferred = listOf(todayIso, tomorrowIso).map { dayStr ->
                     async {
-                        withTimeoutOrNull(3_200L) {
+                        withTimeoutOrNull(4_500L) {
                             fetchTheSportsDbDayEvents(
                                 dateIso = dayStr,
                                 isArabic = isArabic,
@@ -361,27 +373,41 @@ object WorldSportsService {
                         }.orEmpty()
                     }
                 }
+                val tsdbArabDeferred = tsdbArabLeagueIds.map { (leagueId, _) ->
+                    async {
+                        withTimeoutOrNull(4_500L) {
+                            fetchTheSportsDbLeagueNextEvents(
+                                leagueId = leagueId,
+                                isArabic = isArabic,
+                                timezoneId = effectiveTz,
+                                locationCity = locationCity,
+                            ).also {
+                                if (it.isNotEmpty()) anyNetworkSuccess.set(true)
+                            }
+                        }.orEmpty()
+                    }
+                }
                 val wikiDeferred = async {
                     if (isArabic && fastCoreSorted.isNotEmpty()) {
-                        withTimeoutOrNull(2_400L) {
+                        withTimeoutOrNull(3_000L) {
                             translateUnknownTeamNamesToArabic(fastCoreSorted, allowGoogleFallback = false)
                         }
                     } else null
                 }
-                tsdbDeferred.awaitAll() to wikiDeferred.await()
+                Triple(tsdbDayDeferred.awaitAll(), tsdbArabDeferred.awaitAll(), wikiDeferred.await())
             }
 
             val baseEvents = wikiResolved ?: primaryEvents
             val merged = mergeGoogleSportsMatches(
                 primaryEvents = baseEvents,
-                googleEvents = tsdbLists.flatten(),
+                googleEvents = tsdbDayLists.flatten() + tsdbArabLists.flatten(),
             )
-            val withCrests = withTimeoutOrNull(3_200L) {
+            val withCrests = withTimeoutOrNull(4_500L) {
                 enrichMissingTeamLogos(merged)
             } ?: merged
             val translated = if (isArabic) {
-                withTimeoutOrNull(2_400L) {
-                    translateUnknownTeamNamesToArabic(withCrests, allowGoogleFallback = true)
+                withTimeoutOrNull(3_000L) {
+                    translateUnknownTeamNamesToArabic(withCrests, allowGoogleFallback = false)
                 } ?: withCrests
             } else {
                 withCrests
@@ -478,10 +504,10 @@ object WorldSportsService {
                     val awayId = cAway.str("id")
                     val rawHomeLogo = normalizeImageUrl(cHome.str("logo"))
                         .takeIf { it.isNotBlank() && !it.endsWith(".svg", true) }
-                        ?: if (homeId.isNotBlank() && homeId.all { it.isDigit() }) "https://a.espncdn.com/i/teamlogos/soccer/500/$homeId.png" else ""
+                        .orEmpty()
                     val rawAwayLogo = normalizeImageUrl(cAway.str("logo"))
                         .takeIf { it.isNotBlank() && !it.endsWith(".svg", true) }
-                        ?: if (awayId.isNotBlank() && awayId.all { it.isDigit() }) "https://a.espncdn.com/i/teamlogos/soccer/500/$awayId.png" else ""
+                        .orEmpty()
 
                     if (rawHomeLogo.isNotBlank()) registerTeamCrest(rawHome, rawHomeLogo, homeId)
                     if (rawAwayLogo.isNotBlank()) registerTeamCrest(rawAway, rawAwayLogo, awayId)
@@ -568,6 +594,27 @@ object WorldSportsService {
                 if (!resp.isSuccessful) return@use emptyList()
                 val body = resp.body?.string().orEmpty()
                 parseTheSportsDbEventsJson(body, isArabic, timezoneId, locationCity)
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private suspend fun fetchTheSportsDbLeagueNextEvents(
+        leagueId: String,
+        isArabic: Boolean,
+        timezoneId: String,
+        locationCity: String,
+    ): List<WorldSportsEvent> = tsdbSemaphore.withPermit {
+        runCatching {
+            val url = "https://www.thesportsdb.com/api/v1/json/123/eventsnextleague.php?id=$leagueId"
+            val req = Request.Builder()
+                .url(url)
+                .header("User-Agent", "Plexo-Android/1.4")
+                .get()
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use emptyList()
+                val body = resp.body?.string().orEmpty()
+                parseTheSportsDbEventsJson(body, isArabic, timezoneId, locationCity).take(8)
             }
         }.getOrDefault(emptyList())
     }
@@ -693,6 +740,7 @@ object WorldSportsService {
         return when {
             low.contains("saudi") || low.contains("roshn") -> "ksa.1"
             low.contains("egypt") -> "egy.1"
+            low.contains("morocc") || low.contains("botola") -> "mar.1"
             low.contains("afc champions") -> "afc.champions"
             low.contains("caf champions") -> "caf.champions"
             low.contains("uefa champions") -> "uefa.champions"
@@ -944,25 +992,13 @@ object WorldSportsService {
                 if (normAscii.isNotBlank()) dynamicArabicCache[normAscii] = arTitle
             }
 
-            // 2. Fallback to Google Translate for any remaining entries not found in Arabic Wikipedia
-            if (allowGoogleFallback) {
-                val remaining = pending.filter { !dynamicArabicCache.containsKey(it.lowercase(Locale.ROOT)) }
-                if (remaining.isNotEmpty()) {
-                    withTimeoutOrNull(1_600L) {
-                        coroutineScope {
-                            remaining.take(12).map { term ->
-                                async {
-                                    val online = fetchArabicTranslation(term)
-                                    val resolved = online?.takeIf { !WorldSportsDictionary.containsLatinLetters(it) }
-                                        ?: WorldSportsDictionary.phoneticTransliterateToArabic(term)
-                                    dynamicArabicCache[term.lowercase(Locale.ROOT)] = resolved
-                                    val normAscii = WorldSportsDictionary.normalizeAsciiKey(term, stripAffixes = true)
-                                    if (normAscii.isNotBlank()) dynamicArabicCache[normAscii] = resolved
-                                }
-                            }.awaitAll()
-                        }
-                    }
-                }
+            // 2. Phonetic Arabic transliteration fallback for remaining entries (zero Google network calls)
+            val remaining = pending.filter { !dynamicArabicCache.containsKey(it.lowercase(Locale.ROOT)) }
+            for (term in remaining) {
+                val resolved = WorldSportsDictionary.phoneticTransliterateToArabic(term)
+                dynamicArabicCache[term.lowercase(Locale.ROOT)] = resolved
+                val normAscii = WorldSportsDictionary.normalizeAsciiKey(term, stripAffixes = true)
+                if (normAscii.isNotBlank()) dynamicArabicCache[normAscii] = resolved
             }
         }
 
@@ -1073,24 +1109,8 @@ object WorldSportsService {
         return out
     }
 
-    private fun fetchArabicTranslation(text: String): String? {
-        if (text.isBlank()) return null
-        return runCatching {
-            val encoded = java.net.URLEncoder.encode(text, "UTF-8")
-            val url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=ar&dt=t&q=$encoded"
-            val req = Request.Builder()
-                .url(url)
-                .header("User-Agent", "Plexo-Android/1.4")
-                .get()
-                .build()
-            client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return null
-                val raw = resp.body?.string().orEmpty()
-                val match = Regex("^\\[\\[\\[\"([^\"]+)\"").find(raw)
-                match?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.isNotBlank() }
-            }
-        }.getOrNull()
-    }
+    // Google Translate intentionally disabled: sports names are localized strictly via
+    // WorldSportsDictionary, Wikipedia Arabic langlinks, and phonetic Arabic transliteration.
 
     suspend fun fetchTeamDetails(
         team: FollowedTeam,
@@ -1334,12 +1354,6 @@ object WorldSportsService {
             if (athleteFlag.isNotBlank()) add(athleteFlag to false)
         }
 
-        val teamId = t?.str("id").orEmpty()
-        val cdnSport = when (sportSlug.lowercase(Locale.ROOT)) {
-            "basketball" -> "nba"
-            "soccer", "" -> "soccer"
-            else -> ""
-        }
         val preferredPng = candidates
             .sortedBy { (href, isDark) ->
                 val svgPenalty = if (href.endsWith(".svg", ignoreCase = true)) 100 else 0
@@ -1349,10 +1363,6 @@ object WorldSportsService {
             .firstOrNull { !it.first.endsWith(".svg", ignoreCase = true) }
             ?.first
         if (!preferredPng.isNullOrBlank()) return preferredPng
-
-        if (cdnSport.isNotBlank() && teamId.isNotBlank() && teamId.all { it.isDigit() }) {
-            return "https://a.espncdn.com/i/teamlogos/$cdnSport/500/$teamId.png"
-        }
 
         val fallbackSvg = candidates.firstOrNull()?.first.orEmpty()
         if (fallbackSvg.endsWith(".svg", ignoreCase = true)) {
@@ -1364,7 +1374,7 @@ object WorldSportsService {
             val teamName = extractTeamName()
             return WorldSportsDictionary.resolveStaticFallbackLogoUrl(teamName, sportSlug)
         }
-        return fallbackSvg
+        return ""
     }
 
     private fun registerTeamCrest(rawTeamName: String, logoUrl: String, teamId: String = "") {
@@ -1402,10 +1412,6 @@ object WorldSportsService {
             val staticFallback = WorldSportsDictionary.resolveStaticFallbackLogoUrl(clean, sportSlug)
             if (staticFallback.isNotBlank()) return staticFallback
         }
-        if (teamId.isNotBlank() && teamId.all { it.isDigit() }) {
-            val cdnSport = if (sportSlug.equals("basketball", true)) "nba" else "soccer"
-            return "https://a.espncdn.com/i/teamlogos/$cdnSport/500/$teamId.png"
-        }
         return ""
     }
 
@@ -1422,7 +1428,13 @@ object WorldSportsService {
             val badge = fetchTheSportsDbTeamBadge(clean)
             if (!badge.isNullOrBlank()) {
                 registerTeamCrest(clean, badge, teamId)
-                badge
+                return@withContext badge
+            }
+            val wikiCrests = fetchWikipediaTeamCrestsBatch(listOf(clean))
+            val wikiUrl = wikiCrests.values.firstOrNull().orEmpty()
+            if (wikiUrl.isNotBlank()) {
+                registerTeamCrest(clean, wikiUrl, teamId)
+                wikiUrl
             } else {
                 ""
             }
@@ -1454,10 +1466,9 @@ object WorldSportsService {
                             val firstLogo = (tObj.arr("logos")?.firstOrNull() as? JsonObject)?.str("href").orEmpty()
                             val pngLogo = if (firstLogo.isNotBlank() && !firstLogo.endsWith(".svg", true)) {
                                 normalizeImageUrl(firstLogo)
-                            } else if (tId.isNotBlank() && tId.all { it.isDigit() }) {
-                                val cdn = if (sportSlug.equals("basketball", true)) "nba" else "soccer"
-                                "https://a.espncdn.com/i/teamlogos/$cdn/500/$tId.png"
-                            } else ""
+                            } else {
+                                ""
+                            }
                             if (pngLogo.isNotBlank()) {
                                 if (tName.isNotBlank()) registerTeamCrest(tName, pngLogo, tId)
                                 if (tFullName.isNotBlank() && tFullName != tName) registerTeamCrest(tFullName, pngLogo, tId)
@@ -1546,7 +1557,8 @@ object WorldSportsService {
             } else ev
         }
 
-        // Second pass: resolve remaining team names via TheSportsDB PNG badges (parallel, bounded)
+        // Second pass: resolve remaining team names via Wikipedia PNG thumbnails (batch, fast, no 429)
+        // and bounded TheSportsDB PNG badges in parallel (respecting tsdbSemaphore = 2).
         val stillMissingTeams = LinkedHashSet<String>()
         for (ev in firstPass) {
             if (ev.homeTeamLogo.isBlank()) {
@@ -1560,17 +1572,28 @@ object WorldSportsService {
         }
         if (stillMissingTeams.isEmpty()) return firstPass
 
-        withTimeoutOrNull(2_400L) {
-            coroutineScope {
-                stillMissingTeams.take(18).map { tName ->
-                    async {
+        val missingBatch = stillMissingTeams.take(24)
+        coroutineScope {
+            val wikiJob = async {
+                withTimeoutOrNull(3_200L) {
+                    val wikiCrests = fetchWikipediaTeamCrestsBatch(missingBatch)
+                    for ((tName, url) in wikiCrests) {
+                        registerTeamCrest(tName, url)
+                    }
+                }
+            }
+            val tsdbJobs = missingBatch.take(8).map { tName ->
+                async {
+                    withTimeoutOrNull(2_600L) {
                         val badge = fetchTheSportsDbTeamBadge(tName)
                         if (!badge.isNullOrBlank()) {
                             registerTeamCrest(tName, badge)
                         }
                     }
-                }.awaitAll()
+                }
             }
+            wikiJob.await()
+            tsdbJobs.awaitAll()
         }
 
         return firstPass.map { ev ->
@@ -1588,6 +1611,74 @@ object WorldSportsService {
                 ev.copy(homeTeamLogo = hLogo, awayTeamLogo = aLogo)
             } else ev
         }
+    }
+
+    private suspend fun fetchWikipediaTeamCrestsBatch(terms: List<String>): Map<String, String> {
+        val cleanTerms = terms.map { it.trim() }
+            .filter { it.length >= 2 && WorldSportsDictionary.containsLatinLetters(it) }
+            .distinct()
+        if (cleanTerms.isEmpty()) return emptyMap()
+        val out = LinkedHashMap<String, String>()
+        val results = coroutineScope {
+            cleanTerms.chunked(20).map { batch ->
+                async {
+                    val localMap = LinkedHashMap<String, String>()
+                    runCatching {
+                        val titlesParam = batch.joinToString("|")
+                        val encoded = java.net.URLEncoder.encode(titlesParam, "UTF-8")
+                        val url = "https://en.wikipedia.org/w/api.php?action=query&titles=$encoded&prop=pageimages&piprop=thumbnail&pithumbsize=200&redirects=1&format=json"
+                        val req = Request.Builder()
+                            .url(url)
+                            .header("User-Agent", "Plexo-Android/1.4")
+                            .get()
+                            .build()
+                        client.newCall(req).execute().use { resp ->
+                            if (!resp.isSuccessful) return@use
+                            val body = resp.body?.string().orEmpty()
+                            val queryObj = json.parseToJsonElement(body).jsonObject.obj("query") ?: return@use
+
+                            val normalizedMap = HashMap<String, String>()
+                            queryObj.arr("normalized")?.let { arr ->
+                                for (i in 0 until arr.size) {
+                                    val item = arr[i] as? JsonObject ?: continue
+                                    val from = item.str("from")
+                                    val to = item.str("to")
+                                    if (from.isNotBlank() && to.isNotBlank()) normalizedMap[to] = from
+                                }
+                            }
+                            val redirectMap = HashMap<String, String>()
+                            queryObj.arr("redirects")?.let { arr ->
+                                for (i in 0 until arr.size) {
+                                    val item = arr[i] as? JsonObject ?: continue
+                                    val from = item.str("from")
+                                    val to = item.str("to")
+                                    if (from.isNotBlank() && to.isNotBlank()) {
+                                        redirectMap[to] = normalizedMap[from] ?: from
+                                    }
+                                }
+                            }
+
+                            val pagesObj = queryObj.obj("pages") ?: return@use
+                            for ((_, pageElem) in pagesObj) {
+                                val pObj = pageElem as? JsonObject ?: continue
+                                val pageTitle = pObj.str("title")
+                                val thumbUrl = normalizeImageUrl(pObj.obj("thumbnail")?.str("source").orEmpty())
+                                if (thumbUrl.isNotBlank() && !thumbUrl.endsWith(".svg", ignoreCase = true)) {
+                                    val redir = redirectMap[pageTitle]
+                                    val origTerm = redir ?: normalizedMap[pageTitle] ?: pageTitle
+                                    localMap[origTerm] = thumbUrl
+                                    localMap[pageTitle] = thumbUrl
+                                    if (redir != null) normalizedMap[redir]?.let { localMap[it] = thumbUrl }
+                                }
+                            }
+                        }
+                    }
+                    localMap
+                }
+            }.awaitAll()
+        }
+        for (m in results) out.putAll(m)
+        return out
     }
 
     private fun JsonObject.extractScore(): String {

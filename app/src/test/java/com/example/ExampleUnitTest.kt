@@ -2431,4 +2431,77 @@ class ExampleUnitTest {
         assertTrue(matched.any { it.matchedCatalogItem?.id in setOf("ai_cat_7001", "ai_cat_7002") })
         assertTrue("Expected fast pre-indexed smart search (<2000ms), took ${elapsedMs}ms", elapsedMs < 2_000L)
     }
+
+    @Test
+    fun worldSports_omittedEspnLogo_doesNotFabricate404Url_andHidesGoogleLabel() {
+        val sampleMissingLogoJson = """
+            {
+              "leagues": [{ "slug": "caf.champions", "name": "CAF Champions League" }],
+              "events": [
+                {
+                  "id": "99001",
+                  "date": "2026-12-18T18:00:00Z",
+                  "status": { "type": { "state": "pre", "shortDetail": "18:00" } },
+                  "competitions": [
+                    {
+                      "competitors": [
+                        { "id": "99991", "team": { "id": "99991", "displayName": "Al Test Unknown FC" } },
+                        { "id": "99992", "team": { "id": "99992", "displayName": "Second Mystery Club" } }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+        val parsed = WorldSportsService.parseEspnScoreboardJson(
+            rawJson = sampleMissingLogoJson,
+            category = SportCategory.FOOTBALL,
+            isArabic = true,
+            sportSlugOverride = "soccer",
+            leagueSlugOverride = "caf.champions",
+            isArabDefault = true,
+        )
+        assertEquals(1, parsed.size)
+        assertEquals("", parsed.first().homeTeamLogo)
+        assertEquals("", parsed.first().awayTeamLogo)
+        assertTrue(parsed.first().isArabEvent)
+
+        val headerMissingLogoJson = """
+            {
+              "sports": [
+                {
+                  "leagues": [
+                    {
+                      "slug": "caf.confed",
+                      "name": "CAF Confederation Cup",
+                      "events": [
+                        {
+                          "id": "99002",
+                          "date": "2026-12-18T19:00:00Z",
+                          "fullStatus": { "type": { "state": "pre", "shortDetail": "19:00" } },
+                          "competitors": [
+                            { "id": "99993", "homeAway": "home", "displayName": "Al Test Unknown FC" },
+                            { "id": "99994", "homeAway": "away", "displayName": "Second Mystery Club" }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+        val hdrParsed = WorldSportsService.parseEspnSoccerHeaderJson(
+            rawJson = headerMissingLogoJson,
+            isArabic = true,
+        )
+        assertEquals(1, hdrParsed.size)
+        assertEquals("", hdrParsed.first().homeTeamLogo)
+        assertEquals("", hdrParsed.first().awayTeamLogo)
+
+        assertFalse(com.example.localization.PlexoStrings(isArabic = true).googleSportsSourceBadge.contains("Google", ignoreCase = true))
+        assertFalse(com.example.localization.PlexoStrings(isArabic = false).googleSportsSourceBadge.contains("Google", ignoreCase = true))
+    }
 }
+
