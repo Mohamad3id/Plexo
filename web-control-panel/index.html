@@ -283,8 +283,80 @@
       color: var(--emerald);
       background: rgba(16, 185, 129, 0.14);
       border: 1px solid rgba(16, 185, 129, 0.45);
-      padding: 6px 10px;
-      border-radius: 9px;
+      padding: 8px 12px;
+      border-radius: 10px;
+    }
+    .auth-btn-bar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .btn-auth-login {
+      min-height: 44px;
+      padding: 10px 16px;
+      background: linear-gradient(135deg, var(--emerald), #059669);
+      color: #052e16;
+      font-weight: 800;
+      font-size: 13.5px;
+      border-radius: 11px;
+    }
+    .btn-auth-switch {
+      min-height: 44px;
+      padding: 10px 16px;
+      background: rgba(245, 184, 65, 0.16);
+      color: var(--gold);
+      border: 1px solid rgba(245, 184, 65, 0.5);
+      font-weight: 700;
+      font-size: 13px;
+      border-radius: 11px;
+    }
+    .btn-auth-logout {
+      min-height: 44px;
+      padding: 10px 18px;
+      background: rgba(229, 9, 20, 0.22);
+      color: #fecdd3;
+      border: 1.5px solid rgba(251, 113, 133, 0.65);
+      font-weight: 800;
+      font-size: 13.5px;
+      border-radius: 11px;
+    }
+    .btn-auth-logout:hover {
+      background: rgba(229, 9, 20, 0.38);
+    }
+    .btn-secondary-full {
+      min-height: 46px;
+      background: var(--surface-2);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      font-weight: 700;
+      font-size: 13.5px;
+      border-radius: 11px;
+      padding: 10px 16px;
+    }
+    .login-actions-row {
+      display: grid;
+      grid-template-columns: 1.6fr 1fr;
+      gap: 10px;
+      margin-top: 16px;
+    }
+    @media (max-width: 420px) {
+      .login-actions-row { grid-template-columns: 1fr; }
+    }
+    .login-actions-row .btn-primary {
+      margin-top: 0;
+      min-height: 48px;
+    }
+    .session-footer {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      background: rgba(17, 22, 35, 0.94);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 14px 18px;
     }
   </style>
 </head>
@@ -311,7 +383,10 @@
           <button type="button" class="pass-toggle" onclick="togglePasswordVisibility()" id="tPassToggle" aria-label="Show password">👁️</button>
         </div>
 
-        <button type="submit" class="btn-primary" id="tLoginBtn">🔐 دخول إلى لوحة التحكم</button>
+        <div class="login-actions-row">
+          <button type="submit" class="btn-primary" id="tLoginBtn">🔐 تسجيل الدخول</button>
+          <button type="button" class="btn-secondary-full" onclick="clearLoginForm()" id="tLoginClearBtn">🧹 مسح</button>
+        </div>
         <div id="loginStatus" class="status"></div>
       </form>
     </section>
@@ -326,11 +401,12 @@
           <p class="subtitle" id="tSub">تحكم بتفعيل التطبيق، أرسل بيانات السيرفر مباشرة، أرسل إشعارات الإدارة، وتابع اتصال الأجهزة والدولة لحظياً.</p>
         </div>
       </div>
-      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+      <div class="auth-btn-bar">
         <span class="admin-pill" id="adminUserPill" style="display:none"></span>
         <span class="api-pill" id="apiOriginPill"></span>
         <button class="btn-lang" type="button" onclick="toggleLang()" id="tLangBtn">English</button>
-        <button class="btn-del btn-small" type="button" onclick="logoutAdmin()" id="tLogoutBtn">🚪 تسجيل الخروج</button>
+        <button class="btn-auth-switch" type="button" onclick="switchAccount()" id="tSwitchAccountBtn">🔐 تسجيل دخول بحساب آخر</button>
+        <button class="btn-auth-logout" type="button" onclick="logoutAdmin()" id="tLogoutBtn">🚪 تسجيل الخروج</button>
       </div>
     </header>
 
@@ -484,6 +560,14 @@
         <div id="devicesList"></div>
       </section>
     </div>
+
+    <footer class="session-footer">
+      <div class="meta" id="tSessionFooterNote">جلسة الإدارة نشطة • يمكنك تسجيل الدخول بحساب آخر أو تسجيل الخروج بأمان في أي وقت.</div>
+      <div class="auth-btn-bar">
+        <button class="btn-auth-switch" type="button" onclick="switchAccount()" id="tFooterLoginBtn">🔐 تسجيل الدخول</button>
+        <button class="btn-auth-logout" type="button" onclick="logoutAdmin()" id="tFooterLogoutBtn">🚪 تسجيل الخروج من اللوحة</button>
+      </div>
+    </footer>
   </div>
 
   <script>
@@ -552,11 +636,17 @@
         loginSub: 'أدخل اسم المستخدم وكلمة المرور للوصول إلى إدارة الأجهزة والتفعيل',
         loginUserLbl: 'اسم المستخدم',
         loginPassLbl: 'كلمة المرور',
-        loginBtn: '🔐 دخول إلى لوحة التحكم',
+        loginBtn: '🔐 تسجيل الدخول',
+        loginClearBtn: '🧹 مسح',
         loginBusy: '⏳ جاري التحقق...',
         loginInvalid: '❌ اسم المستخدم أو كلمة المرور غير صحيحة',
         loginRateLimit: '⏳ محاولات كثيرة فاشلة. يرجى الانتظار قليلاً ثم المحاولة.',
+        switchAccountBtn: '🔐 تسجيل دخول بحساب آخر',
         logoutBtn: '🚪 تسجيل الخروج',
+        footerLoginBtn: '🔐 تسجيل الدخول',
+        footerLogoutBtn: '🚪 تسجيل الخروج من اللوحة',
+        sessionFooterNote: 'جلسة الإدارة نشطة • يمكنك تسجيل الدخول بحساب آخر أو تسجيل الخروج بأمان في أي وقت.',
+        loggedOutOk: '✅ تم تسجيل الخروج من لوحة التحكم بنجاح.',
       },
       en: {
         heading: 'Plexo External Control Panel • Activation, Live Telemetry & Alerts',
@@ -614,11 +704,17 @@
         loginSub: 'Enter your administrator username and password to manage devices and activation',
         loginUserLbl: 'Username',
         loginPassLbl: 'Password',
-        loginBtn: '🔐 Sign In to Control Panel',
+        loginBtn: '🔐 Sign In',
+        loginClearBtn: '🧹 Clear',
         loginBusy: '⏳ Signing in...',
         loginInvalid: '❌ Invalid username or password',
         loginRateLimit: '⏳ Too many failed attempts. Please wait and try again.',
-        logoutBtn: '🚪 Logout',
+        switchAccountBtn: '🔐 Switch Account / Sign In',
+        logoutBtn: '🚪 Sign Out',
+        footerLoginBtn: '🔐 Sign In',
+        footerLogoutBtn: '🚪 Sign Out of Panel',
+        sessionFooterNote: 'Admin session active • You can switch accounts or safely sign out at any time.',
+        loggedOutOk: '✅ You have signed out of the control panel.',
       }
     };
 
@@ -653,7 +749,12 @@
       document.getElementById('tLoginUserLbl').textContent = t.loginUserLbl;
       document.getElementById('tLoginPassLbl').textContent = t.loginPassLbl;
       document.getElementById('tLoginBtn').textContent = t.loginBtn;
+      document.getElementById('tLoginClearBtn').textContent = t.loginClearBtn;
+      document.getElementById('tSwitchAccountBtn').textContent = t.switchAccountBtn;
       document.getElementById('tLogoutBtn').textContent = t.logoutBtn;
+      document.getElementById('tFooterLoginBtn').textContent = t.footerLoginBtn;
+      document.getElementById('tFooterLogoutBtn').textContent = t.footerLogoutBtn;
+      document.getElementById('tSessionFooterNote').textContent = t.sessionFooterNote;
       document.getElementById('tStatTotal').textContent = t.statTotal;
       document.getElementById('tStatOnline').textContent = t.statOnline;
       document.getElementById('tStatOffline').textContent = t.statOffline;
@@ -1071,7 +1172,21 @@
       }
     }
 
-    async function logoutAdmin() {
+    function clearLoginForm() {
+      document.getElementById('loginUsername').value = '';
+      document.getElementById('loginPassword').value = '';
+      const st = document.getElementById('loginStatus');
+      st.className = 'status';
+      st.textContent = '';
+      document.getElementById('loginUsername').focus();
+    }
+
+    async function switchAccount() {
+      await logoutAdmin(false);
+      clearLoginForm();
+    }
+
+    async function logoutAdmin(showMessage = true) {
       try {
         await apiFetch('/api/admin/logout', { method: 'POST' });
       } catch {
@@ -1079,6 +1194,12 @@
       }
       authToken = '';
       setAuthenticatedState(false);
+      if (showMessage) {
+        const st = document.getElementById('loginStatus');
+        st.className = 'status';
+        st.textContent = (isAr ? copyText.ar : copyText.en).loggedOutOk;
+      }
+      document.getElementById('loginPassword').value = '';
     }
 
     async function checkSession() {

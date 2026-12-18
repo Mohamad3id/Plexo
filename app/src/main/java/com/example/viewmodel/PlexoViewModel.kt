@@ -827,32 +827,37 @@ class PlexoViewModel @JvmOverloads constructor(
     fun refreshWorldSportsEvents(force: Boolean = false) {
         if (_isLoadingSportsEvents.value && !force) return
         viewModelScope.launch {
-            _isLoadingSportsEvents.value = true
+            _isLoadingSportsEvents.value = _worldSportsEvents.value.isEmpty() || force
             _sportsEventsError.value = false
             val w = _weatherInfo.value
-            val resolvedGeo = if (w == null || w.timezoneId.isBlank() || w.city.isBlank()) {
-                WeatherLocationService.fetchDeviceGeoSnapshot(forceRefresh = false)
-            } else null
             if (w == null) {
                 refreshWeatherInfo()
             }
             val tzId = w?.timezoneId?.takeIf { it.isNotBlank() }
-                ?: resolvedGeo?.timezone?.takeIf { it.isNotBlank() }
-                .orEmpty()
-            val city = w?.city?.takeIf { it.isNotBlank() }
-                ?: resolvedGeo?.city?.takeIf { it.isNotBlank() }
-                ?: resolvedGeo?.country.orEmpty()
+                ?: WeatherLocationService.cachedTimezoneId().takeIf { it.isNotBlank() }
+                ?: java.util.TimeZone.getDefault().id
+            val city = w?.city?.takeIf { it.isNotBlank() }.orEmpty()
             val res = WorldSportsService.fetchWorldSportsEvents(
                 isArabic = strings.value.isArabic,
                 timezoneId = tzId,
                 locationCity = city,
+                forceRefresh = force,
+                onPartialResults = { partial ->
+                    if (partial.isNotEmpty()) {
+                        _worldSportsEvents.value = partial
+                        _isLoadingSportsEvents.value = false
+                        _sportsEventsError.value = false
+                    }
+                },
             )
             _isLoadingSportsEvents.value = false
             res.onSuccess { list ->
                 _worldSportsEvents.value = list
                 _sportsEventsError.value = false
             }.onFailure {
-                _sportsEventsError.value = true
+                if (_worldSportsEvents.value.isEmpty()) {
+                    _sportsEventsError.value = true
+                }
             }
         }
     }

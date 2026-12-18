@@ -4,7 +4,8 @@ const path = require('path');
 const url = require('url');
 const crypto = require('crypto');
 
-const PORT = Number(process.env.PORT || 8787);
+const parsedPort = Number(process.env.PORT);
+const PORT = Number.isInteger(parsedPort) && parsedPort > 0 ? parsedPort : 8787;
 const HOST = process.env.HOST || '0.0.0.0';
 const DATA_FILE = path.join(__dirname, 'devices.json');
 const MESSAGES_FILE = path.join(__dirname, 'messages.json');
@@ -153,19 +154,26 @@ function normalizeId(raw) {
   return String(raw || '').trim().toUpperCase().replace(/\s+/g, '');
 }
 
+const memoryFallbackStore = new Map();
+
 function readJsonArray(filePath) {
   try {
-    if (!fs.existsSync(filePath)) return [];
+    if (!fs.existsSync(filePath)) return memoryFallbackStore.get(filePath) || [];
     const raw = fs.readFileSync(filePath, 'utf8');
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
   } catch {
-    return [];
+    return memoryFallbackStore.get(filePath) || [];
   }
 }
 
 function writeJsonArray(filePath, list) {
-  fs.writeFileSync(filePath, JSON.stringify(list, null, 2), 'utf8');
+  memoryFallbackStore.set(filePath, list);
+  try {
+    fs.writeFileSync(filePath, JSON.stringify(list, null, 2), 'utf8');
+  } catch (err) {
+    console.error(`Failed to persist ${path.basename(filePath)}:`, err && err.message ? err.message : err);
+  }
 }
 
 function readDevices() {
@@ -205,11 +213,10 @@ async function lookupGeoByIp(ip) {
   if (cached && (Date.now() - cached.ts) < 60 * 60 * 1000) {
     return cached.data;
   }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3000);
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 3000);
     const resp = await fetch(`https://ipwho.is/${encodeURIComponent(ip)}`, { signal: controller.signal });
-    clearTimeout(timer);
     if (!resp.ok) return null;
     const data = await resp.json();
     if (data && data.success !== false) {
@@ -225,6 +232,8 @@ async function lookupGeoByIp(ip) {
     }
   } catch {
     // Ignore geo lookup failure on offline hosts
+  } finally {
+    clearTimeout(timer);
   }
   return null;
 }
@@ -303,6 +312,7 @@ function readBody(req) {
 }
 
 const server = http.createServer(async (req, res) => {
+  try {
   const parsedUrl = url.parse(req.url || '/', true);
   const pathname = parsedUrl.pathname || '/';
   const query = parsedUrl.query || {};
@@ -325,7 +335,16 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  if (req.method === 'GET' && pathname === '/api/health') {
+  if ((req.method === 'GET' || req.method === 'HEAD') && pathname === '/api/health') {
+    if (req.method === 'HEAD') {
+      res.writeHead(200, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'X-Content-Type-Options': 'nosniff',
+        'Cache-Control': 'no-store',
+      });
+      res.end();
+      return;
+    }
     const devices = readDevices().map(enrichDeviceOnlineState);
     return sendPublicJson(res, 200, {
       ok: true,
@@ -680,7 +699,7 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, { status: 'deleted', remaining: updated.length });
   }
 
-  if (req.method === 'GET' && (pathname === '/' || pathname === '/index.html' || pathname === '/panel')) {
+  if ((req.method === 'GET' || req.method === 'HEAD') && (pathname === '/' || pathname === '/index.html' || pathname === '/panel')) {
     try {
       const html = fs.readFileSync(HTML_FILE, 'utf8');
       res.writeHead(200, {
@@ -691,7 +710,7 @@ const server = http.createServer(async (req, res) => {
         'Referrer-Policy': 'same-origin',
         'Cache-Control': 'no-store',
       });
-      res.end(html);
+      res.end(req.method === 'HEAD' ? undefined : html);
       return;
     } catch {
       res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
@@ -701,6 +720,21 @@ const server = http.createServer(async (req, res) => {
   }
 
   sendJson(res, 404, { error: 'Endpoint not found' });
+  } catch (err) {
+    console.error('Unhandled request error:', err && err.message ? err.message : err);
+    if (!res.headersSent) {
+      sendJson(res, 500, { error: 'Internal server error' });
+    } else {
+      res.end();
+    }
+  }
+});
+
+process.on('unhandledRejection', (err) => {
+  console.error('Unhandled rejection:', err && err.message ? err.message : err);
+});
+process.on('uncaughtException', (err) => {
+  console.error('Uncaught exception:', err && err.message ? err.message : err);
 });
 
 server.listen(PORT, HOST, () => {
