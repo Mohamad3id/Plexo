@@ -4,7 +4,11 @@ import com.example.data.translation.LocalMetadataTranslator
 import com.example.model.MediaItem
 import com.example.model.MediaType
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -61,6 +65,13 @@ object ImdbArabicMetadataFetcher {
         .followRedirects(true)
         .build()
 
+    private val fastSearchClient = OkHttpClient.Builder()
+        .connectTimeout(2, TimeUnit.SECONDS)
+        .readTimeout(2, TimeUnit.SECONDS)
+        .callTimeout(2500, TimeUnit.MILLISECONDS)
+        .followRedirects(true)
+        .build()
+
     private val json = Json { ignoreUnknownKeys = true }
 
     private val cache = ConcurrentHashMap<String, ImdbMetadataResult>()
@@ -103,46 +114,68 @@ object ImdbArabicMetadataFetcher {
         val cacheKey = "${targetType?.name ?: "ALL"}_${clean.lowercase(Locale.ROOT)}"
         smartSearchCache[cacheKey]?.let { return@withContext it }
 
-        val queriesToTry = LinkedHashSet<String>()
-        queriesToTry += clean
-        if (containsArabic(clean)) {
-            val dictGuess = LocalMetadataTranslator.translateBilingualName(clean, targetArabic = false)
-                .substringBefore(" (")
-                .trim()
-            if (dictGuess.isNotBlank() && !containsArabic(dictGuess)) {
-                queriesToTry += dictGuess
-            }
-            resolveArabicCinemaTermViaWikipedia(clean)?.let { wikiEn ->
-                queriesToTry += wikiEn
+        val resolved = withTimeoutOrNull(2_300L) {
+            coroutineScope {
+                val queriesToTry = LinkedHashSet<String>()
+                queriesToTry += clean
+                val hasAr = containsArabic(clean)
+                val dictGuess = if (hasAr) {
+                    LocalMetadataTranslator.translateBilingualName(clean, targetArabic = false)
+                        .substringBefore(" (")
+                        .trim()
+                        .takeIf { it.isNotBlank() && !containsArabic(it) }
+                } else null
+                if (dictGuess != null) {
+                    queriesToTry += dictGuess
+                }
+
+                // Launch Wikipedia Arabic->English lookup in parallel with initial IMDb suggestion lookups
+                val wikiDeferred = if (hasAr) {
+                    async { resolveArabicCinemaTermViaWikipedia(clean) }
+                } else null
+
+                val initialResults = queriesToTry.map { q ->
+                    async { searchImdbSuggestionList(q, targetYear = null, isSeries = targetType == MediaType.SERIES, useFast = true) }
+                }.awaitAll()
+
+                val wikiEn = wikiDeferred?.await()?.takeIf { it.isNotBlank() && it !in queriesToTry }
+                val allBundles = if (wikiEn != null && initialResults.sumOf { it.titles.size } < 8) {
+                    initialResults + searchImdbSuggestionList(wikiEn, targetYear = null, isSeries = targetType == MediaType.SERIES, useFast = true)
+                } else {
+                    initialResults
+                }
+
+                val collected = LinkedHashMap<String, ImdbSuggestionCandidate>()
+                var matchedPersonId: String? = null
+                for (parsed in allBundles) {
+                    for (cand in parsed.titles) {
+                        if (targetType == MediaType.MOVIE && cand.qid.contains("series", ignoreCase = true)) continue
+                        if (targetType == MediaType.SERIES && (cand.qid.equals("movie", ignoreCase = true) || cand.qid.equals("feature", ignoreCase = true))) continue
+                        collected.putIfAbsent(cand.title.lowercase(Locale.ROOT), cand)
+                    }
+                    if (matchedPersonId == null && parsed.personId != null) {
+                        matchedPersonId = parsed.personId
+                    }
+                }
+
+                if (matchedPersonId != null && collected.size < 8) {
+                    val filmography = withTimeoutOrNull(1_400L) {
+                        fetchWikidataPersonWorks(matchedPersonId, targetType)
+                    }.orEmpty()
+                    for (work in filmography) {
+                        collected.putIfAbsent(work.title.lowercase(Locale.ROOT), work)
+                    }
+                }
+                collected.values.take(18)
             }
         }
 
-        val collected = LinkedHashMap<String, ImdbSuggestionCandidate>()
-        var matchedPersonId: String? = null
-        val isSeries = targetType == MediaType.SERIES
-        for (q in queriesToTry) {
-            val parsed = searchImdbSuggestionList(q, targetYear = null, isSeries = isSeries)
-            for (cand in parsed.titles) {
-                if (targetType == MediaType.MOVIE && cand.qid.contains("series", ignoreCase = true)) continue
-                if (targetType == MediaType.SERIES && (cand.qid.equals("movie", ignoreCase = true) || cand.qid.equals("feature", ignoreCase = true))) continue
-                collected.putIfAbsent(cand.title.lowercase(Locale.ROOT), cand)
-            }
-            if (matchedPersonId == null && parsed.personId != null) {
-                matchedPersonId = parsed.personId
-            }
-            if (collected.size >= 10) break
+        if (resolved != null) {
+            smartSearchCache[cacheKey] = resolved
+            resolved
+        } else {
+            emptyList()
         }
-
-        if (matchedPersonId != null && collected.size < 10) {
-            val filmography = fetchWikidataPersonWorks(matchedPersonId, targetType)
-            for (work in filmography) {
-                collected.putIfAbsent(work.title.lowercase(Locale.ROOT), work)
-            }
-        }
-
-        val finalList = collected.values.take(18)
-        smartSearchCache[cacheKey] = finalList
-        finalList
     }
 
     private data class ImdbSuggestionBundle(
@@ -153,8 +186,8 @@ object ImdbArabicMetadataFetcher {
     private fun resolveArabicCinemaTermViaWikipedia(arabicQuery: String): String? {
         return runCatching {
             val encoded = URLEncoder.encode(arabicQuery, "UTF-8")
-            val searchUrl = "https://ar.wikipedia.org/w/api.php?action=query&list=search&srsearch=$encoded&srlimit=2&format=json"
-            val searchBody = executeGet(searchUrl, arabicHeaders = true) ?: return@runCatching null
+            val searchUrl = "https://ar.wikipedia.org/w/api.php?action=query&list=search&srsearch=$encoded&srlimit=1&format=json"
+            val searchBody = executeGet(searchUrl, arabicHeaders = true, useFast = true) ?: return@runCatching null
             val root = json.parseToJsonElement(searchBody).jsonObject
             val searchArr = (root["query"] as? JsonObject)?.get("search") as? JsonArray ?: return@runCatching null
             val pageTitle = (searchArr.firstOrNull() as? JsonObject)?.str("title").orEmpty()
@@ -162,7 +195,7 @@ object ImdbArabicMetadataFetcher {
 
             val titleEnc = URLEncoder.encode(pageTitle, "UTF-8")
             val langUrl = "https://ar.wikipedia.org/w/api.php?action=query&titles=$titleEnc&prop=langlinks&lllang=en&redirects=1&format=json"
-            val langBody = executeGet(langUrl, arabicHeaders = true) ?: return@runCatching null
+            val langBody = executeGet(langUrl, arabicHeaders = true, useFast = true) ?: return@runCatching null
             val pages = ((json.parseToJsonElement(langBody).jsonObject["query"] as? JsonObject)
                 ?.get("pages") as? JsonObject) ?: return@runCatching null
             for ((_, pageEl) in pages) {
@@ -199,7 +232,7 @@ object ImdbArabicMetadataFetcher {
                 .header("User-Agent", "Plexo-Android/1.4 (IPTV Metadata Client)")
                 .get()
                 .build()
-            val body = client.newCall(req).execute().use { resp ->
+            val body = fastSearchClient.newCall(req).execute().use { resp ->
                 if (resp.isSuccessful) resp.body?.string().orEmpty() else ""
             }
             if (body.isBlank()) return@runCatching emptyList()
@@ -332,6 +365,7 @@ object ImdbArabicMetadataFetcher {
         query: String,
         targetYear: Int?,
         isSeries: Boolean,
+        useFast: Boolean = false,
     ): ImdbSuggestionBundle {
         val normalized = query.trim().replace(Regex("\\s+"), "_")
         if (normalized.isEmpty()) return ImdbSuggestionBundle()
@@ -340,7 +374,7 @@ object ImdbArabicMetadataFetcher {
         }
         val encoded = URLEncoder.encode(normalized.lowercase(Locale.ROOT), "UTF-8").replace("+", "%20")
         val url = "https://v3.sg.media-imdb.com/suggestion/$firstCh/$encoded.json"
-        val body = executeGet(url, arabicHeaders = true) ?: return ImdbSuggestionBundle()
+        val body = executeGet(url, arabicHeaders = true, useFast = useFast) ?: return ImdbSuggestionBundle()
         return parseImdbSuggestionBundle(body, targetYear = targetYear, isSeries = isSeries)
     }
 
@@ -653,7 +687,7 @@ object ImdbArabicMetadataFetcher {
         return sb.toString().trim()
     }
 
-    private fun executeGet(url: String, arabicHeaders: Boolean): String? {
+    private fun executeGet(url: String, arabicHeaders: Boolean, useFast: Boolean = false): String? {
         return runCatching {
             val builder = Request.Builder()
                 .url(url)
@@ -664,7 +698,8 @@ object ImdbArabicMetadataFetcher {
             if (arabicHeaders) {
                 builder.header("Accept-Language", "ar-SA,ar;q=0.95,en;q=0.5")
             }
-            client.newCall(builder.get().build()).execute().use { resp ->
+            val activeClient = if (useFast) fastSearchClient else client
+            activeClient.newCall(builder.get().build()).execute().use { resp ->
                 if (resp.isSuccessful) resp.body?.string() else null
             }
         }.getOrNull()

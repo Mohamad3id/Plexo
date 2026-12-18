@@ -2491,11 +2491,13 @@ class PlexoViewModel @JvmOverloads constructor(
                         catalogSnapshot = visibleCatalog.value.ifEmpty { catalog.value }
                     }
                 }
+                val precomputed = catalogSearchIndex.value.takeIf { it.sourceCount == catalogSnapshot.size }
                 val result = GeminiMovieSearchService.askMovieAssistant(
                     userPrompt = cleanPrompt,
                     history = historySnapshot,
                     catalog = catalogSnapshot,
                     isArabic = isAr,
+                    precomputedIndex = precomputed,
                 )
                 val matched = withContext(Dispatchers.Default) {
                     GeminiMovieSearchService.matchRecommendationsToCatalog(result.recommendations, catalogSnapshot)

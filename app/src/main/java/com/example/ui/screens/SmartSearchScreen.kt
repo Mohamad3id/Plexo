@@ -393,9 +393,6 @@ fun SmartSearchScreen(
             }
             return@LaunchedEffect
         }
-        if (pre != null) {
-            delay(1_500L)
-        }
         fallbackIndex = withContext(Dispatchers.Default) {
             LocalMetadataTranslator.prepareCatalogSearchIndex(catalog)
         }
@@ -504,13 +501,15 @@ fun SmartSearchScreen(
         peopleList = matchedPeople
         isSearchingServer = false
 
-        // Live online IMDb/Wikipedia title & actor cross-resolution when local quick-search hits < 6 items
-        if (!searchByPeople && cleanQuery.length >= 3 && matchedItems.size < 6 && catalog.isNotEmpty() && selectedMediaTypeFilter != MediaType.LIVE) {
-            delay(280)
+        // Live online IMDb/Wikipedia title & actor cross-resolution when local quick-search hits < 3 items
+        if (!searchByPeople && cleanQuery.length >= 3 && matchedItems.size < 3 && catalog.isNotEmpty() && selectedMediaTypeFilter != MediaType.LIVE) {
+            delay(150)
             isSearchingServer = true
-            val onlineCandidates = runCatching {
-                ImdbArabicMetadataFetcher.searchSmartCinemaTitles(cleanQuery, selectedMediaTypeFilter)
-            }.getOrDefault(emptyList())
+            val onlineCandidates = kotlinx.coroutines.withTimeoutOrNull(2_200L) {
+                runCatching {
+                    ImdbArabicMetadataFetcher.searchSmartCinemaTitles(cleanQuery, selectedMediaTypeFilter)
+                }.getOrDefault(emptyList())
+            }.orEmpty()
             if (onlineCandidates.isNotEmpty()) {
                 val boosted = withContext(Dispatchers.Default) {
                     val existingIds = HashSet<String>(matchedItems.size * 2)

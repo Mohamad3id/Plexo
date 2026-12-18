@@ -1,6 +1,8 @@
 package com.example.ui.components
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
@@ -10,6 +12,11 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.Preview
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -25,6 +32,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -35,6 +43,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ImageSearch
@@ -42,6 +52,7 @@ import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.KeyboardHide
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Share
@@ -62,11 +73,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -83,6 +97,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.sync.QrMatrixData
@@ -104,8 +119,10 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.DecodeHintType
 import com.google.zxing.MultiFormatReader
+import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.common.HybridBinarizer
+import java.util.concurrent.Executors
 
 enum class QrSheetTab {
     PAIR_SHOW, PAIR_SCAN, SHARE_APP
@@ -145,9 +162,16 @@ fun QrPairingSheet(
     var copiedShareFeedback by remember { mutableStateOf(false) }
     var imageScanError by remember { mutableStateOf<String?>(null) }
     var showOpenKeyboard by remember { mutableStateOf(false) }
+    var showCameraScanner by remember { mutableStateOf(false) }
+    val hasDeviceCamera = remember(context) {
+        context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)
+    }
 
     // Ensure the proper QR session is active for both signed-in and signed-out states
     LaunchedEffect(activeTab, isSignedIn) {
+        if (activeTab != QrSheetTab.PAIR_SCAN) {
+            showCameraScanner = false
+        }
         when (activeTab) {
             QrSheetTab.SHARE_APP -> if (state.shareOfficialQr == null) onRefreshShareQr()
             QrSheetTab.PAIR_SHOW, QrSheetTab.PAIR_SCAN -> {
@@ -159,12 +183,51 @@ fun QrPairingSheet(
     }
 
     val handleDecodedQrText: (String) -> Unit = { decodedText ->
+        showCameraScanner = false
         pastedPayload = decodedText
         imageScanError = null
         if (isSignedIn && QrSyncManager.isTvReceiveEndpoint(decodedText)) {
             onPushToTv(decodedText)
-        } else if (!isSignedIn) {
+        } else {
             onImportPayload(decodedText)
+        }
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            imageScanError = null
+            showOpenKeyboard = false
+            showCameraScanner = true
+        } else {
+            imageScanError = if (strings.isArabic) {
+                "يرجى منح إذن الكاميرا للمسح المباشر لرمز QR بكاميرا الهاتف"
+            } else {
+                "Please grant camera permission to scan QR codes with your phone camera"
+            }
+        }
+    }
+
+    val openPhoneCameraScanner: () -> Unit = {
+        imageScanError = null
+        if (!hasDeviceCamera) {
+            imageScanError = if (strings.isArabic) {
+                "هذا الجهاز لا يحتوي على كاميرا مدمجة. يمكنك مسح الرمز الجانبي بكاميرا هاتفك أو اختيار صورة QR."
+            } else {
+                "No built-in camera detected on this device. Scan the side QR with your phone camera or pick a QR image."
+            }
+        } else {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.CAMERA,
+            ) == PackageManager.PERMISSION_GRANTED
+            if (granted) {
+                showOpenKeyboard = false
+                showCameraScanner = !showCameraScanner
+            } else {
+                cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+            }
         }
     }
 
@@ -658,31 +721,105 @@ fun QrPairingSheet(
                                             color = ElectricSky,
                                         )
                                     }
+
+                                    Button(
+                                        onClick = {
+                                            activeTab = QrSheetTab.PAIR_SCAN
+                                            openPhoneCameraScanner()
+                                        },
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = RoyalGold,
+                                            contentColor = ObsidianBlack,
+                                        ),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 48.dp)
+                                            .tvFocusHighlight(RoundedCornerShape(12.dp))
+                                            .testTag("qr_show_open_camera_button"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.CameraAlt,
+                                            contentDescription = if (strings.isArabic) "الاتصال بكاميرا الهاتف" else "Scan with Phone Camera",
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = if (strings.isArabic) "الاتصال والمسح بكاميرا الهاتف" else "Scan with Phone Camera",
+                                            fontWeight = FontWeight.ExtraBold,
+                                        )
+                                    }
                                 }
 
                                 QrSheetTab.PAIR_SCAN -> {
-                                    if (!isSignedIn) {
-                                        Card(
-                                            colors = CardDefaults.cardColors(containerColor = ElevatedSlate),
-                                            shape = RoundedCornerShape(14.dp),
-                                        ) {
-                                            Text(
-                                                text = if (strings.isArabic) {
-                                                    "• امسح الرمز الجانبي بكاميرا هاتفك لفتح صفحة الدخول وإرسال حسابك مباشرة، أو امسح/ألصق رمز جهاز آخر مسجل."
+                                    Card(
+                                        colors = CardDefaults.cardColors(containerColor = ElevatedSlate),
+                                        shape = RoundedCornerShape(14.dp),
+                                    ) {
+                                        Text(
+                                            text = if (!isSignedIn) {
+                                                if (strings.isArabic) {
+                                                    "• اضغط «مسح بكاميرا الهاتف» لتصوير رمز QR من جهاز آخر، أو امسح الرمز الجانبي بكاميرا هاتفك للدخول مباشرة."
                                                 } else {
-                                                    "• Scan the side QR with your phone camera to send login credentials, or scan/paste a signed-in device's QR below."
-                                                },
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = TextPrimary,
-                                                modifier = Modifier.padding(12.dp),
-                                            )
-                                        }
+                                                    "• Tap 'Scan with Phone Camera' to scan another device's QR, or scan the side QR with your phone camera to send login."
+                                                }
+                                            } else {
+                                                if (strings.isArabic) {
+                                                    "• امسح رمز QR الظاهر على التلفاز بكاميرا الهاتف لإرسال حسابك وقوائمك فوراً، أو اختر صورة/الصق الرابط."
+                                                } else {
+                                                    "• Scan the TV's QR code with your phone camera to send your account & lists instantly, or pick an image / paste link."
+                                                }
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = TextPrimary,
+                                            modifier = Modifier.padding(12.dp),
+                                        )
                                     }
 
                                     Column(
                                         verticalArrangement = Arrangement.spacedBy(10.dp),
                                         modifier = Modifier.fillMaxWidth(),
                                     ) {
+                                        Button(
+                                            onClick = openPhoneCameraScanner,
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = if (showCameraScanner) ElevatedSlate else RoyalGold,
+                                                contentColor = if (showCameraScanner) RoyalGold else ObsidianBlack,
+                                            ),
+                                            border = if (showCameraScanner) BorderStroke(1.dp, RoyalGold) else null,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(min = 48.dp)
+                                                .tvFocusHighlight(RoundedCornerShape(12.dp))
+                                                .testTag("qr_scan_camera_button"),
+                                        ) {
+                                            Icon(
+                                                imageVector = if (showCameraScanner) Icons.Default.Close else Icons.Default.CameraAlt,
+                                                contentDescription = if (strings.isArabic) "الاتصال بكاميرا الهاتف" else "Scan with Phone Camera",
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text(
+                                                text = if (showCameraScanner) {
+                                                    if (strings.isArabic) "إغلاق كاميرا المسح" else "Close Camera Scanner"
+                                                } else {
+                                                    if (strings.isArabic) "الاتصال والمسح بكاميرا الهاتف" else "Scan with Phone Camera"
+                                                },
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                fontWeight = FontWeight.ExtraBold,
+                                            )
+                                        }
+
+                                        AnimatedVisibility(visible = showCameraScanner) {
+                                            QrCameraScannerPreview(
+                                                strings = strings,
+                                                onQrDecoded = handleDecodedQrText,
+                                                onCameraError = { errMsg ->
+                                                    imageScanError = errMsg
+                                                    showCameraScanner = false
+                                                },
+                                                onClose = { showCameraScanner = false },
+                                            )
+                                        }
+
                                         Button(
                                             onClick = {
                                                 imageScanError = null
@@ -693,7 +830,7 @@ fun QrPairingSheet(
                                             colors = ButtonDefaults.buttonColors(containerColor = PlexoCrimson),
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .height(48.dp)
+                                                .heightIn(min = 48.dp)
                                                 .tvFocusHighlight(RoundedCornerShape(12.dp))
                                                 .testTag("qr_pick_image_button"),
                                         ) {
@@ -711,7 +848,7 @@ fun QrPairingSheet(
                                             border = BorderStroke(1.dp, RoyalGold),
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .height(48.dp)
+                                                .heightIn(min = 48.dp)
                                                 .tvFocusHighlight(RoundedCornerShape(12.dp)),
                                         ) {
                                             Icon(
@@ -931,5 +1068,179 @@ private fun decodeQrFromUri(context: android.content.Context, uri: Uri): String?
         tryDecodeLuminance(reader, source) ?: tryDecodeLuminance(reader, source.invert())
     } catch (_: Exception) {
         null
+    }
+}
+
+@Composable
+private fun QrCameraScannerPreview(
+    strings: PlexoStrings,
+    onQrDecoded: (String) -> Unit,
+    onCameraError: (String) -> Unit,
+    onClose: () -> Unit,
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val mainExecutor = remember(context) { ContextCompat.getMainExecutor(context) }
+    val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
+    val reader = remember {
+        MultiFormatReader().apply {
+            setHints(
+                mapOf(
+                    DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE),
+                    DecodeHintType.CHARACTER_SET to "UTF-8",
+                )
+            )
+        }
+    }
+    var hasEmitted by remember { mutableStateOf(false) }
+    var boundProvider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            runCatching { boundProvider?.unbindAll() }
+            analysisExecutor.shutdownNow()
+        }
+    }
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MidnightSurface),
+        border = BorderStroke(1.5.dp, RoyalGold),
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("qr_camera_preview_card"),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(Icons.Default.QrCodeScanner, contentDescription = null, tint = RoyalGold, modifier = Modifier.size(18.dp))
+                    Text(
+                        text = if (strings.isArabic) "وجّه كاميرا الهاتف نحو رمز QR" else "Point phone camera at the QR code",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = RoyalGold,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+                IconButton(
+                    onClick = onClose,
+                    modifier = Modifier.size(48.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = if (strings.isArabic) "إغلاق الكاميرا" else "Close camera",
+                        tint = TextSecondary,
+                    )
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(220.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(ObsidianBlack),
+                contentAlignment = Alignment.Center,
+            ) {
+                AndroidView(
+                    factory = { ctx ->
+                        val previewView = PreviewView(ctx).apply {
+                            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+                            scaleType = PreviewView.ScaleType.FILL_CENTER
+                        }
+                        val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
+                        cameraProviderFuture.addListener({
+                            try {
+                                val cameraProvider = cameraProviderFuture.get()
+                                val preview = Preview.Builder().build().also {
+                                    it.surfaceProvider = previewView.surfaceProvider
+                                }
+                                val analysis = ImageAnalysis.Builder()
+                                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                                    .build()
+                                    .also { imageAnalysis ->
+                                        imageAnalysis.setAnalyzer(analysisExecutor) { imageProxy ->
+                                            try {
+                                                if (hasEmitted) return@setAnalyzer
+                                                val plane = imageProxy.planes.firstOrNull() ?: return@setAnalyzer
+                                                val buffer = plane.buffer
+                                                val bytes = ByteArray(buffer.remaining())
+                                                buffer.get(bytes)
+                                                val source = PlanarYUVLuminanceSource(
+                                                    bytes,
+                                                    plane.rowStride,
+                                                    imageProxy.height,
+                                                    0,
+                                                    0,
+                                                    imageProxy.width.coerceAtMost(plane.rowStride),
+                                                    imageProxy.height,
+                                                    false,
+                                                )
+                                                val decoded = tryDecodeLuminance(reader, source)
+                                                    ?: tryDecodeLuminance(reader, source.invert())
+                                                if (!decoded.isNullOrBlank() && !hasEmitted) {
+                                                    hasEmitted = true
+                                                    mainExecutor.execute { onQrDecoded(decoded) }
+                                                }
+                                            } catch (_: Exception) {
+                                            } finally {
+                                                imageProxy.close()
+                                            }
+                                        }
+                                    }
+
+                                val selector = when {
+                                    cameraProvider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA) -> CameraSelector.DEFAULT_BACK_CAMERA
+                                    cameraProvider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA) -> CameraSelector.DEFAULT_FRONT_CAMERA
+                                    else -> null
+                                }
+                                if (selector == null) {
+                                    mainExecutor.execute {
+                                        onCameraError(
+                                            if (strings.isArabic) "لم يتم العثور على كاميرا متاحة على هذا الجهاز"
+                                            else "No available camera found on this device"
+                                        )
+                                    }
+                                    return@addListener
+                                }
+                                cameraProvider.unbindAll()
+                                boundProvider = cameraProvider
+                                cameraProvider.bindToLifecycle(lifecycleOwner, selector, preview, analysis)
+                            } catch (err: Exception) {
+                                mainExecutor.execute {
+                                    onCameraError(
+                                        err.localizedMessage ?: if (strings.isArabic) {
+                                            "تعذر تشغيل كاميرا المسح"
+                                        } else {
+                                            "Unable to start camera scanner"
+                                        }
+                                    )
+                                }
+                            }
+                        }, mainExecutor)
+                        previewView
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                )
+
+                Surface(
+                    color = Color.Transparent,
+                    border = BorderStroke(2.dp, LiveEmerald.copy(alpha = 0.85f)),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.size(150.dp),
+                ) {}
+            }
+        }
     }
 }

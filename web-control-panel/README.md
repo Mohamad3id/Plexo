@@ -25,14 +25,20 @@ node server.js
 
 Listens on `http://0.0.0.0:8787` (override via `PORT=8080 node server.js`).
 
+## Admin Authentication
+
+- The web dashboard and all admin API routes (`/api/devices`, `/api/devices/toggle-activation`, `/api/messages`) require an authenticated admin session (`Authorization: Bearer <token>`).
+- Optional environment variable overrides for Node hosting: `PANEL_USERNAME`, `PANEL_PASSWORD` (or `PANEL_PASSWORD_HASH`), and `PANEL_SESSION_SECRET`.
+
 ## API Contract
 
 - `GET /api/health` — Health check & live device/online/message counts.
-- `GET /api/devices` — Returns all registered/provisioned devices with live computed `isOnline` & telemetry.
-- `GET /api/device?mac=<MAC>&id=<DEVICE_ID>` — Returns `{ device, adminMessages }` matching that device.
-- `POST /api/devices` — Upserts device activation (`activated`, `allowManualUserPass`) and optional subscription credentials (`authMethod`, `serverName`, `serverUrl`, `username`, `password`, `activationCode`, `m3uUrl`, `notes`).
-- `POST /api/devices/toggle-activation` — Toggles `activated` / `allowManualUserPass` for a device.
+- `POST /api/admin/login` | `GET /api/admin/session` | `POST /api/admin/logout` — Admin authentication and session management.
+- `GET /api/devices` *(auth)* — Returns all registered/provisioned devices with live computed `isOnline` & telemetry.
+- `GET /api/device?mac=<MAC>&id=<DEVICE_ID>` — Device poll endpoint returning `{ device, adminMessages }` matching that device.
+- `POST /api/devices` *(auth)* — Upserts device activation (`activated`, `allowManualUserPass`) and optional subscription credentials.
+- `POST /api/devices/toggle-activation` *(auth)* — Toggles `activated` / `allowManualUserPass` for a device.
 - `POST /api/heartbeat` — Receives device online/geo/network/model telemetry and returns `{ registered, device, adminMessages }`.
 - `POST /api/offline` — Marks a device offline immediately.
-- `DELETE /api/devices?mac=<MAC>&id=<DEVICE_ID>` — Removes a device record.
-- `GET /api/messages` | `POST /api/messages` | `DELETE /api/messages?id=<MSG_ID>` — List, send (`title`, `body`, `priority`, optional `targetMac` & `targetDeviceId`), or delete admin notifications.
+- `DELETE /api/devices?mac=<MAC>&id=<DEVICE_ID>` *(auth)* — Removes a device record.
+- `GET /api/messages` *(auth)* | `POST /api/messages` *(auth)* | `DELETE /api/messages?id=<MSG_ID>` *(auth)* — List, send, or delete admin notifications.

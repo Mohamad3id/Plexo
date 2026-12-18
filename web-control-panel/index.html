@@ -235,10 +235,89 @@
       display: grid;
       gap: 4px;
     }
+    .login-shell {
+      min-height: calc(100vh - 80px);
+      display: grid;
+      place-items: center;
+      padding: 16px;
+    }
+    .login-card {
+      width: 100%;
+      max-width: 440px;
+      background: rgba(17, 22, 35, 0.97);
+      border: 1.5px solid rgba(245, 184, 65, 0.55);
+      border-radius: 20px;
+      padding: 26px 24px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+    }
+    .login-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    .pass-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+    .pass-wrap input {
+      padding-inline-end: 48px;
+    }
+    .pass-toggle {
+      position: absolute;
+      inset-inline-end: 6px;
+      background: transparent;
+      color: var(--muted);
+      padding: 6px 8px;
+      font-size: 13px;
+      border-radius: 8px;
+    }
+    .pass-toggle:hover {
+      color: var(--gold);
+    }
+    .admin-pill {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--emerald);
+      background: rgba(16, 185, 129, 0.14);
+      border: 1px solid rgba(16, 185, 129, 0.45);
+      padding: 6px 10px;
+      border-radius: 9px;
+    }
   </style>
 </head>
 <body>
-  <div class="container">
+  <div id="loginView" class="login-shell">
+    <section class="login-card">
+      <div class="login-head">
+        <div class="brand">
+          <div class="logo">P</div>
+          <div>
+            <h1 id="tLoginHeading">تسجيل دخول لوحة تحكم Plexo</h1>
+            <p class="subtitle" id="tLoginSub">أدخل اسم المستخدم وكلمة المرور للوصول إلى إدارة الأجهزة والتفعيل</p>
+          </div>
+        </div>
+        <button class="btn-lang" type="button" onclick="toggleLang()" id="tLoginLangBtn">English</button>
+      </div>
+      <form id="loginForm" onsubmit="submitLogin(event)">
+        <label id="tLoginUserLbl" for="loginUsername">اسم المستخدم</label>
+        <input id="loginUsername" autocomplete="username" required />
+
+        <label id="tLoginPassLbl" for="loginPassword">كلمة المرور</label>
+        <div class="pass-wrap">
+          <input id="loginPassword" type="password" autocomplete="current-password" required />
+          <button type="button" class="pass-toggle" onclick="togglePasswordVisibility()" id="tPassToggle" aria-label="Show password">👁️</button>
+        </div>
+
+        <button type="submit" class="btn-primary" id="tLoginBtn">🔐 دخول إلى لوحة التحكم</button>
+        <div id="loginStatus" class="status"></div>
+      </form>
+    </section>
+  </div>
+
+  <div id="appShell" class="container" style="display:none">
     <header class="topbar">
       <div class="brand">
         <div class="logo">P</div>
@@ -248,8 +327,10 @@
         </div>
       </div>
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+        <span class="admin-pill" id="adminUserPill" style="display:none"></span>
         <span class="api-pill" id="apiOriginPill"></span>
         <button class="btn-lang" type="button" onclick="toggleLang()" id="tLangBtn">English</button>
+        <button class="btn-del btn-small" type="button" onclick="logoutAdmin()" id="tLogoutBtn">🚪 تسجيل الخروج</button>
       </div>
     </header>
 
@@ -409,6 +490,10 @@
     let isAr = true;
     let devices = [];
     let adminMessages = [];
+    let authToken = '';
+    let isAuthenticated = false;
+    let authenticatedUsername = '';
+    let pollTimer = null;
 
     const copyText = {
       ar: {
@@ -463,6 +548,15 @@
         msgSentOk: '✅ تم إرسال الإشعار وسيظهر فوراً على التطبيق!',
         linkCopied: '✅ تم نسخ رابط التفعيل المباشر plexo://activate',
         allDevicesOpt: '🌍 جميع الأجهزة المتصلة بالتطبيق',
+        loginHeading: 'تسجيل دخول لوحة تحكم Plexo',
+        loginSub: 'أدخل اسم المستخدم وكلمة المرور للوصول إلى إدارة الأجهزة والتفعيل',
+        loginUserLbl: 'اسم المستخدم',
+        loginPassLbl: 'كلمة المرور',
+        loginBtn: '🔐 دخول إلى لوحة التحكم',
+        loginBusy: '⏳ جاري التحقق...',
+        loginInvalid: '❌ اسم المستخدم أو كلمة المرور غير صحيحة',
+        loginRateLimit: '⏳ محاولات كثيرة فاشلة. يرجى الانتظار قليلاً ثم المحاولة.',
+        logoutBtn: '🚪 تسجيل الخروج',
       },
       en: {
         heading: 'Plexo External Control Panel • Activation, Live Telemetry & Alerts',
@@ -516,6 +610,15 @@
         msgSentOk: '✅ Notification sent and will pop up on the app!',
         linkCopied: '✅ Copied plexo://activate deep link',
         allDevicesOpt: '🌍 All Connected App Devices',
+        loginHeading: 'Plexo Control Panel Sign In',
+        loginSub: 'Enter your administrator username and password to manage devices and activation',
+        loginUserLbl: 'Username',
+        loginPassLbl: 'Password',
+        loginBtn: '🔐 Sign In to Control Panel',
+        loginBusy: '⏳ Signing in...',
+        loginInvalid: '❌ Invalid username or password',
+        loginRateLimit: '⏳ Too many failed attempts. Please wait and try again.',
+        logoutBtn: '🚪 Logout',
       }
     };
 
@@ -544,6 +647,13 @@
       document.getElementById('tHeading').textContent = t.heading;
       document.getElementById('tSub').textContent = t.sub;
       document.getElementById('tLangBtn').textContent = t.langBtn;
+      document.getElementById('tLoginLangBtn').textContent = t.langBtn;
+      document.getElementById('tLoginHeading').textContent = t.loginHeading;
+      document.getElementById('tLoginSub').textContent = t.loginSub;
+      document.getElementById('tLoginUserLbl').textContent = t.loginUserLbl;
+      document.getElementById('tLoginPassLbl').textContent = t.loginPassLbl;
+      document.getElementById('tLoginBtn').textContent = t.loginBtn;
+      document.getElementById('tLogoutBtn').textContent = t.logoutBtn;
       document.getElementById('tStatTotal').textContent = t.statTotal;
       document.getElementById('tStatOnline').textContent = t.statOnline;
       document.getElementById('tStatOffline').textContent = t.statOffline;
@@ -682,7 +792,7 @@
     }
 
     async function toggleActivationQuick(d) {
-      await fetch('/api/devices/toggle-activation', {
+      await apiFetch('/api/devices/toggle-activation', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -697,14 +807,14 @@
     async function deleteDevice(idx) {
       const d = devices[idx];
       if (!d) return;
-      await fetch(`/api/devices?mac=${encodeURIComponent(d.macAddress)}&id=${encodeURIComponent(d.activationKey || d.deviceId || '')}`, {
+      await apiFetch(`/api/devices?mac=${encodeURIComponent(d.macAddress)}&id=${encodeURIComponent(d.activationKey || d.deviceId || '')}`, {
         method: 'DELETE',
       });
       await loadAll();
     }
 
     async function deleteAdminMessage(id) {
-      await fetch(`/api/messages?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+      await apiFetch(`/api/messages?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
       await loadAll();
     }
 
@@ -845,12 +955,20 @@
         const devText = [d.deviceName || '-', d.deviceType || '', d.appVersion ? `v${d.appVersion}` : ''].filter(Boolean).join(' • ');
         const seenText = `${formatAgo(d.lastSeenMs)}${d.timezone ? ` (${d.timezone})` : ''}`;
 
-        tel.innerHTML = `
-          <div>🌍 <span>${t.country}:</span><br/><strong>${escapeHtml(countryText)}</strong></div>
-          <div>📶 <span>${t.network}:</span><br/><strong>${escapeHtml(netText)}</strong></div>
-          <div>📱 <span>${t.device}:</span><br/><strong>${escapeHtml(devText)}</strong></div>
-          <div>⏱️ <span>${t.lastSeen}:</span><br/><strong>${escapeHtml(seenText)}</strong></div>
-        `;
+        const appendTelCell = (emoji, labelText, valText) => {
+          const cell = document.createElement('div');
+          const lbl = document.createElement('span');
+          lbl.textContent = labelText + ':';
+          const br = document.createElement('br');
+          const strong = document.createElement('strong');
+          strong.textContent = valText;
+          cell.append(document.createTextNode(`${emoji} `), lbl, br, strong);
+          tel.appendChild(cell);
+        };
+        appendTelCell('🌍', t.country, countryText);
+        appendTelCell('📶', t.network, netText);
+        appendTelCell('📱', t.device, devText);
+        appendTelCell('⏱️', t.lastSeen, seenText);
 
         const meta = document.createElement('div');
         meta.className = 'meta';
@@ -869,15 +987,126 @@
       });
     }
 
-    function escapeHtml(str) {
-      return String(str || '').replace(/[&<>"']/g, (c) => ({
-        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-      }[c]));
+    function togglePasswordVisibility() {
+      const inp = document.getElementById('loginPassword');
+      const btn = document.getElementById('tPassToggle');
+      const show = inp.type === 'password';
+      inp.type = show ? 'text' : 'password';
+      btn.textContent = show ? '🙈' : '👁️';
+    }
+
+    function setAuthenticatedState(ok, username = '') {
+      isAuthenticated = Boolean(ok);
+      authenticatedUsername = ok ? String(username || '') : '';
+      document.getElementById('loginView').style.display = isAuthenticated ? 'none' : 'grid';
+      document.getElementById('appShell').style.display = isAuthenticated ? 'grid' : 'none';
+      const pill = document.getElementById('adminUserPill');
+      if (isAuthenticated && authenticatedUsername) {
+        pill.style.display = 'inline-block';
+        pill.textContent = `👤 ${authenticatedUsername}`;
+      } else {
+        pill.style.display = 'none';
+        pill.textContent = '';
+      }
+      if (pollTimer) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+      }
+      if (isAuthenticated) {
+        pollTimer = setInterval(loadAll, 5000);
+      } else {
+        devices = [];
+        adminMessages = [];
+      }
+    }
+
+    async function apiFetch(path, options = {}) {
+      const headers = new Headers(options.headers || {});
+      if (authToken) {
+        headers.set('Authorization', `Bearer ${authToken}`);
+      }
+      const resp = await fetch(path, {
+        ...options,
+        headers,
+      });
+      if (resp.status === 401) {
+        authToken = '';
+        setAuthenticatedState(false);
+      }
+      return resp;
+    }
+
+    async function submitLogin(e) {
+      e.preventDefault();
+      const t = isAr ? copyText.ar : copyText.en;
+      const st = document.getElementById('loginStatus');
+      const btn = document.getElementById('tLoginBtn');
+      const username = document.getElementById('loginUsername').value.trim();
+      const password = document.getElementById('loginPassword').value;
+      st.className = 'status';
+      st.textContent = t.loginBusy;
+      btn.disabled = true;
+      try {
+        const resp = await fetch('/api/admin/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username, password }),
+        });
+        const json = await resp.json().catch(() => ({}));
+        if (!resp.ok) {
+          st.className = 'status err';
+          st.textContent = resp.status === 429 ? t.loginRateLimit : t.loginInvalid;
+          return;
+        }
+        authToken = json.token || '';
+        document.getElementById('loginPassword').value = '';
+        st.textContent = '';
+        setAuthenticatedState(true, json.username || username);
+        await loadAll();
+      } catch {
+        st.className = 'status err';
+        st.textContent = t.loginInvalid;
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function logoutAdmin() {
+      try {
+        await apiFetch('/api/admin/logout', { method: 'POST' });
+      } catch {
+        // Ignore network failure on logout
+      }
+      authToken = '';
+      setAuthenticatedState(false);
+    }
+
+    async function checkSession() {
+      if (!authToken) {
+        setAuthenticatedState(false);
+        return;
+      }
+      try {
+        const resp = await apiFetch('/api/admin/session');
+        if (resp.ok) {
+          const json = await resp.json();
+          if (json && json.authenticated) {
+            setAuthenticatedState(true, json.username || '');
+            await loadAll();
+            return;
+          }
+        }
+      } catch {
+        // Stay on login screen
+      }
+      setAuthenticatedState(false);
     }
 
     async function loadAll() {
+      if (!isAuthenticated) return;
       try {
-        const [devR, msgR] = await Promise.all([fetch('/api/devices'), fetch('/api/messages')]);
+        const [devR, msgR] = await Promise.all([apiFetch('/api/devices'), apiFetch('/api/messages')]);
+        if (!devR.ok || !msgR.ok) return;
         const devJson = await devR.json();
         const msgJson = await msgR.json();
         devices = Array.isArray(devJson) ? devJson : [];
@@ -909,7 +1138,7 @@
         m3uUrl: document.getElementById('m3u').value.trim(),
         notes: document.getElementById('notes').value.trim(),
       };
-      const resp = await fetch('/api/devices', {
+      const resp = await apiFetch('/api/devices', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -935,7 +1164,7 @@
         targetMac: document.getElementById('msgTargetMac').value.trim(),
         targetDeviceId: document.getElementById('msgTargetId').value.trim(),
       };
-      const resp = await fetch('/api/messages', {
+      const resp = await apiFetch('/api/messages', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -955,8 +1184,7 @@
 
     updateFieldVisibility();
     applyTranslations();
-    loadAll();
-    setInterval(loadAll, 5000);
+    checkSession();
   </script>
 </body>
 </html>

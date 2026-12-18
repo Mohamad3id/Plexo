@@ -1749,9 +1749,17 @@ fun PlexoRootApp(
                 isSignedIn = activeServerId != null,
                 initialTab = qrInitialTab,
                 onImportPayload = { raw ->
-                    viewModel.importQrPayload(raw) {
-                        currentTab = PlexoTab.HOME
-                        showQrPairingSheet = false
+                    val activationBinding = ControlPanelService.parseActivationDeepLink(raw)
+                    if (activationBinding != null) {
+                        viewModel.activateFromDeepLink(activationBinding) {
+                            currentTab = PlexoTab.HOME
+                            showQrPairingSheet = false
+                        }
+                    } else {
+                        viewModel.importQrPayload(raw) {
+                            currentTab = PlexoTab.HOME
+                            showQrPairingSheet = false
+                        }
                     }
                 },
                 onPushToTv = { raw ->

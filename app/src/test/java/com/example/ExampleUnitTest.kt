@@ -2391,4 +2391,44 @@ class ExampleUnitTest {
         assertEquals("Real Madrid", hdrEvents.first().homeTeamNameEn)
         assertTrue(hdrEvents.first().broadcastNetworks.contains("beIN Sports"))
     }
+
+    @Test
+    fun precomputedSmartSearch_returnsRealMatchesRapidlyOnLargeCatalog() = runBlocking {
+        val largeCatalog = (1..10_000).map { i ->
+            sampleItem(
+                id = "ai_cat_$i",
+                title = when (i) {
+                    7001 -> "The Matrix"
+                    7002 -> "John Wick"
+                    7003 -> "Interstellar"
+                    else -> "Sample Cinema $i"
+                },
+                category = "Action Sci-Fi",
+                type = MediaType.MOVIE,
+                genres = listOf("Action", "Sci-Fi"),
+                year = 2014 + (i % 10),
+                rating = if (i in 7001..7003) 8.9 else 6.0,
+            ).copy(cast = if (i in 7001..7002) listOf("Keanu Reeves") else listOf("Actor $i"))
+        }
+
+        val preIndex = LocalMetadataTranslator.prepareCatalogSearchIndex(largeCatalog)
+        val t0 = System.nanoTime()
+        val result = com.example.ai.GeminiMovieSearchService.askMovieAssistant(
+            userPrompt = "أفلام كيانو ريفز أكشن",
+            history = emptyList(),
+            catalog = largeCatalog,
+            isArabic = true,
+            precomputedIndex = preIndex,
+        )
+        val matched = com.example.ai.GeminiMovieSearchService.matchRecommendationsToCatalog(
+            result.recommendations,
+            largeCatalog,
+        )
+        val elapsedMs = (System.nanoTime() - t0) / 1_000_000L
+
+        assertFalse(result.isPlaceholder)
+        assertTrue(result.recommendations.any { it.title == "The Matrix" || it.title == "John Wick" })
+        assertTrue(matched.any { it.matchedCatalogItem?.id in setOf("ai_cat_7001", "ai_cat_7002") })
+        assertTrue("Expected fast pre-indexed smart search (<2000ms), took ${elapsedMs}ms", elapsedMs < 2_000L)
+    }
 }

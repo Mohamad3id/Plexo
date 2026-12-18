@@ -2,6 +2,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const url = require('url');
+const crypto = require('crypto');
 
 const PORT = Number(process.env.PORT || 8787);
 const HOST = process.env.HOST || '0.0.0.0';
@@ -9,8 +10,138 @@ const DATA_FILE = path.join(__dirname, 'devices.json');
 const MESSAGES_FILE = path.join(__dirname, 'messages.json');
 const HTML_FILE = path.join(__dirname, 'index.html');
 const ONLINE_WINDOW_MS = 45 * 1000;
+const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
 
+const ADMIN_USERNAME = String(process.env.PANEL_USERNAME || 'BayramTv').trim();
+const DEFAULT_PASSWORD_HASH =
+  'b7acd28f6ad3a2c4e0f8cdf0d64ca485:5cede43f686f13d11e918d188c2ffc25f00394fa457dc25fe37dfbaafa6f8f3f46e2e1dcfe38a756d5aa6769bf262df50b94cf875db49b4e767142addaa2de81';
+
+const PASSWORD_RECORD = (() => {
+  const envPlain = typeof process.env.PANEL_PASSWORD === 'string' ? process.env.PANEL_PASSWORD : '';
+  if (envPlain.length > 0) {
+    const salt = crypto.randomBytes(16).toString('hex');
+    const digest = crypto.scryptSync(envPlain, salt, 64).toString('hex');
+    return { salt, digest };
+  }
+  const envHash = String(process.env.PANEL_PASSWORD_HASH || DEFAULT_PASSWORD_HASH).trim();
+  const [salt, digest] = envHash.split(':');
+  return { salt: salt || '', digest: digest || '' };
+})();
+
+const SESSION_SECRET = process.env.PANEL_SESSION_SECRET
+  ? crypto.createHash('sha256').update(String(process.env.PANEL_SESSION_SECRET)).digest()
+  : crypto.randomBytes(32);
+
+const revokedJtis = new Map();
+const loginAttempts = new Map();
 const geoCache = new Map();
+
+function sha256Buffer(value) {
+  return crypto.createHash('sha256').update(String(value || ''), 'utf8').digest();
+}
+
+function timingSafeTextEqual(a, b) {
+  return crypto.timingSafeEqual(sha256Buffer(a), sha256Buffer(b));
+}
+
+function verifyPassword(candidate) {
+  if (typeof candidate !== 'string' || !candidate.length || !PASSWORD_RECORD.salt || !PASSWORD_RECORD.digest) {
+    return false;
+  }
+  try {
+    const derived = crypto.scryptSync(candidate, PASSWORD_RECORD.salt, 64);
+    const expected = Buffer.from(PASSWORD_RECORD.digest, 'hex');
+    if (derived.length !== expected.length) return false;
+    return crypto.timingSafeEqual(derived, expected);
+  } catch {
+    return false;
+  }
+}
+
+function signSessionToken(username) {
+  const payload = {
+    u: username,
+    jti: crypto.randomBytes(16).toString('hex'),
+    exp: Date.now() + SESSION_TTL_MS,
+  };
+  const payloadB64 = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sigB64 = crypto.createHmac('sha256', SESSION_SECRET).update(payloadB64).digest('base64url');
+  return { token: `${payloadB64}.${sigB64}`, payload };
+}
+
+function verifySessionToken(token) {
+  if (!token || typeof token !== 'string') return null;
+  const parts = token.trim().split('.');
+  if (parts.length !== 2) return null;
+  const [payloadB64, sigB64] = parts;
+  if (!payloadB64 || !sigB64) return null;
+  try {
+    const expectedSig = crypto.createHmac('sha256', SESSION_SECRET).update(payloadB64).digest();
+    const providedSig = Buffer.from(sigB64, 'base64url');
+    if (expectedSig.length !== providedSig.length || !crypto.timingSafeEqual(expectedSig, providedSig)) {
+      return null;
+    }
+    const payload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8'));
+    if (!payload || typeof payload.u !== 'string' || typeof payload.exp !== 'number' || typeof payload.jti !== 'string') {
+      return null;
+    }
+    if (payload.exp <= Date.now()) return null;
+    if (revokedJtis.has(payload.jti)) return null;
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
+function extractSessionToken(req) {
+  const auth = String(req.headers.authorization || '').trim();
+  if (auth.toLowerCase().startsWith('bearer ')) {
+    const bearer = auth.slice(7).trim();
+    if (bearer) return bearer;
+  }
+  return '';
+}
+
+function getAuthenticatedAdmin(req) {
+  const token = extractSessionToken(req);
+  return verifySessionToken(token);
+}
+
+function checkLoginRateLimit(ip) {
+  const now = Date.now();
+  const key = ip || 'unknown';
+  const entry = loginAttempts.get(key);
+  if (!entry || now - entry.windowStartMs > 10 * 60 * 1000) {
+    return { allowed: true, retryAfterSec: 0 };
+  }
+  if (entry.failures >= 10) {
+    const retryAfterSec = Math.max(1, Math.ceil((entry.windowStartMs + 10 * 60 * 1000 - now) / 1000));
+    return { allowed: false, retryAfterSec };
+  }
+  return { allowed: true, retryAfterSec: 0 };
+}
+
+function recordLoginFailure(ip) {
+  const now = Date.now();
+  const key = ip || 'unknown';
+  const entry = loginAttempts.get(key);
+  if (!entry || now - entry.windowStartMs > 10 * 60 * 1000) {
+    loginAttempts.set(key, { failures: 1, windowStartMs: now });
+  } else {
+    entry.failures += 1;
+  }
+}
+
+function clearLoginFailures(ip) {
+  loginAttempts.delete(ip || 'unknown');
+}
+
+function cleanupExpiredRevocations() {
+  const now = Date.now();
+  for (const [jti, exp] of revokedJtis.entries()) {
+    if (exp <= now) revokedJtis.delete(jti);
+  }
+}
 
 function normalizeMac(raw) {
   const hex = String(raw || '').toUpperCase().replace(/[^0-9A-F]/g, '');
@@ -123,17 +254,37 @@ function filterMessagesForDevice(messages, mac, deviceKey) {
     .slice(0, 30);
 }
 
-function sendJson(res, status, payload) {
+function sendJson(res, status, payload, extraHeaders = {}, allowPublicCors = false) {
   const body = JSON.stringify(payload);
-  res.writeHead(status, {
+  const headers = {
     'Content-Type': 'application/json; charset=utf-8',
     'Content-Length': Buffer.byteLength(body),
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, Accept',
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'same-origin',
     'Cache-Control': 'no-store',
-  });
+    ...extraHeaders,
+  };
+  if (allowPublicCors) {
+    headers['Access-Control-Allow-Origin'] = '*';
+    headers['Access-Control-Allow-Methods'] = 'GET, POST, OPTIONS';
+    headers['Access-Control-Allow-Headers'] = 'Content-Type, Accept';
+  }
+  res.writeHead(status, headers);
   res.end(body);
+}
+
+function sendPublicJson(res, status, payload, extraHeaders = {}) {
+  return sendJson(res, status, payload, extraHeaders, true);
+}
+
+function requireAdminAuth(req, res) {
+  const session = getAuthenticatedAdmin(req);
+  if (!session) {
+    sendJson(res, 401, { error: 'Unauthorized' });
+    return null;
+  }
+  return session;
 }
 
 function readBody(req) {
@@ -157,26 +308,96 @@ const server = http.createServer(async (req, res) => {
   const query = parsedUrl.query || {};
 
   if (req.method === 'OPTIONS') {
-    res.writeHead(204, {
-      'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type, Accept',
-    });
+    const publicDevicePaths = ['/api/health', '/api/device', '/api/heartbeat', '/api/offline'];
+    if (publicDevicePaths.includes(pathname)) {
+      res.writeHead(204, {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+        'Access-Control-Allow-Headers': 'Content-Type, Accept',
+      });
+    } else {
+      res.writeHead(204, {
+        'X-Content-Type-Options': 'nosniff',
+        'X-Frame-Options': 'DENY',
+      });
+    }
     res.end();
     return;
   }
 
   if (req.method === 'GET' && pathname === '/api/health') {
     const devices = readDevices().map(enrichDeviceOnlineState);
-    return sendJson(res, 200, {
+    return sendPublicJson(res, 200, {
       ok: true,
+      authRequired: true,
       count: devices.length,
       onlineCount: devices.filter((d) => d.isOnline).length,
       messagesCount: readMessages().length,
     });
   }
 
+  if (req.method === 'GET' && pathname === '/api/admin/session') {
+    const session = getAuthenticatedAdmin(req);
+    if (!session) {
+      return sendJson(res, 401, { authenticated: false });
+    }
+    return sendJson(res, 200, {
+      authenticated: true,
+      username: session.u,
+      expiresAtMs: session.exp,
+    });
+  }
+
+  if (req.method === 'POST' && pathname === '/api/admin/login') {
+    const ip = getClientIp(req);
+    const rate = checkLoginRateLimit(ip);
+    if (!rate.allowed) {
+      return sendJson(
+        res,
+        429,
+        { error: 'Too many failed login attempts. Please wait and try again.', retryAfterSec: rate.retryAfterSec },
+        { 'Retry-After': String(rate.retryAfterSec) },
+      );
+    }
+    try {
+      const raw = await readBody(req);
+      const body = JSON.parse(raw || '{}');
+      const username = String(body.username || '').trim();
+      const password = typeof body.password === 'string' ? body.password : '';
+      const validUser = username.length > 0 && timingSafeTextEqual(username, ADMIN_USERNAME);
+      const validPass = verifyPassword(password);
+      if (!validUser || !validPass) {
+        recordLoginFailure(ip);
+        return sendJson(res, 401, { error: 'Invalid username or password' });
+      }
+      clearLoginFailures(ip);
+      const { token, payload } = signSessionToken(ADMIN_USERNAME);
+      return sendJson(
+        res,
+        200,
+        {
+          ok: true,
+          username: ADMIN_USERNAME,
+          token,
+          expiresAtMs: payload.exp,
+        },
+      );
+    } catch {
+      return sendJson(res, 400, { error: 'Invalid JSON' });
+    }
+  }
+
+  if (req.method === 'POST' && pathname === '/api/admin/logout') {
+    cleanupExpiredRevocations();
+    const session = getAuthenticatedAdmin(req);
+    if (session?.jti) {
+      revokedJtis.set(session.jti, session.exp);
+    }
+    return sendJson(res, 200, { ok: true });
+  }
+
   if (req.method === 'GET' && pathname === '/api/devices') {
+    if (!requireAdminAuth(req, res)) return;
     const enriched = readDevices().map(enrichDeviceOnlineState);
     return sendJson(res, 200, enriched);
   }
@@ -185,7 +406,7 @@ const server = http.createServer(async (req, res) => {
     const mac = normalizeMac(query.mac || '');
     const reqId = normalizeId(query.id || query.key || query.deviceId || '');
     if (!mac || !reqId) {
-      return sendJson(res, 400, { error: 'mac and id/key are required' });
+      return sendPublicJson(res, 400, { error: 'mac and id/key are required' });
     }
     const devices = readDevices();
     const match = devices.find((d) => {
@@ -195,9 +416,9 @@ const server = http.createServer(async (req, res) => {
     });
     const adminMessages = filterMessagesForDevice(readMessages(), mac, reqId);
     if (!match) {
-      return sendJson(res, 404, { error: 'not_found', adminMessages });
+      return sendPublicJson(res, 404, { error: 'not_found', adminMessages });
     }
-    return sendJson(res, 200, {
+    return sendPublicJson(res, 200, {
       ...enrichDeviceOnlineState(match),
       device: enrichDeviceOnlineState(match),
       adminMessages,
@@ -205,6 +426,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (req.method === 'POST' && pathname === '/api/devices') {
+    if (!requireAdminAuth(req, res)) return;
     try {
       const raw = await readBody(req);
       const body = JSON.parse(raw || '{}');
@@ -252,6 +474,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (req.method === 'POST' && pathname === '/api/devices/toggle-activation') {
+    if (!requireAdminAuth(req, res)) return;
     try {
       const raw = await readBody(req);
       const body = JSON.parse(raw || '{}');
@@ -290,7 +513,7 @@ const server = http.createServer(async (req, res) => {
       const mac = normalizeMac(body.macAddress || body.mac);
       const deviceKey = normalizeId(body.activationKey || body.deviceId || body.id || body.key);
       if (!/^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(mac) || deviceKey.length < 4) {
-        return sendJson(res, 400, { error: 'Valid MAC address and Device ID are required' });
+        return sendPublicJson(res, 400, { error: 'Valid MAC address and Device ID are required' });
       }
 
       const clientIp = getClientIp(req);
@@ -367,14 +590,14 @@ const server = http.createServer(async (req, res) => {
       writeDevices(devices);
 
       const adminMessages = filterMessagesForDevice(readMessages(), mac, deviceKey);
-      return sendJson(res, 200, {
+      return sendPublicJson(res, 200, {
         ok: true,
         registered: existingIdx >= 0,
         device: enrichDeviceOnlineState(updated),
         adminMessages,
       });
     } catch (err) {
-      return sendJson(res, 400, { error: err.message || 'Invalid JSON' });
+      return sendPublicJson(res, 400, { error: err.message || 'Invalid JSON' });
     }
   }
 
@@ -394,13 +617,14 @@ const server = http.createServer(async (req, res) => {
         devices[idx] = { ...devices[idx], markedOffline: true, lastSeenMs: Date.now() };
         writeDevices(devices);
       }
-      return sendJson(res, 200, { ok: true });
+      return sendPublicJson(res, 200, { ok: true });
     } catch {
-      return sendJson(res, 400, { error: 'Invalid JSON' });
+      return sendPublicJson(res, 400, { error: 'Invalid JSON' });
     }
   }
 
   if (req.method === 'DELETE' && pathname === '/api/devices') {
+    if (!requireAdminAuth(req, res)) return;
     const mac = normalizeMac(query.mac || '');
     const reqId = normalizeId(query.id || query.key || '');
     const updated = readDevices().filter((d) => {
@@ -414,10 +638,12 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (req.method === 'GET' && pathname === '/api/messages') {
+    if (!requireAdminAuth(req, res)) return;
     return sendJson(res, 200, readMessages());
   }
 
   if (req.method === 'POST' && pathname === '/api/messages') {
+    if (!requireAdminAuth(req, res)) return;
     try {
       const raw = await readBody(req);
       const body = JSON.parse(raw || '{}');
@@ -447,6 +673,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (req.method === 'DELETE' && pathname === '/api/messages') {
+    if (!requireAdminAuth(req, res)) return;
     const id = String(query.id || '').trim();
     const updated = id ? readMessages().filter((m) => m.id !== id) : [];
     writeMessages(updated);
@@ -459,6 +686,10 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, {
         'Content-Type': 'text/html; charset=utf-8',
         'Content-Length': Buffer.byteLength(html),
+        'X-Content-Type-Options': 'nosniff',
+        'X-Frame-Options': 'DENY',
+        'Referrer-Policy': 'same-origin',
+        'Cache-Control': 'no-store',
       });
       res.end(html);
       return;

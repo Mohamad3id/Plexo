@@ -5,7 +5,11 @@ import com.example.data.translation.LocalMetadataTranslator
 import com.example.model.MediaItem
 import com.example.model.MediaType
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -55,15 +59,47 @@ interface AiRepository {
 
 /**
  * Real server-backed Smart Search engine combining bilingual NLP intent parsing,
- * multi-token catalog scoring, synopsis/genre matching, and live IMDb/Wikidata title & actor
- * cross-resolution against playable items on the user's connected IPTV server.
+ * cached multi-token catalog scoring, synopsis/genre matching, and bounded parallel
+ * IMDb/Wikipedia cross-resolution against playable items on the user's connected IPTV server.
  */
 class ServerSmartAiRepository : AiRepository {
+
+    private data class CachedSearchDocsKey(
+        val size: Int,
+        val firstId: String?,
+        val midId: String?,
+        val lastId: String?,
+    )
+
+    @Volatile
+    private var cachedDocsPair: Pair<CachedSearchDocsKey, List<LocalMetadataTranslator.Companion.PreparedSearchDoc>>? = null
+
+    private fun catalogSignature(catalog: List<MediaItem>): CachedSearchDocsKey = CachedSearchDocsKey(
+        size = catalog.size,
+        firstId = catalog.firstOrNull()?.id,
+        midId = catalog.getOrNull(catalog.size / 2)?.id,
+        lastId = catalog.lastOrNull()?.id,
+    )
+
     override suspend fun askMovieAssistant(
         userPrompt: String,
         history: List<AiConversationTurn>,
         catalog: List<MediaItem>,
         isArabic: Boolean,
+    ): GeminiRecommendationResult = askMovieAssistant(
+        userPrompt = userPrompt,
+        history = history,
+        catalog = catalog,
+        isArabic = isArabic,
+        precomputedIndex = null,
+    )
+
+    suspend fun askMovieAssistant(
+        userPrompt: String,
+        history: List<AiConversationTurn>,
+        catalog: List<MediaItem>,
+        isArabic: Boolean,
+        precomputedIndex: LocalMetadataTranslator.Companion.PreparedCatalogSearchIndex? = null,
     ): GeminiRecommendationResult {
         val cleanPrompt = userPrompt.trim()
         if (catalog.isEmpty()) {
@@ -97,33 +133,47 @@ class ServerSmartAiRepository : AiRepository {
         val coreKeywords = LocalMetadataTranslator.extractCoreKeywords(cleanPrompt)
         val inferredGenres = LocalMetadataTranslator.inferGenresFromText(cleanPrompt, targetArabic = false)
 
-        val scopedCatalog = withContext(Dispatchers.Default) {
-            when (targetType) {
-                MediaType.LIVE -> catalog.filter { it.type == MediaType.LIVE }
-                MediaType.SERIES -> catalog.filter { it.type == MediaType.SERIES }
-                MediaType.MOVIE -> catalog.filter { it.type == MediaType.MOVIE }
-                null -> catalog.filter { it.type == MediaType.MOVIE || it.type == MediaType.SERIES }
-                    .ifEmpty { catalog }
-            }
-        }
-
+        // Reuse precomputed or cached docs in O(1) instead of re-normalizing thousands of items per search
         val docs = withContext(Dispatchers.Default) {
-            LocalMetadataTranslator.prepareSearchIndex(scopedCatalog)
+            val key = catalogSignature(catalog)
+            val allDocs = when {
+                precomputedIndex != null && precomputedIndex.sourceCount == catalog.size -> {
+                    precomputedIndex.docs.also { cachedDocsPair = key to it }
+                }
+                cachedDocsPair?.first == key -> {
+                    cachedDocsPair!!.second
+                }
+                else -> {
+                    LocalMetadataTranslator.prepareSearchIndex(catalog).also {
+                        cachedDocsPair = key to it
+                    }
+                }
+            }
+            when (targetType) {
+                MediaType.LIVE -> allDocs.filter { it.item.type == MediaType.LIVE }
+                MediaType.SERIES -> allDocs.filter { it.item.type == MediaType.SERIES }
+                MediaType.MOVIE -> allDocs.filter { it.item.type == MediaType.MOVIE }
+                null -> allDocs.filter { it.item.type == MediaType.MOVIE || it.item.type == MediaType.SERIES }
+                    .ifEmpty { allDocs }
+            }
         }
 
         // 1. Direct bilingual + multi-token scoring against server items
         val scoredMap = LinkedHashMap<String, Pair<MediaItem, Double>>()
+        val translatedInferredGenres = inferredGenres.map { g ->
+            g to LocalMetadataTranslator.normalizeArabic(LocalMetadataTranslator.translateLabel(g, true))
+        }
         withContext(Dispatchers.Default) {
             for (doc in docs) {
                 val item = doc.item
                 var s = compiled.scorePrepared(doc).toDouble()
-                if (inferredGenres.isNotEmpty()) {
+                if (translatedInferredGenres.isNotEmpty()) {
                     val catLower = item.categoryName.lowercase()
-                    val genreHits = inferredGenres.count { g ->
+                    val genreHits = translatedInferredGenres.count { (g, gAr) ->
                         val gLow = g.lowercase()
                         item.genres.any { it.equals(g, ignoreCase = true) } ||
                             catLower.contains(gLow) ||
-                            doc.normText.contains(LocalMetadataTranslator.normalizeArabic(LocalMetadataTranslator.translateLabel(g, true)))
+                            doc.normText.contains(gAr)
                     }
                     if (genreHits > 0) {
                         s += genreHits * 130.0
@@ -143,24 +193,26 @@ class ServerSmartAiRepository : AiRepository {
             }
         }
 
-        // 2. If few direct matches (e.g., actor not yet enriched in Xtream or Arabic movie title),
-        // resolve via live IMDb/Wikipedia APIs and match against playable server titles.
-        if (scoredMap.size < 6 && coreKeywords.isNotEmpty() && targetType != MediaType.LIVE) {
+        // 2. Only invoke fast parallel IMDb/Wikipedia resolution when local server results are scarce (< 3 hits)
+        if (scoredMap.size < 3 && coreKeywords.isNotEmpty() && targetType != MediaType.LIVE) {
             val subjectQueries = buildList {
                 add(coreKeywords.joinToString(" "))
                 if (coreKeywords.size >= 2) {
-                    coreKeywords.forEach { if (it.length >= 3) add(it) }
+                    coreKeywords.firstOrNull { it.length >= 3 }?.let { add(it) }
                 }
-            }.distinct().take(3)
+            }.distinct().take(2)
 
-            val onlineCandidates = mutableListOf<com.example.data.network.ImdbSuggestionCandidate>()
-            for (q in subjectQueries) {
-                val found = runCatching {
-                    ImdbArabicMetadataFetcher.searchSmartCinemaTitles(q, targetType)
-                }.getOrDefault(emptyList())
-                onlineCandidates += found
-                if (onlineCandidates.size >= 15) break
-            }
+            val onlineCandidates = withTimeoutOrNull(2_300L) {
+                coroutineScope {
+                    subjectQueries.map { q ->
+                        async {
+                            runCatching {
+                                ImdbArabicMetadataFetcher.searchSmartCinemaTitles(q, targetType)
+                            }.getOrDefault(emptyList())
+                        }
+                    }.awaitAll().flatten()
+                }
+            }.orEmpty().take(16)
 
             if (onlineCandidates.isNotEmpty()) {
                 withContext(Dispatchers.Default) {
@@ -239,9 +291,9 @@ class ServerSmartAiRepository : AiRepository {
             }
         } else {
             if (isArabic) {
-                "لم أجد عملاً مطابقاً تماماً لـ «$cleanPrompt» داخل مكتبة السيرفر الحالية (${scopedCatalog.size} عنصر). جرّب اسم فيلم أو ممثل أو تصنيفاً آخر."
+                "لم أجد عملاً مطابقاً تماماً لـ «$cleanPrompt» داخل مكتبة السيرفر الحالية (${docs.size} عنصر). جرّب اسم فيلم أو ممثل أو تصنيفاً آخر."
             } else {
-                "No exact match found for \"$cleanPrompt\" inside your current server library (${scopedCatalog.size} items). Try another title, actor, or genre."
+                "No exact match found for \"$cleanPrompt\" inside your current server library (${docs.size} items). Try another title, actor, or genre."
             }
         }
 
@@ -311,12 +363,15 @@ object GeminiMovieSearchService {
         history: List<AiConversationTurn>,
         catalog: List<MediaItem>,
         isArabic: Boolean,
-    ): GeminiRecommendationResult = activeRepository.askMovieAssistant(
-        userPrompt = userPrompt,
-        history = history,
-        catalog = catalog,
-        isArabic = isArabic,
-    )
+        precomputedIndex: LocalMetadataTranslator.Companion.PreparedCatalogSearchIndex? = null,
+    ): GeminiRecommendationResult {
+        val repo = activeRepository
+        return if (repo is ServerSmartAiRepository && precomputedIndex != null) {
+            repo.askMovieAssistant(userPrompt, history, catalog, isArabic, precomputedIndex)
+        } else {
+            repo.askMovieAssistant(userPrompt, history, catalog, isArabic)
+        }
+    }
 
     fun matchRecommendationsToCatalog(
         recommendations: List<GeminiTitleRecommendation>,
@@ -326,52 +381,88 @@ object GeminiMovieSearchService {
         if (catalog.isEmpty()) {
             return recommendations.map { GeminiMatchedRecommendation(it, null) }
         }
+        data class IndexedCandidate(
+            val item: MediaItem,
+            val normTitle: String,
+            val normOrig: String,
+            val arTitle: String,
+            val arOrig: String,
+        )
+        val liveCandidates = ArrayList<IndexedCandidate>()
+        val vodCandidates = ArrayList<IndexedCandidate>()
+        val exactNormMap = HashMap<String, MutableList<IndexedCandidate>>(catalog.size)
+        val exactArMap = HashMap<String, MutableList<IndexedCandidate>>(catalog.size)
+
+        for (item in catalog) {
+            val cand = IndexedCandidate(
+                item = item,
+                normTitle = normalizeTitleForMatch(item.title),
+                normOrig = normalizeTitleForMatch(item.originalTitle),
+                arTitle = LocalMetadataTranslator.normalizeArabic(item.title),
+                arOrig = LocalMetadataTranslator.normalizeArabic(item.originalTitle),
+            )
+            if (item.type == MediaType.LIVE) liveCandidates.add(cand) else vodCandidates.add(cand)
+            if (cand.normTitle.isNotEmpty()) exactNormMap.getOrPut(cand.normTitle) { mutableListOf() }.add(cand)
+            if (cand.normOrig.isNotEmpty() && cand.normOrig != cand.normTitle) exactNormMap.getOrPut(cand.normOrig) { mutableListOf() }.add(cand)
+            if (cand.arTitle.isNotEmpty()) exactArMap.getOrPut(cand.arTitle) { mutableListOf() }.add(cand)
+            if (cand.arOrig.isNotEmpty() && cand.arOrig != cand.arTitle) exactArMap.getOrPut(cand.arOrig) { mutableListOf() }.add(cand)
+        }
+
         return recommendations.map { rec ->
             val targetType = when (rec.mediaType.uppercase()) {
                 "SERIES" -> MediaType.SERIES
                 "LIVE" -> MediaType.LIVE
                 else -> MediaType.MOVIE
             }
-            val candidatePool = if (targetType == MediaType.LIVE) {
-                catalog.filter { it.type == MediaType.LIVE }
-            } else {
-                catalog.filter { it.type == MediaType.MOVIE || it.type == MediaType.SERIES }
-            }
             val normPrimary = normalizeTitleForMatch(rec.title)
             val normAlt = normalizeTitleForMatch(rec.alternateTitle)
             val arPrimary = LocalMetadataTranslator.normalizeArabic(rec.title)
             val arAlt = LocalMetadataTranslator.normalizeArabic(rec.alternateTitle)
 
+            // O(1) exact hash-map fast path first
+            val exactPool = buildSet {
+                exactNormMap[normPrimary]?.forEach { add(it) }
+                if (normAlt.isNotBlank()) exactNormMap[normAlt]?.forEach { add(it) }
+                if (arPrimary.isNotBlank()) exactArMap[arPrimary]?.forEach { add(it) }
+                if (arAlt.isNotBlank()) exactArMap[arAlt]?.forEach { add(it) }
+            }.filter { candidate ->
+                if (targetType == MediaType.LIVE) candidate.item.type == MediaType.LIVE
+                else candidate.item.type == MediaType.MOVIE || candidate.item.type == MediaType.SERIES
+            }
+
+            val searchPool = if (exactPool.isNotEmpty()) {
+                exactPool
+            } else if (targetType == MediaType.LIVE) {
+                liveCandidates
+            } else {
+                vodCandidates
+            }
+
             var bestItem: MediaItem? = null
             var bestScore = 0
-            for (item in candidatePool) {
-                val itemNormTitle = normalizeTitleForMatch(item.title)
-                val itemNormOriginal = normalizeTitleForMatch(item.originalTitle)
-                val itemArTitle = LocalMetadataTranslator.normalizeArabic(item.title)
-                val itemArOriginal = LocalMetadataTranslator.normalizeArabic(item.originalTitle)
+            for (cand in searchPool) {
                 var score = 0
-
-                if (normPrimary.isNotBlank() && (itemNormTitle == normPrimary || itemNormOriginal == normPrimary)) {
+                if (normPrimary.isNotBlank() && (cand.normTitle == normPrimary || cand.normOrig == normPrimary)) {
                     score += 120
-                } else if (normAlt.isNotBlank() && (itemNormTitle == normAlt || itemNormOriginal == normAlt)) {
+                } else if (normAlt.isNotBlank() && (cand.normTitle == normAlt || cand.normOrig == normAlt)) {
                     score += 110
-                } else if (arPrimary.isNotBlank() && (itemArTitle == arPrimary || itemArOriginal == arPrimary)) {
+                } else if (arPrimary.isNotBlank() && (cand.arTitle == arPrimary || cand.arOrig == arPrimary)) {
                     score += 115
-                } else if (arAlt.isNotBlank() && (itemArTitle == arAlt || itemArOriginal == arAlt)) {
+                } else if (arAlt.isNotBlank() && (cand.arTitle == arAlt || cand.arOrig == arAlt)) {
                     score += 105
-                } else if (normPrimary.length >= 4 && (itemNormTitle.contains(normPrimary) || itemNormOriginal.contains(normPrimary))) {
+                } else if (normPrimary.length >= 4 && (cand.normTitle.contains(normPrimary) || cand.normOrig.contains(normPrimary))) {
                     score += 70
-                } else if (normAlt.length >= 4 && (itemNormTitle.contains(normAlt) || itemNormOriginal.contains(normAlt))) {
+                } else if (normAlt.length >= 4 && (cand.normTitle.contains(normAlt) || cand.normOrig.contains(normAlt))) {
                     score += 65
                 }
 
                 if (score > 0) {
-                    if (item.type == targetType) score += 20
-                    if (rec.year > 1900 && item.year == rec.year) score += 15
-                    if (item.rating >= 7.0) score += 5
+                    if (cand.item.type == targetType) score += 20
+                    if (rec.year > 1900 && cand.item.year == rec.year) score += 15
+                    if (cand.item.rating >= 7.0) score += 5
                     if (score > bestScore) {
                         bestScore = score
-                        bestItem = item
+                        bestItem = cand.item
                     }
                 }
             }

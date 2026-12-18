@@ -804,6 +804,27 @@ fun LoginScreen(
                                             }
                                         }
                                     }
+
+                                    OutlinedButton(
+                                        onClick = onOpenQrPairing,
+                                        enabled = !isConnecting,
+                                        border = BorderStroke(1.dp, ElectricSky.copy(alpha = 0.75f)),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 48.dp)
+                                            .tvFocusHighlight(RoundedCornerShape(12.dp))
+                                            .testTag("login_qr_pairing_button_activated"),
+                                    ) {
+                                        Icon(Icons.Default.QrCode2, contentDescription = null, tint = ElectricSky, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = strings.qrLoginButton,
+                                            color = ElectricSky,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
                                 }
                             }
                         }
