@@ -1197,6 +1197,13 @@ fun PlexoRootApp(
                 closeSmartSearch()
             }
             Scaffold(containerColor = ObsidianBlack) { innerPadding ->
+                val searchCatalog = remember(unlockedVisibleCatalog, searchInitialType) {
+                    if (searchInitialType == MediaType.LIVE) {
+                        unlockedVisibleCatalog.filter { it.type == MediaType.LIVE }
+                    } else {
+                        unlockedVisibleCatalog
+                    }
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -1205,7 +1212,7 @@ fun PlexoRootApp(
                 ) {
                     SmartSearchScreen(
                         strings = strings,
-                        catalog = unlockedVisibleCatalog,
+                        catalog = searchCatalog,
                         favoriteIds = favoriteIds,
                         watchedIds = watchedIds,
                         precomputedIndex = catalogSearchIndex,

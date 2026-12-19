@@ -162,6 +162,7 @@ class SmartSearchCursorState {
     var lastFocusedKey by mutableStateOf<String?>(null)
 
     fun reset(initialType: MediaType? = null) {
+        useAiChatMode = initialType != MediaType.LIVE
         query = ""
         aiInputDraft = ""
         searchByPeople = false

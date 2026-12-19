@@ -2523,5 +2523,21 @@ class ExampleUnitTest {
         assertTrue(WorldSportsService.isEventOnLocalDayOffset(tomorrowMs, 1, nowMs = todayMs, timezoneId = "Asia/Riyadh"))
         assertFalse(WorldSportsService.isEventOnLocalDayOffset(todayMs, 1, nowMs = todayMs, timezoneId = "Asia/Riyadh"))
     }
+
+    @Test
+    fun liveChannelSearch_locksToChannelsAndDisablesAiMode() {
+        val state = com.example.ui.state.SmartSearchCursorState()
+        assertTrue(state.useAiChatMode)
+
+        state.searchByPeople = true
+        state.reset(MediaType.LIVE)
+        assertFalse(state.useAiChatMode)
+        assertFalse(state.searchByPeople)
+        assertEquals(MediaType.LIVE, state.selectedMediaTypeFilter)
+
+        state.reset(null)
+        assertTrue(state.useAiChatMode)
+        assertNull(state.selectedMediaTypeFilter)
+    }
 }
 
