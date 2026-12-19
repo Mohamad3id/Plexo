@@ -86,6 +86,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.ai.GeminiMatchedRecommendation
+import com.example.ai.SmartAudioPreference
+import com.example.ai.SmartEraPreference
+import com.example.ai.SmartSearchPreferences
 import com.example.data.network.ImdbArabicMetadataFetcher
 import com.example.data.translation.LocalMetadataTranslator
 import com.example.data.translation.LocalMetadataTranslator.Companion.PreparedCatalogSearchIndex
@@ -135,6 +138,9 @@ fun SmartSearchScreen(
     },
     aiChatState: AiSearchChatUiState = AiSearchChatUiState(),
     onSendAiMessage: (String) -> Unit = {},
+    onRunGuidedSmartSearch: (SmartSearchPreferences) -> Unit = { prefs ->
+        onSendAiMessage(prefs.toReadableSummary(strings.isArabic))
+    },
     onResetAiChat: () -> Unit = {},
     voiceSearchTriggerNonce: Int = 0,
     onWarmUpActors: () -> Unit = {},
@@ -752,6 +758,11 @@ fun SmartSearchScreen(
                     showOpenKeyboard = false
                     onSendAiMessage(prompt)
                 },
+                onRunGuidedSearch = { prefs ->
+                    cursorState.aiInputDraft = ""
+                    showOpenKeyboard = false
+                    onRunGuidedSmartSearch(prefs)
+                },
                 onSelectCatalogItem = { item ->
                     if (item.type == MediaType.LIVE) onPlayLiveChannel(item)
                     else onSelectMedia(item.id)
@@ -1260,15 +1271,34 @@ private fun GeminiAiSearchConversationPane(
     onLaunchVoice: () -> Unit,
     chatListState: androidx.compose.foundation.lazy.LazyListState,
     onSendPrompt: (String) -> Unit,
+    onRunGuidedSearch: (SmartSearchPreferences) -> Unit,
     onSelectCatalogItem: (MediaItem) -> Unit,
     onFallbackSearchServer: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var guidedType by remember { mutableStateOf<MediaType?>(null) }
+    var guidedOrigin by remember { mutableStateOf(OriginRegion.ALL) }
+    var guidedGenre by remember { mutableStateOf("ALL") }
+    var guidedAudio by remember { mutableStateOf(SmartAudioPreference.ANY) }
+    var guidedEra by remember { mutableStateOf(SmartEraPreference.ANY) }
+    var showGuidedPanel by remember { mutableStateOf(true) }
+
+    val anyLabel = if (strings.isArabic) "لا يهم" else "Any"
+    val currentGuidedPrefs = remember(guidedType, guidedOrigin, guidedGenre, guidedAudio, guidedEra) {
+        SmartSearchPreferences(
+            mediaType = guidedType,
+            origin = guidedOrigin,
+            genre = guidedGenre,
+            audio = guidedAudio,
+            era = guidedEra,
+        )
+    }
+
     LaunchedEffect(aiChatState.messages.size, aiChatState.isLoading, aiChatState.errorMessage) {
-        val total = aiChatState.messages.size +
+        val total = 1 + aiChatState.messages.size +
             (if (aiChatState.isLoading) 1 else 0) +
             (if (!aiChatState.errorMessage.isNullOrBlank()) 1 else 0)
-        if (total > 0) {
+        if (aiChatState.messages.isNotEmpty() && total > 1) {
             chatListState.animateScrollToItem(total - 1)
         }
     }
@@ -1276,17 +1306,17 @@ private fun GeminiAiSearchConversationPane(
     val starterPrompts = remember(strings.isArabic) {
         if (strings.isArabic) {
             listOf(
-                "اقترح لي فيلم أكشن وإثارة تقييمه فوق 8",
-                "أفضل أفلام توم كروز أو ليوناردو دي كابريو",
-                "مسلسل دراما وغموض قصير وممتع",
-                "فيلم رعب نفسي مشوق للسهرة",
+                "فيلم أجنبي رعب مترجم",
+                "مسلسل تركي دراما مدبلج",
+                "فيلم آسيوي أكشن تقييم عالي",
+                "فيلم عربي كوميدي حديث",
             )
         } else {
             listOf(
-                "Suggest a thriller action movie rated above 8",
-                "Best movies starring Tom Cruise or Leonardo DiCaprio",
-                "Short gripping mystery drama series",
-                "Suspenseful psychological horror movie for tonight",
+                "Foreign horror movie subtitled",
+                "Turkish drama series dubbed",
+                "Asian action movie high rated",
+                "Recent Arabic comedy movie",
             )
         }
     }
@@ -1301,73 +1331,269 @@ private fun GeminiAiSearchConversationPane(
                 .fillMaxWidth()
                 .testTag("ai_chat_messages_list"),
         ) {
-            if (aiChatState.messages.isEmpty()) {
-                item(key = "ai_welcome_hero") {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = ElevatedSlate),
-                        border = BorderStroke(1.2.dp, RoyalGold.copy(alpha = 0.5f)),
-                        shape = RoundedCornerShape(18.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("ai_search_welcome_card"),
+            item(key = "ai_guided_wizard") {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = ElevatedSlate),
+                    border = BorderStroke(1.2.dp, RoyalGold.copy(alpha = 0.55f)),
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("smart_guided_wizard_card"),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(RoyalGold.copy(alpha = 0.18f)),
+                                contentAlignment = Alignment.Center,
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(42.dp)
-                                        .clip(CircleShape)
-                                        .background(RoyalGold.copy(alpha = 0.18f)),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.AutoAwesome,
-                                        contentDescription = strings.aiSearchWelcomeTitle,
-                                        tint = RoyalGold,
-                                    )
-                                }
+                                Icon(
+                                    imageVector = Icons.Default.AutoAwesome,
+                                    contentDescription = strings.aiSearchWelcomeTitle,
+                                    tint = RoyalGold,
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = strings.aiSearchWelcomeTitle,
+                                    text = if (strings.isArabic) "تحديد ذكي سريع للمشاهدة" else "Fast Guided Movie Finder",
                                     style = MaterialTheme.typography.titleMedium,
                                     color = RoyalGold,
                                     fontWeight = FontWeight.ExtraBold,
                                 )
+                                Text(
+                                    text = currentGuidedPrefs.toReadableSummary(strings.isArabic),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = TextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
-                            Text(
-                                text = strings.aiSearchWelcomeSubtitle,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = TextSecondary,
-                            )
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            OutlinedButton(
+                                onClick = { showGuidedPanel = !showGuidedPanel },
+                                border = BorderStroke(1.dp, BorderSubtle),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .tvFocusHighlight(RoundedCornerShape(10.dp))
+                                    .testTag("smart_guided_toggle_btn"),
                             ) {
-                                starterPrompts.forEachIndexed { idx, promptText ->
-                                    Surface(
-                                        onClick = { onSendPrompt(promptText) },
-                                        color = MidnightSurface,
+                                Text(
+                                    text = if (showGuidedPanel) {
+                                        if (strings.isArabic) "إخفاء" else "Hide"
+                                    } else {
+                                        if (strings.isArabic) "تعديل" else "Edit"
+                                    },
+                                    color = RoyalGold,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        }
+
+                        AnimatedVisibility(visible = showGuidedPanel) {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                @Composable
+                                fun GuidedRow(
+                                    title: String,
+                                    content: @Composable () -> Unit,
+                                ) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(
+                                            text = title,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = TextPrimary,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            content()
+                                        }
+                                    }
+                                }
+
+                                @Composable
+                                fun GuidedChip(
+                                    label: String,
+                                    selected: Boolean,
+                                    accent: Color,
+                                    tag: String,
+                                    onClick: () -> Unit,
+                                ) {
+                                    FilterChip(
+                                        selected = selected,
+                                        onClick = onClick,
+                                        label = { Text(label, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = accent,
+                                            selectedLabelColor = if (accent == PlexoCrimson) Color.White else ObsidianBlack,
+                                            containerColor = MidnightSurface,
+                                            labelColor = TextSecondary,
+                                        ),
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .tvFocusHighlight(RoundedCornerShape(10.dp), borderColor = accent)
+                                            .testTag(tag),
+                                    )
+                                }
+
+                                GuidedRow(if (strings.isArabic) "1) ماذا تريد أن تشاهد؟" else "1) What to watch?") {
+                                    GuidedChip(anyLabel, guidedType == null, RoyalGold, "smart_type_any") { guidedType = null }
+                                    GuidedChip(if (strings.isArabic) "فيلم" else "Movie", guidedType == MediaType.MOVIE, PlexoCrimson, "smart_type_movie") { guidedType = MediaType.MOVIE }
+                                    GuidedChip(if (strings.isArabic) "مسلسل" else "Series", guidedType == MediaType.SERIES, ElectricSky, "smart_type_series") { guidedType = MediaType.SERIES }
+                                }
+
+                                GuidedRow(if (strings.isArabic) "2) الإنتاج / المنطقة" else "2) Origin / Region") {
+                                    val origins = listOf(
+                                        OriginRegion.ALL to anyLabel,
+                                        OriginRegion.ARABIC to (if (strings.isArabic) "عربي" else "Arabic"),
+                                        OriginRegion.FOREIGN to (if (strings.isArabic) "أجنبي" else "Foreign"),
+                                        OriginRegion.ASIAN to (if (strings.isArabic) "آسيوي" else "Asian"),
+                                        OriginRegion.TURKISH to (if (strings.isArabic) "تركي" else "Turkish"),
+                                        OriginRegion.INDIAN to (if (strings.isArabic) "هندي" else "Indian"),
+                                    )
+                                    origins.forEach { (orig, label) ->
+                                        GuidedChip(label, guidedOrigin == orig, LiveEmerald, "smart_origin_${orig.name.lowercase()}") {
+                                            guidedOrigin = orig
+                                        }
+                                    }
+                                }
+
+                                GuidedRow(if (strings.isArabic) "3) التصنيف" else "3) Genre") {
+                                    val genres = listOf(
+                                        "ALL" to anyLabel,
+                                        "horror" to (if (strings.isArabic) "رعب" else "Horror"),
+                                        "action" to (if (strings.isArabic) "أكشن" else "Action"),
+                                        "drama" to (if (strings.isArabic) "دراما" else "Drama"),
+                                        "thriller" to (if (strings.isArabic) "إثارة وغموض" else "Thriller"),
+                                        "comedy" to (if (strings.isArabic) "كوميدي" else "Comedy"),
+                                        "sci-fi" to (if (strings.isArabic) "خيال علمي" else "Sci-Fi"),
+                                        "family" to (if (strings.isArabic) "عائلي" else "Family"),
+                                        "romance" to (if (strings.isArabic) "رومانسي" else "Romance"),
+                                        "crime" to (if (strings.isArabic) "جريمة" else "Crime"),
+                                        "documentary" to (if (strings.isArabic) "وثائقي" else "Documentary"),
+                                        "anime" to (if (strings.isArabic) "أنمي" else "Anime"),
+                                    )
+                                    genres.forEach { (gKey, label) ->
+                                        GuidedChip(label, guidedGenre == gKey, RoyalGold, "smart_genre_$gKey") {
+                                            guidedGenre = gKey
+                                        }
+                                    }
+                                }
+
+                                GuidedRow(if (strings.isArabic) "4) الترجمة واللغة" else "4) Translation & Audio") {
+                                    val audios = listOf(
+                                        SmartAudioPreference.ANY to anyLabel,
+                                        SmartAudioPreference.SUBTITLED to (if (strings.isArabic) "مترجم" else "Subtitled"),
+                                        SmartAudioPreference.DUBBED to (if (strings.isArabic) "مدبلج" else "Dubbed"),
+                                        SmartAudioPreference.MULTI_LANG to (if (strings.isArabic) "متعدد اللغات" else "Multi-language"),
+                                        SmartAudioPreference.ORIGINAL to (if (strings.isArabic) "أصلي" else "Original"),
+                                    )
+                                    audios.forEach { (aud, label) ->
+                                        GuidedChip(label, guidedAudio == aud, ElectricSky, "smart_audio_${aud.name.lowercase()}") {
+                                            guidedAudio = aud
+                                        }
+                                    }
+                                }
+
+                                GuidedRow(if (strings.isArabic) "5) السنة والتقييم" else "5) Era & Rating") {
+                                    val eras = listOf(
+                                        SmartEraPreference.ANY to anyLabel,
+                                        SmartEraPreference.RECENT_2024_PLUS to (if (strings.isArabic) "حديث 2024+" else "2024+"),
+                                        SmartEraPreference.YEARS_2020_2023 to "2020–2023",
+                                        SmartEraPreference.CLASSIC_PRE_2020 to (if (strings.isArabic) "كلاسيك" else "Classic"),
+                                        SmartEraPreference.HIGH_RATED to (if (strings.isArabic) "تقييم عالي +7.5" else "Top Rated 7.5+"),
+                                    )
+                                    eras.forEach { (er, label) ->
+                                        GuidedChip(label, guidedEra == er, LiveEmerald, "smart_era_${er.name.lowercase()}") {
+                                            guidedEra = er
+                                        }
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Button(
+                                        onClick = {
+                                            onRunGuidedSearch(currentGuidedPrefs)
+                                            showGuidedPanel = false
+                                        },
+                                        enabled = !aiChatState.isLoading,
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = PlexoCrimson,
+                                            contentColor = Color.White,
+                                        ),
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
+                                            .tvFocusHighlight(RoundedCornerShape(12.dp), borderColor = RoyalGold)
+                                            .testTag("smart_guided_search_go_btn"),
+                                    ) {
+                                        Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = if (strings.isArabic) "اعرض النتائج فوراً" else "Show Results Now",
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            guidedType = null
+                                            guidedOrigin = OriginRegion.ALL
+                                            guidedGenre = "ALL"
+                                            guidedAudio = SmartAudioPreference.ANY
+                                            guidedEra = SmartEraPreference.ANY
+                                        },
                                         border = BorderStroke(1.dp, BorderSubtle),
                                         shape = RoundedCornerShape(12.dp),
                                         modifier = Modifier
                                             .heightIn(min = 48.dp)
-                                            .tvFocusHighlight(RoundedCornerShape(12.dp), borderColor = RoyalGold)
-                                            .testTag("ai_starter_prompt_$idx"),
+                                            .tvFocusHighlight(RoundedCornerShape(12.dp))
+                                            .testTag("smart_guided_reset_btn"),
                                     ) {
-                                        Box(
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                            contentAlignment = Alignment.CenterStart,
-                                        ) {
-                                            Text(
-                                                text = promptText,
-                                                style = MaterialTheme.typography.labelLarge,
-                                                color = TextPrimary,
-                                            )
+                                        Text(if (strings.isArabic) "تصفير" else "Reset", color = TextSecondary)
+                                    }
+                                }
+
+                                if (aiChatState.messages.isEmpty()) {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        starterPrompts.forEachIndexed { idx, promptText ->
+                                            Surface(
+                                                onClick = { onSendPrompt(promptText) },
+                                                color = MidnightSurface,
+                                                border = BorderStroke(1.dp, BorderSubtle),
+                                                shape = RoundedCornerShape(12.dp),
+                                                modifier = Modifier
+                                                    .heightIn(min = 48.dp)
+                                                    .tvFocusHighlight(RoundedCornerShape(12.dp), borderColor = RoyalGold)
+                                                    .testTag("ai_starter_prompt_$idx"),
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                                    contentAlignment = Alignment.CenterStart,
+                                                ) {
+                                                    Text(
+                                                        text = promptText,
+                                                        style = MaterialTheme.typography.labelLarge,
+                                                        color = TextPrimary,
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
                                 }

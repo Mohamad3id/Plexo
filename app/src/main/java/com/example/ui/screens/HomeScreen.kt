@@ -110,6 +110,7 @@ import com.example.data.translation.LocalMetadataTranslator
 import com.example.localization.PlexoStrings
 import com.example.model.AppUpdateInfo
 import com.example.model.FollowedTeam
+import com.example.model.HomeSectionVisibility
 import com.example.model.MediaItem
 import com.example.model.MediaType
 import com.example.model.PlexoProfileMode
@@ -162,6 +163,7 @@ fun HomeScreen(
     onRememberFocusedKey: (String) -> Unit = { cursorState?.lastFocusedKey = it },
     isKidsMode: Boolean = false,
     profileMode: PlexoProfileMode = PlexoProfileMode.ORIGINAL,
+    homeVisibility: HomeSectionVisibility = HomeSectionVisibility(),
     worldSportsEvents: List<WorldSportsEvent> = emptyList(),
     isLoadingSportsEvents: Boolean = false,
     sportsEventsError: Boolean = false,
@@ -497,7 +499,9 @@ fun HomeScreen(
                             .padding(horizontal = horizontalGutter),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        AmbientClockWeatherStrip(modifier = Modifier.fillMaxWidth())
+                        if (homeVisibility.showWeatherClock) {
+                            AmbientClockWeatherStrip(modifier = Modifier.fillMaxWidth())
+                        }
                         ToolsToggleChip(modifier = Modifier.fillMaxWidth())
                     }
                 } else {
@@ -506,10 +510,12 @@ fun HomeScreen(
                             .fillMaxWidth()
                             .padding(horizontal = horizontalGutter),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = if (homeVisibility.showWeatherClock) Arrangement.SpaceBetween else Arrangement.End,
                     ) {
-                        AmbientClockWeatherStrip(modifier = Modifier.weight(1f))
-                        Spacer(modifier = Modifier.width(12.dp))
+                        if (homeVisibility.showWeatherClock) {
+                            AmbientClockWeatherStrip(modifier = Modifier.weight(1f))
+                            Spacer(modifier = Modifier.width(12.dp))
+                        }
                         ToolsToggleChip()
                     }
                 }
@@ -646,7 +652,7 @@ fun HomeScreen(
         }
 
         // Screen-Scaled Quick Section Shortcuts (Proportional to Phone, Tablet, and TV Widths)
-        if (!isSportsMode) {
+        if (!isSportsMode && homeVisibility.showQuickAccess) {
             item(key = "home_quick_access_row") {
                 val quickEntries = remember(strings.isArabic) {
                     listOf(
@@ -757,7 +763,7 @@ fun HomeScreen(
         }
 
         // World Sports Events Hub ("أهم الأحداث الرياضية في العالم") on HomeScreen in Sports Mode
-        if (isSportsMode) {
+        if (isSportsMode && homeVisibility.showSportsQuickNav) {
             item(key = "sports_quick_navigation") {
                 @Composable
                 fun SportsJumpBtn(
@@ -816,7 +822,9 @@ fun HomeScreen(
                     }
                 }
             }
+        }
 
+        if (isSportsMode && homeVisibility.showSportsHub) {
             item(key = "world_sports_hub") {
                 val hasSelectedSportAndDay = selectedSportCategory != null && selectedSportsWindow != null
                 val effectiveTz = weatherInfo?.timezoneId.orEmpty()
@@ -1795,7 +1803,7 @@ fun HomeScreen(
         }
 
         // Theme-Styled Latest Server Additions Showcase with Crystal-Clear Poster, Arabic IMDb Synopsis & Left/Right Switchers
-        if (featuredPool.isNotEmpty()) {
+        if (featuredPool.isNotEmpty() && homeVisibility.showHeroSpotlight) {
             item(key = "theme_hero_spotlight") {
                 val safeIndex = heroIndex.coerceIn(0, featuredPool.lastIndex)
                 val hero = featuredPool[safeIndex]
@@ -2328,7 +2336,7 @@ fun HomeScreen(
         }
 
         // Last Watched ("آخر ما تم مشاهدته")
-        if (watchHistory.isNotEmpty()) {
+        if (watchHistory.isNotEmpty() && homeVisibility.showContinueWatching) {
             item(key = "continue_header") {
                 SectionHeader(title = strings.continueWatching)
             }
@@ -2423,7 +2431,7 @@ fun HomeScreen(
         }
 
         // Split Picked For You — Movies ("اخترنا لك • أفلام")
-        if (pickedMovies.isNotEmpty()) {
+        if (pickedMovies.isNotEmpty() && homeVisibility.showPickedMovies) {
             item(key = "picked_movies_header") {
                 SectionHeader(
                     title = strings.pickedMoviesTitle,
@@ -2458,7 +2466,7 @@ fun HomeScreen(
         }
 
         // Split Picked For You — Series ("اخترنا لك • مسلسلات")
-        if (pickedSeries.isNotEmpty()) {
+        if (pickedSeries.isNotEmpty() && homeVisibility.showPickedSeries) {
             item(key = "picked_series_header") {
                 SectionHeader(
                     title = strings.pickedSeriesTitle,
@@ -2493,7 +2501,7 @@ fun HomeScreen(
         }
 
         // Favorites Row
-        if (favoriteItems.isNotEmpty()) {
+        if (favoriteItems.isNotEmpty() && homeVisibility.showFavorites) {
             item(key = "fav_header") {
                 SectionHeader(
                     title = strings.favoritesTitle,

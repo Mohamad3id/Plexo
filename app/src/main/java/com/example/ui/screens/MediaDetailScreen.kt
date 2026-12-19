@@ -772,7 +772,8 @@ fun MediaDetailScreen(
             itemsIndexed(seasonEpisodes, key = { idx, ep -> "ep_${item.id}_${ep.id}_$idx" }) { idx, ep ->
                 val nextEp = seasonEpisodes.getOrNull(idx + 1)
                 var isEpFocused by remember { mutableStateOf(false) }
-                val isEpHighlighted = isEpFocused || selectedEpisodeId == ep.id
+                var isDlFocused by remember { mutableStateOf(false) }
+                val isEpHighlighted = isEpFocused || isDlFocused || selectedEpisodeId == ep.id
                 val epHistory = watchHistoryMap[ep.id]
                 val epTotalMs = (epHistory?.durationMs ?: 0L).takeIf { it > 0L }
                     ?: (ep.durationMinutes.coerceAtLeast(1) * 60_000L)
@@ -781,31 +782,12 @@ fun MediaDetailScreen(
                 val epPercent = (epProgress * 100f).toInt().coerceIn(0, 100)
                 val isEpWatched = ep.id in watchedIds || (epHistory != null && CategoryOrderHelper.isHistoryEntryWatched(epHistory))
                 val epFocusKey = "ep_${ep.id}"
+                val epDlFocusKey = "ep_dl_${ep.id}"
 
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 5.dp)
-                        .let { if (restoreFocusKey == epFocusKey) it.focusRequester(targetFocusRequester) else it }
-                        .onFocusChanged { focusState ->
-                            val focused = focusState.isFocused || focusState.hasFocus
-                            isEpFocused = focused
-                            if (focused) {
-                                selectedEpisodeId = ep.id
-                                cursorEntry?.selectedSeason = selectedSeason
-                                cursorEntry?.selectedEpisodeId = ep.id
-                                rememberDetailFocus(epFocusKey)
-                            }
-                        }
-                        .tvFocusHighlight(RoundedCornerShape(14.dp), borderColor = LiveEmerald)
-                        .clickable {
-                            selectedEpisodeId = ep.id
-                            cursorEntry?.selectedSeason = selectedSeason
-                            cursorEntry?.selectedEpisodeId = ep.id
-                            rememberDetailFocus(epFocusKey)
-                            launchEpisodeWithPromptCheck(item, ep, nextEp)
-                        }
-                        .testTag("episode_card_${ep.id}"),
+                        .padding(horizontal = 16.dp, vertical = 5.dp),
                     colors = CardDefaults.cardColors(
                         containerColor = if (isEpHighlighted) LiveEmerald.copy(alpha = 0.20f) else ElevatedSlate,
                     ),
@@ -820,95 +802,128 @@ fun MediaDetailScreen(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Box(
+                            Row(
                                 modifier = Modifier
-                                    .width(108.dp)
-                                    .height(64.dp)
-                                    .clip(RoundedCornerShape(8.dp)),
-                            ) {
-                                AsyncImage(
-                                    model = ep.stillUrl.ifBlank { item.posterUrl },
-                                    contentDescription = ep.title,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                                if (isEpWatched) {
-                                    Surface(
-                                        color = LiveEmerald,
-                                        shape = CircleShape,
-                                        modifier = Modifier
-                                            .align(Alignment.BottomEnd)
-                                            .padding(4.dp)
-                                            .testTag("episode_watched_badge_${ep.id}"),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.CheckCircle,
-                                            contentDescription = strings.watchedBadgeLabel,
-                                            tint = ObsidianBlack,
-                                            modifier = Modifier
-                                                .padding(2.dp)
-                                                .size(14.dp),
-                                        )
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .let { if (restoreFocusKey == epFocusKey) it.focusRequester(targetFocusRequester) else it }
+                                    .onFocusChanged { focusState ->
+                                        val focused = focusState.isFocused || focusState.hasFocus
+                                        isEpFocused = focused
+                                        if (focused) {
+                                            selectedEpisodeId = ep.id
+                                            cursorEntry?.selectedSeason = selectedSeason
+                                            cursorEntry?.selectedEpisodeId = ep.id
+                                            rememberDetailFocus(epFocusKey)
+                                        }
                                     }
-                                }
-                            }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    .tvFocusHighlight(RoundedCornerShape(10.dp), borderColor = LiveEmerald)
+                                    .clickable {
+                                        selectedEpisodeId = ep.id
+                                        cursorEntry?.selectedSeason = selectedSeason
+                                        cursorEntry?.selectedEpisodeId = ep.id
+                                        rememberDetailFocus(epFocusKey)
+                                        launchEpisodeWithPromptCheck(item, ep, nextEp)
+                                    }
+                                    .padding(end = 6.dp)
+                                    .testTag("episode_card_${ep.id}"),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(108.dp)
+                                        .height(64.dp)
+                                        .clip(RoundedCornerShape(8.dp)),
                                 ) {
-                                    Text(
-                                        text = ep.title,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = if (isEpHighlighted) LiveEmerald else TextPrimary,
-                                        fontWeight = if (isEpHighlighted) FontWeight.Bold else FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f, fill = false),
+                                    AsyncImage(
+                                        model = ep.stillUrl.ifBlank { item.posterUrl },
+                                        contentDescription = ep.title,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize(),
                                     )
                                     if (isEpWatched) {
                                         Surface(
-                                            color = LiveEmerald.copy(alpha = 0.2f),
-                                            border = BorderStroke(1.dp, LiveEmerald.copy(alpha = 0.7f)),
-                                            shape = RoundedCornerShape(6.dp),
-                                        ) {
-                                            Text(
-                                                text = strings.watchedBadgeLabel,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = LiveEmerald,
-                                                fontWeight = FontWeight.Bold,
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
-                                            )
-                                        }
-                                    }
-                                    if (isEpHighlighted) {
-                                        Surface(
                                             color = LiveEmerald,
-                                            shape = RoundedCornerShape(6.dp),
+                                            shape = CircleShape,
+                                            modifier = Modifier
+                                                .align(Alignment.BottomEnd)
+                                                .padding(4.dp)
+                                                .testTag("episode_watched_badge_${ep.id}"),
                                         ) {
-                                            Text(
-                                                text = strings.selectedEpisodeBadge,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = ObsidianBlack,
-                                                fontWeight = FontWeight.Bold,
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                            Icon(
+                                                imageVector = Icons.Default.CheckCircle,
+                                                contentDescription = strings.watchedBadgeLabel,
+                                                tint = ObsidianBlack,
+                                                modifier = Modifier
+                                                    .padding(2.dp)
+                                                    .size(14.dp),
                                             )
                                         }
                                     }
                                 }
-                                val epSummary = ep.overview.ifBlank {
-                                    if (strings.isArabic) "الحلقة ${ep.episodeNumber} • ${ep.durationMinutes} دقيقة"
-                                    else "Episode ${ep.episodeNumber} • ${ep.durationMinutes}m"
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(
+                                            text = ep.title,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = if (isEpHighlighted) LiveEmerald else TextPrimary,
+                                            fontWeight = if (isEpHighlighted) FontWeight.Bold else FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false),
+                                        )
+                                        if (isEpWatched) {
+                                            Surface(
+                                                color = LiveEmerald.copy(alpha = 0.2f),
+                                                border = BorderStroke(1.dp, LiveEmerald.copy(alpha = 0.7f)),
+                                                shape = RoundedCornerShape(6.dp),
+                                            ) {
+                                                Text(
+                                                    text = strings.watchedBadgeLabel,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = LiveEmerald,
+                                                    fontWeight = FontWeight.Bold,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                                )
+                                            }
+                                        }
+                                        if (isEpHighlighted) {
+                                            Surface(
+                                                color = LiveEmerald,
+                                                shape = RoundedCornerShape(6.dp),
+                                            ) {
+                                                Text(
+                                                    text = strings.selectedEpisodeBadge,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = ObsidianBlack,
+                                                    fontWeight = FontWeight.Bold,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                    val epSummary = ep.overview.ifBlank {
+                                        if (strings.isArabic) "الحلقة ${ep.episodeNumber} • ${ep.durationMinutes} دقيقة"
+                                        else "Episode ${ep.episodeNumber} • ${ep.durationMinutes}m"
+                                    }
+                                    Text(epSummary, style = MaterialTheme.typography.bodySmall, color = TextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 }
-                                Text(epSummary, style = MaterialTheme.typography.bodySmall, color = TextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
+                            Spacer(modifier = Modifier.width(6.dp))
                             val epDl = downloadsByMediaId[ep.id]
                             val epDlStatus = epDl?.let { dl ->
                                 DownloadStatus.entries.firstOrNull { it.name == dl.status }
                             }
                             IconButton(
                                 onClick = {
+                                    selectedEpisodeId = ep.id
+                                    cursorEntry?.selectedSeason = selectedSeason
+                                    cursorEntry?.selectedEpisodeId = ep.id
+                                    rememberDetailFocus(epDlFocusKey)
                                     when {
                                         ep.streamUrl.isBlank() -> {
                                             Toast.makeText(context, strings.downloadMissingUrlMsg, Toast.LENGTH_SHORT).show()
@@ -916,7 +931,7 @@ fun MediaDetailScreen(
                                         epDlStatus == DownloadStatus.COMPLETED -> {
                                             Toast.makeText(context, strings.downloadCompletedMsg, Toast.LENGTH_SHORT).show()
                                         }
-                                        epDlStatus == DownloadStatus.DOWNLOADING -> {
+                                        epDlStatus == DownloadStatus.DOWNLOADING || epDlStatus == DownloadStatus.QUEUED -> {
                                             Toast.makeText(context, strings.downloadInProgressMsg, Toast.LENGTH_SHORT).show()
                                         }
                                         else -> {
@@ -927,11 +942,22 @@ fun MediaDetailScreen(
                                 },
                                 modifier = Modifier
                                     .size(48.dp)
+                                    .let { if (restoreFocusKey == epDlFocusKey) it.focusRequester(targetFocusRequester) else it }
+                                    .onFocusChanged { focusState ->
+                                        val focused = focusState.isFocused || focusState.hasFocus
+                                        isDlFocused = focused
+                                        if (focused) {
+                                            selectedEpisodeId = ep.id
+                                            cursorEntry?.selectedSeason = selectedSeason
+                                            cursorEntry?.selectedEpisodeId = ep.id
+                                            rememberDetailFocus(epDlFocusKey)
+                                        }
+                                    }
                                     .tvFocusHighlight(CircleShape, borderColor = LiveEmerald)
                                     .testTag("episode_download_${ep.id}"),
                             ) {
                                 when (epDlStatus) {
-                                    DownloadStatus.DOWNLOADING -> {
+                                    DownloadStatus.DOWNLOADING, DownloadStatus.QUEUED -> {
                                         if (epDl.totalBytes > 0L) {
                                             CircularProgressIndicator(
                                                 progress = { (epDl.downloadedBytes.toFloat() / epDl.totalBytes).coerceIn(0f, 1f) },
@@ -950,7 +976,7 @@ fun MediaDetailScreen(
                                     }
                                     DownloadStatus.COMPLETED -> Icon(Icons.Default.OfflinePin, contentDescription = strings.downloadStatusCompleted, tint = LiveEmerald)
                                     DownloadStatus.FAILED -> Icon(Icons.Default.Refresh, contentDescription = strings.downloadRetryAction, tint = RoyalGold)
-                                    else -> Icon(Icons.Default.Download, contentDescription = strings.downloadOffline, tint = LiveEmerald)
+                                    else -> Icon(Icons.Default.Download, contentDescription = strings.downloadOffline, tint = if (isDlFocused) RoyalGold else LiveEmerald)
                                 }
                             }
                         }

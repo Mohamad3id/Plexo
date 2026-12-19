@@ -293,6 +293,7 @@ fun PlexoRootApp(
     val screensaverEnabled by viewModel.screensaverEnabled.collectAsStateWithLifecycle()
     val screensaverIdleSeconds by viewModel.screensaverIdleSeconds.collectAsStateWithLifecycle()
     val screensaverSlideSeconds by viewModel.screensaverSlideSeconds.collectAsStateWithLifecycle()
+    val homeVisibility by viewModel.homeVisibility.collectAsStateWithLifecycle()
     val lastLiveChannelId by viewModel.lastLiveChannelId.collectAsStateWithLifecycle()
     val lastLiveCategory by viewModel.lastLiveCategory.collectAsStateWithLifecycle()
     val lastMovieCategory by viewModel.lastMovieCategory.collectAsStateWithLifecycle()
@@ -761,6 +762,14 @@ fun PlexoRootApp(
         }
     }
 
+    LaunchedEffect(latestCatalogShowcase, strings.isArabic, screensaverSlideSeconds) {
+        viewModel.syncDreamScreensaverCache(
+            items = latestCatalogShowcase,
+            isArabic = strings.isArabic,
+            slideSeconds = screensaverSlideSeconds,
+        )
+    }
+
     val screensaverEligible = isAppStartupReady &&
         screensaverEnabled &&
         activeServerId != null &&
@@ -1079,12 +1088,14 @@ fun PlexoRootApp(
                         screensaverEnabled = screensaverEnabled,
                         screensaverIdleSeconds = screensaverIdleSeconds,
                         screensaverSlideSeconds = screensaverSlideSeconds,
+                        homeVisibility = homeVisibility,
                         cursorState = settingsCursorState,
                         onCheckForAppUpdate = { viewModel.checkForAppUpdate(manual = true) },
                         onOpenAppUpdateDialog = viewModel::openAppUpdateDialog,
                         onSetScreensaverEnabled = viewModel::setScreensaverEnabled,
                         onSetScreensaverIdleSeconds = viewModel::setScreensaverIdleSeconds,
                         onSetScreensaverSlideSeconds = viewModel::setScreensaverSlideSeconds,
+                        onUpdateHomeVisibility = viewModel::setHomeVisibility,
                         onPreviewScreensaver = {
                             val previewPool = latestCatalogShowcase.ifEmpty { unlockedVisibleCatalog }
                             if (previewPool.isNotEmpty()) {
@@ -1220,6 +1231,7 @@ fun PlexoRootApp(
                         cursorState = searchCursorState,
                         aiChatState = aiSearchChatState,
                         onSendAiMessage = viewModel::sendAiSearchMessage,
+                        onRunGuidedSmartSearch = viewModel::runGuidedSmartSearch,
                         onResetAiChat = viewModel::resetAiSearchChat,
                         voiceSearchTriggerNonce = voiceSearchTriggerNonce,
                         onWarmUpActors = { viewModel.warmUpVodActorsForSearch() },
@@ -1596,6 +1608,7 @@ fun PlexoRootApp(
                                         cursorState = homeCursorState,
                                         isKidsMode = isKids,
                                         profileMode = activeProfileMode,
+                                        homeVisibility = homeVisibility,
                                         worldSportsEvents = worldSportsEvents,
                                         isLoadingSportsEvents = isLoadingSportsEvents,
                                         sportsEventsError = sportsEventsError,

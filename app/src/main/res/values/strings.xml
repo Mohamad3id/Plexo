@@ -3,4 +3,5 @@
     <string name="notification_channel_id">plexo_new_releases</string>
     <string name="notification_channel_name">New Releases &amp; Episodes</string>
     <string name="notification_channel_desc">Alerts when new movies or series episodes arrive on your server</string>
+    <string name="dream_service_label">Plexo Cinema Screensaver</string>
 </resources>

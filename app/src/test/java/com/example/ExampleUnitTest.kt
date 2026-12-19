@@ -2539,5 +2539,92 @@ class ExampleUnitTest {
         assertTrue(state.useAiChatMode)
         assertNull(state.selectedMediaTypeFilter)
     }
-}
 
+    @Test
+    fun guidedSmartSearch_parsesPreferencesAndFiltersInstantly() = runBlocking {
+        val parsed = com.example.ai.ServerSmartAiRepository.parseSmartPreferences(
+            "اريد مشاهدة فيلم تركي رعب مترجم لا يهم السنة",
+        )
+        assertEquals(MediaType.MOVIE, parsed.mediaType)
+        assertEquals(OriginRegion.TURKISH, parsed.origin)
+        assertEquals("horror", parsed.genre)
+        assertEquals(com.example.ai.SmartAudioPreference.SUBTITLED, parsed.audio)
+        assertEquals(com.example.ai.SmartEraPreference.ANY, parsed.era)
+
+        val multi = com.example.ai.ServerSmartAiRepository.parseSmartPreferences(
+            "مسلسل اسيوي اكشن متعدد اللغات",
+        )
+        assertEquals(MediaType.SERIES, multi.mediaType)
+        assertEquals(OriginRegion.ASIAN, multi.origin)
+        assertEquals("action", multi.genre)
+        assertEquals(com.example.ai.SmartAudioPreference.MULTI_LANG, multi.audio)
+
+        val catalog = listOf(
+            sampleItem(
+                id = "m_tr_hor",
+                title = "Dabbe Horror Subtitled",
+                category = "افلام تركية رعب مترجمة",
+                type = MediaType.MOVIE,
+                genres = listOf("Horror"),
+                year = 2024,
+                rating = 7.9,
+            ).copy(subtitleLanguages = listOf("ar")),
+            sampleItem(
+                id = "m_ar_com",
+                title = "فيلم كوميدي مصري",
+                category = "افلام عربية",
+                type = MediaType.MOVIE,
+                genres = listOf("Comedy"),
+                year = 2025,
+                rating = 8.1,
+            ),
+            sampleItem(
+                id = "s_kr_act",
+                title = "Korean Action Multi",
+                category = "مسلسلات كورية اكشن",
+                type = MediaType.SERIES,
+                genres = listOf("Action"),
+                year = 2023,
+                rating = 8.6,
+            ).copy(audioLanguages = listOf("ko", "ar")),
+        )
+
+        val result = com.example.ai.GeminiMovieSearchService.searchWithPreferences(
+            prefs = com.example.ai.SmartSearchPreferences(
+                mediaType = MediaType.MOVIE,
+                origin = OriginRegion.TURKISH,
+                genre = "horror",
+                audio = com.example.ai.SmartAudioPreference.SUBTITLED,
+                era = com.example.ai.SmartEraPreference.ANY,
+            ),
+            catalog = catalog,
+            isArabic = true,
+        )
+        assertEquals(1, result.directMatches.size)
+        assertEquals("m_tr_hor", result.directMatches.first().matchedCatalogItem?.id)
+        assertEquals(1, result.recommendations.size)
+    }
+
+    @Test
+    fun homeSectionVisibility_defaultsAndSerializationRoundTrip() {
+        val defaults = com.example.model.HomeSectionVisibility()
+        assertEquals(com.example.model.HomeSectionVisibility.TOTAL_SECTIONS, defaults.enabledCount())
+
+        val customized = defaults.copy(
+            showWeatherClock = false,
+            showFavorites = false,
+            showSportsQuickNav = false,
+        )
+        assertEquals(com.example.model.HomeSectionVisibility.TOTAL_SECTIONS - 3, customized.enabledCount())
+
+        val encoded = kotlinx.serialization.json.Json.encodeToString(
+            com.example.model.HomeSectionVisibility.serializer(),
+            customized,
+        )
+        val decoded = kotlinx.serialization.json.Json.decodeFromString(
+            com.example.model.HomeSectionVisibility.serializer(),
+            encoded,
+        )
+        assertEquals(customized, decoded)
+    }
+}

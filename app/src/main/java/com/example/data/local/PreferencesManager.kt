@@ -17,6 +17,7 @@ import com.example.data.sync.ControlPanelDeviceBinding
 import com.example.data.sync.ControlPanelService
 import com.example.model.AppLanguage
 import com.example.model.FollowedTeam
+import com.example.model.HomeSectionVisibility
 import com.example.model.PlayerEngineMode
 import com.example.model.PlexoAppTheme
 import com.example.model.RemoteColorAction
@@ -76,6 +77,7 @@ class PreferencesManager(private val context: Context) {
         val DELIVERED_ADMIN_MSG_IDS_CSV = stringPreferencesKey("delivered_admin_msg_ids_csv")
         val ADMIN_MESSAGES_HISTORY_JSON = stringPreferencesKey("admin_messages_history_json")
         val STANDARD_PICTURE_PRESET_DEFAULT_V1 = booleanPreferencesKey("standard_picture_preset_default_v1")
+        val HOME_VISIBILITY_JSON = stringPreferencesKey("home_visibility_json")
     }
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -209,6 +211,12 @@ class PreferencesManager(private val context: Context) {
 
     val screensaverSlideSeconds: Flow<Int> = context.dataStore.data.map { prefs ->
         (prefs[Keys.SCREENSAVER_SLIDE_SECONDS] ?: 8).coerceIn(4, 60)
+    }
+
+    val homeVisibility: Flow<HomeSectionVisibility> = context.dataStore.data.map { prefs ->
+        val raw = prefs[Keys.HOME_VISIBILITY_JSON].orEmpty()
+        if (raw.isBlank()) HomeSectionVisibility()
+        else runCatching { json.decodeFromString<HomeSectionVisibility>(raw) }.getOrDefault(HomeSectionVisibility())
     }
 
     val serverUpdateInterval: Flow<ServerUpdateInterval> = context.dataStore.data.map { prefs ->
@@ -492,6 +500,12 @@ class PreferencesManager(private val context: Context) {
     suspend fun setScreensaverSlideSeconds(seconds: Int) {
         context.dataStore.edit { prefs ->
             prefs[Keys.SCREENSAVER_SLIDE_SECONDS] = seconds.coerceIn(4, 60)
+        }
+    }
+
+    suspend fun setHomeVisibility(config: HomeSectionVisibility) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.HOME_VISIBILITY_JSON] = json.encodeToString(config)
         }
     }
 

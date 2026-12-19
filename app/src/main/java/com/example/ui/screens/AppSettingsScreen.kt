@@ -37,7 +37,11 @@ import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
+import android.content.Intent
+import android.provider.Settings
+import android.widget.Toast
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Language
@@ -96,6 +100,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -107,6 +112,7 @@ import com.example.localization.PlexoStrings
 import com.example.model.AppLanguage
 import com.example.model.AppUpdateInfo
 import com.example.model.CategoryOrderHelper
+import com.example.model.HomeSectionVisibility
 import com.example.model.MediaItem
 import com.example.model.MediaType
 import com.example.model.PicturePreset
@@ -143,6 +149,7 @@ import com.example.ui.theme.VibrantViolet
 
 private enum class SettingsSection {
     ACCOUNT,
+    HOME,
     PICTURE,
     AUDIO,
     PLAYER,
@@ -184,6 +191,7 @@ fun AppSettingsScreen(
     screensaverEnabled: Boolean = true,
     screensaverIdleSeconds: Int = 120,
     screensaverSlideSeconds: Int = 8,
+    homeVisibility: HomeSectionVisibility = HomeSectionVisibility(),
     cursorState: SettingsCursorState = remember { SettingsCursorState() },
     onCheckForAppUpdate: () -> Unit = {},
     onOpenAppUpdateDialog: () -> Unit = {},
@@ -191,6 +199,7 @@ fun AppSettingsScreen(
     onSetScreensaverIdleSeconds: (Int) -> Unit = {},
     onSetScreensaverSlideSeconds: (Int) -> Unit = {},
     onPreviewScreensaver: () -> Unit = {},
+    onUpdateHomeVisibility: (HomeSectionVisibility) -> Unit = {},
     onBack: () -> Unit,
     onOpenProfileSwitcher: () -> Unit,
     onOpenProfileDetails: () -> Unit,
@@ -276,10 +285,12 @@ fun AppSettingsScreen(
             .distinct()
     }
 
+    val context = LocalContext.current
     val sectionTitle: (SettingsSection?) -> String = { sec ->
         when (sec) {
             null -> strings.appSettingsTitle
             SettingsSection.ACCOUNT -> strings.settingsCategoryAccount
+            SettingsSection.HOME -> strings.settingsCategoryHome
             SettingsSection.PICTURE -> strings.settingsCategoryPicture
             SettingsSection.AUDIO -> strings.settingsCategoryAudio
             SettingsSection.PLAYER -> strings.settingsCategoryPlayer
@@ -371,6 +382,7 @@ fun AppSettingsScreen(
                 activeThemeSpec,
                 lockedCategories,
                 appUpdateInfo,
+                homeVisibility,
                 crimsonAccent,
                 goldAccent,
                 emeraldAccent,
@@ -385,6 +397,15 @@ fun AppSettingsScreen(
                             strings.settingsCategoryAccount,
                             activeProfile?.name ?: "Plexo Viewer",
                             crimsonAccent,
+                        ),
+                    ),
+                    Triple(
+                        SettingsSection.HOME,
+                        Icons.Default.Home,
+                        Triple(
+                            strings.settingsCategoryHome,
+                            "${homeVisibility.enabledCount()} / ${HomeSectionVisibility.TOTAL_SECTIONS}",
+                            emeraldAccent,
                         ),
                     ),
                     Triple(
@@ -590,6 +611,165 @@ fun AppSettingsScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            // 0. Home Page Visibility Customization
+            if (activeSection == SettingsSection.HOME) {
+            item(key = "settings_home_visibility") {
+                @Composable
+                fun HomeVisibilityRow(
+                    title: String,
+                    subtitle: String,
+                    checked: Boolean,
+                    tag: String,
+                    onToggle: (Boolean) -> Unit,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(ElevatedSlate.copy(alpha = 0.7f))
+                            .clickable { onToggle(!checked) }
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = TextPrimary,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = subtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary,
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Switch(
+                            checked = checked,
+                            onCheckedChange = onToggle,
+                            colors = SwitchDefaults.colors(checkedTrackColor = LiveEmerald),
+                            modifier = Modifier
+                                .tvFocusHighlight(RoundedCornerShape(16.dp))
+                                .testTag(tag),
+                        )
+                    }
+                }
+
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MidnightSurface),
+                    border = BorderStroke(1.dp, LiveEmerald.copy(alpha = 0.45f)),
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.testTag("settings_home_visibility_card"),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Home, contentDescription = null, tint = LiveEmerald)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column {
+                                Text(
+                                    text = strings.settingsCategoryHome,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = TextPrimary,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Text(
+                                    text = strings.settingsHomeSubtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextSecondary,
+                                )
+                            }
+                        }
+
+                        HorizontalDivider(color = BorderSubtle)
+
+                        HomeVisibilityRow(
+                            title = strings.homeToggleWeatherClock,
+                            subtitle = strings.homeToggleWeatherClockDesc,
+                            checked = homeVisibility.showWeatherClock,
+                            tag = "home_toggle_weather_clock",
+                        ) { onUpdateHomeVisibility(homeVisibility.copy(showWeatherClock = it)) }
+
+                        HomeVisibilityRow(
+                            title = strings.homeToggleQuickAccess,
+                            subtitle = strings.homeToggleQuickAccessDesc,
+                            checked = homeVisibility.showQuickAccess,
+                            tag = "home_toggle_quick_access",
+                        ) { onUpdateHomeVisibility(homeVisibility.copy(showQuickAccess = it)) }
+
+                        HomeVisibilityRow(
+                            title = strings.homeToggleHeroSpotlight,
+                            subtitle = strings.homeToggleHeroSpotlightDesc,
+                            checked = homeVisibility.showHeroSpotlight,
+                            tag = "home_toggle_hero_spotlight",
+                        ) { onUpdateHomeVisibility(homeVisibility.copy(showHeroSpotlight = it)) }
+
+                        HomeVisibilityRow(
+                            title = strings.homeToggleContinueWatching,
+                            subtitle = strings.homeToggleContinueWatchingDesc,
+                            checked = homeVisibility.showContinueWatching,
+                            tag = "home_toggle_continue_watching",
+                        ) { onUpdateHomeVisibility(homeVisibility.copy(showContinueWatching = it)) }
+
+                        HomeVisibilityRow(
+                            title = strings.homeTogglePickedMovies,
+                            subtitle = strings.homeTogglePickedMoviesDesc,
+                            checked = homeVisibility.showPickedMovies,
+                            tag = "home_toggle_picked_movies",
+                        ) { onUpdateHomeVisibility(homeVisibility.copy(showPickedMovies = it)) }
+
+                        HomeVisibilityRow(
+                            title = strings.homeTogglePickedSeries,
+                            subtitle = strings.homeTogglePickedSeriesDesc,
+                            checked = homeVisibility.showPickedSeries,
+                            tag = "home_toggle_picked_series",
+                        ) { onUpdateHomeVisibility(homeVisibility.copy(showPickedSeries = it)) }
+
+                        HomeVisibilityRow(
+                            title = strings.homeToggleFavorites,
+                            subtitle = strings.homeToggleFavoritesDesc,
+                            checked = homeVisibility.showFavorites,
+                            tag = "home_toggle_favorites",
+                        ) { onUpdateHomeVisibility(homeVisibility.copy(showFavorites = it)) }
+
+                        HomeVisibilityRow(
+                            title = strings.homeToggleSportsHub,
+                            subtitle = strings.homeToggleSportsHubDesc,
+                            checked = homeVisibility.showSportsHub,
+                            tag = "home_toggle_sports_hub",
+                        ) { onUpdateHomeVisibility(homeVisibility.copy(showSportsHub = it)) }
+
+                        HomeVisibilityRow(
+                            title = strings.homeToggleSportsQuickNav,
+                            subtitle = strings.homeToggleSportsQuickNavDesc,
+                            checked = homeVisibility.showSportsQuickNav,
+                            tag = "home_toggle_sports_quick_nav",
+                        ) { onUpdateHomeVisibility(homeVisibility.copy(showSportsQuickNav = it)) }
+
+                        Spacer(modifier = Modifier.height(4.dp))
+
+                        OutlinedButton(
+                            onClick = { onUpdateHomeVisibility(HomeSectionVisibility()) },
+                            border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.7f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .tvFocusHighlight(RoundedCornerShape(24.dp))
+                                .testTag("home_visibility_reset_btn"),
+                        ) {
+                            Icon(Icons.Default.RestartAlt, contentDescription = null, tint = RoyalGold)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(strings.homeVisibilityResetAction, color = RoyalGold, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+            }
+
             // 1. Account & Profiles + Phone QR Pairing
             if (activeSection == SettingsSection.ACCOUNT) {
             item(key = "settings_profiles") {
@@ -1314,6 +1494,47 @@ fun AppSettingsScreen(
                             Icon(Icons.Default.PlayArrow, contentDescription = null, tint = RoyalGold)
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(strings.screensaverPreviewAction, color = RoyalGold, fontWeight = FontWeight.Bold)
+                        }
+
+                        HorizontalDivider(color = BorderSubtle)
+
+                        Text(
+                            text = strings.screensaverGoogleTvHint,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary,
+                        )
+                        Button(
+                            onClick = {
+                                val openedDream = runCatching {
+                                    context.startActivity(
+                                        Intent(Settings.ACTION_DREAM_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                    )
+                                }.isSuccess
+                                if (!openedDream) {
+                                    val openedDisplay = runCatching {
+                                        context.startActivity(
+                                            Intent(Settings.ACTION_DISPLAY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                        )
+                                    }.isSuccess
+                                    if (!openedDisplay) {
+                                        Toast.makeText(context, strings.screensaverGoogleTvUnavailable, Toast.LENGTH_LONG).show()
+                                    }
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ElectricSky,
+                                contentColor = ObsidianBlack,
+                            ),
+                            shape = RoundedCornerShape(24.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .tvFocusHighlight(RoundedCornerShape(24.dp), borderColor = RoyalGold)
+                                .testTag("screensaver_google_tv_settings_btn"),
+                        ) {
+                            Icon(Icons.Default.Tv, contentDescription = null)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(strings.screensaverGoogleTvBtn, fontWeight = FontWeight.Bold)
                         }
                     }
                 }

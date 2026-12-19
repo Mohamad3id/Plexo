@@ -475,6 +475,34 @@ class PlexoStrings(
     val adminAlertsSectionTitle: String = if (isArabic) "📣 رسائل وإشعارات الإدارة" else "📣 Admin Messages & Alerts"
     val dismissAlertAction: String = if (isArabic) "حسناً" else "Dismiss"
 
+    // Home Page customization settings
+    val settingsCategoryHome: String = if (isArabic) "الصفحة الرئيسية" else "Home Page"
+    val settingsHomeSubtitle: String = if (isArabic) "اختر ما تريد إظهاره أو إخفاءه في الشاشة الرئيسية" else "Choose which sections to show or hide on Home"
+    val homeToggleWeatherClock: String = if (isArabic) "الساعة والطقس" else "Clock & Weather"
+    val homeToggleWeatherClockDesc: String = if (isArabic) "عرض الوقت والتاريخ وحالة الطقس أعلى الرئيسية" else "Show live clock, date, and weather at top"
+    val homeToggleQuickAccess: String = if (isArabic) "اختصارات الأقسام السريعة" else "Quick Section Shortcuts"
+    val homeToggleQuickAccessDesc: String = if (isArabic) "أزرار البث والأفلام والمسلسلات والمفضلة والبحث" else "Live TV, Movies, Series, Favorites, and Search tiles"
+    val homeToggleHeroSpotlight: String = if (isArabic) "العرض المميز (أحدث الإضافات)" else "Featured Showcase (Latest Added)"
+    val homeToggleHeroSpotlightDesc: String = if (isArabic) "البانر السينمائي الكبير مع القصة والتقييم" else "Large cinematic banner with synopsis & rating"
+    val homeToggleContinueWatching: String = if (isArabic) "متابعة المشاهدة" else "Continue Watching"
+    val homeToggleContinueWatchingDesc: String = if (isArabic) "آخر الأفلام والمسلسلات التي شاهدتها" else "Recently watched movies and episodes"
+    val homeTogglePickedMovies: String = if (isArabic) "أفلام مختارة لك" else "Picked Movies"
+    val homeTogglePickedMoviesDesc: String = if (isArabic) "صف الأفلام المقترحة في الصفحة الرئيسية" else "Recommended movies row on Home"
+    val homeTogglePickedSeries: String = if (isArabic) "مسلسلات مختارة لك" else "Picked Series"
+    val homeTogglePickedSeriesDesc: String = if (isArabic) "صف المسلسلات المقترحة في الصفحة الرئيسية" else "Recommended series row on Home"
+    val homeToggleFavorites: String = if (isArabic) "المفضلة" else "Favorites Row"
+    val homeToggleFavoritesDesc: String = if (isArabic) "عرض القنوات والأعمال المفضلة في الرئيسية" else "Show pinned favorite channels and titles"
+    val homeToggleSportsHub: String = if (isArabic) "مركز الرياضة والمباريات" else "World Sports Hub"
+    val homeToggleSportsHubDesc: String = if (isArabic) "قسم اختيار الرياضة واليوم والمباريات" else "Sports & day picker and live matches hub"
+    val homeToggleSportsQuickNav: String = if (isArabic) "اختصارات وضع الرياضة" else "Sports Mode Quick Buttons"
+    val homeToggleSportsQuickNavDesc: String = if (isArabic) "أزرار الانتقال السريع للبث والأفلام في وضع الرياضة" else "Quick jump buttons inside Sports Mode"
+    val homeVisibilityResetAction: String = if (isArabic) "إعادة إظهار جميع الأقسام" else "Reset All Sections Visible"
+
+    // Google TV DreamService screensaver
+    val screensaverGoogleTvBtn: String = if (isArabic) "📺 تفعيل كشاشة توقف Google TV" else "📺 Set as Google TV Screensaver"
+    val screensaverGoogleTvHint: String = if (isArabic) "اختر «Plexo» من إعدادات شاشة التوقف في النظام لتعمل تلقائياً على شاشات Google TV و Android TV" else "Select \"Plexo\" in system screensaver settings to run automatically on Google TV / Android TV"
+    val screensaverGoogleTvUnavailable: String = if (isArabic) "إعدادات شاشة التوقف غير متاحة على هذا الجهاز؛ يمكنك استخدام شاشة التوقف المدمجة أعلاه." else "System screensaver settings unavailable on this device; use the built-in screensaver above."
+
     override fun equals(other: Any?): Boolean =
         this === other || (other is PlexoStrings && other.isArabic == isArabic)
 

@@ -378,3 +378,31 @@ enum class ServerUpdateInterval(val hours: Int) {
     EVERY_24_HOURS(24),
 }
 
+@kotlinx.serialization.Serializable
+data class HomeSectionVisibility(
+    val showWeatherClock: Boolean = true,
+    val showQuickAccess: Boolean = true,
+    val showHeroSpotlight: Boolean = true,
+    val showContinueWatching: Boolean = true,
+    val showPickedMovies: Boolean = true,
+    val showPickedSeries: Boolean = true,
+    val showFavorites: Boolean = true,
+    val showSportsHub: Boolean = true,
+    val showSportsQuickNav: Boolean = true,
+) {
+    fun enabledCount(): Int = listOf(
+        showWeatherClock,
+        showQuickAccess,
+        showHeroSpotlight,
+        showContinueWatching,
+        showPickedMovies,
+        showPickedSeries,
+        showFavorites,
+        showSportsHub,
+        showSportsQuickNav,
+    ).count { it }
+
+    companion object {
+        const val TOTAL_SECTIONS = 9
+    }
+}

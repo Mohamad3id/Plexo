@@ -11,6 +11,7 @@ import com.example.BuildConfig
 import com.example.ai.AiConversationTurn
 import com.example.ai.GeminiMatchedRecommendation
 import com.example.ai.GeminiMovieSearchService
+import com.example.ai.SmartSearchPreferences
 import com.example.data.PlexoRepository
 import com.example.data.local.EpisodeEntity
 import com.example.data.local.OfflineDownloadEntity
@@ -45,10 +46,13 @@ import com.example.model.ChannelEpgSummary
 import com.example.model.EpgProgram
 import com.example.model.EpisodeItem
 import com.example.model.FollowedTeam
+import com.example.model.HomeSectionVisibility
 import com.example.model.MediaItem
 import com.example.model.MediaType
 import com.example.model.PersonCredits
 import com.example.model.PicturePreset
+import com.example.screensaver.DreamSlideEntry
+import com.example.screensaver.PlexoDreamCache
 import com.example.model.PlaybackConfig
 import com.example.model.PlayerEngineMode
 import com.example.model.PlexoAppTheme
@@ -199,6 +203,9 @@ class PlexoViewModel @JvmOverloads constructor(
 
     val screensaverSlideSeconds: StateFlow<Int> = repository.prefs.screensaverSlideSeconds
         .stateIn(viewModelScope, SharingStarted.Eagerly, 8)
+
+    val homeVisibility: StateFlow<HomeSectionVisibility> = repository.prefs.homeVisibility
+        .stateIn(viewModelScope, SharingStarted.Eagerly, HomeSectionVisibility())
 
     val lastLiveChannelId: StateFlow<String?> = repository.prefs.lastLiveChannelId
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
@@ -2103,8 +2110,39 @@ class PlexoViewModel @JvmOverloads constructor(
     }
 
     fun setScreensaverSlideSeconds(seconds: Int) {
+        PlexoDreamCache.saveSlideSeconds(getApplication(), seconds)
         viewModelScope.launch {
             repository.prefs.setScreensaverSlideSeconds(seconds)
+        }
+    }
+
+    fun setHomeVisibility(config: HomeSectionVisibility) {
+        viewModelScope.launch {
+            repository.prefs.setHomeVisibility(config)
+        }
+    }
+
+    fun syncDreamScreensaverCache(items: List<MediaItem>, isArabic: Boolean, slideSeconds: Int) {
+        viewModelScope.launch(Dispatchers.Default) {
+            PlexoDreamCache.saveSlideSeconds(getApplication(), slideSeconds)
+            if (items.isNotEmpty()) {
+                val entries = items
+                    .filter { it.backdropUrl.isNotBlank() || it.posterUrl.isNotBlank() }
+                    .take(16)
+                    .map { item ->
+                        val metaParts = buildList {
+                            if (item.year > 1900) add(item.year.toString())
+                            if (item.rating > 0.0) add("★ ${String.format(java.util.Locale.US, "%.1f", item.rating)}")
+                            if (item.categoryName.isNotBlank()) add(item.categoryName)
+                        }
+                        DreamSlideEntry(
+                            title = item.title.ifBlank { item.originalTitle },
+                            subtitle = metaParts.joinToString(" • "),
+                            imageUrl = item.backdropUrl.ifBlank { item.posterUrl },
+                        )
+                    }
+                PlexoDreamCache.saveSlides(getApplication(), entries, isArabic)
+            }
         }
     }
 
@@ -2509,15 +2547,11 @@ class PlexoViewModel @JvmOverloads constructor(
                     isArabic = isAr,
                     precomputedIndex = precomputed,
                 )
-                val matched = withContext(Dispatchers.Default) {
-                    GeminiMovieSearchService.matchRecommendationsToCatalog(result.recommendations, catalogSnapshot)
-                }
-                val itemsToEnrich = matched.mapNotNull { it.matchedCatalogItem }.take(4)
-                if (itemsToEnrich.isNotEmpty()) {
-                    viewModelScope.launch {
-                        for (item in itemsToEnrich) {
-                            runCatching { repository.enrichMediaDetailsIfNeeded(item, fetchImdbArabic = true) }
-                        }
+                val matched = if (result.directMatches.isNotEmpty()) {
+                    result.directMatches
+                } else {
+                    withContext(Dispatchers.Default) {
+                        GeminiMovieSearchService.matchRecommendationsToCatalog(result.recommendations, catalogSnapshot)
                     }
                 }
                 val compactSummary = buildString {
@@ -2570,6 +2604,67 @@ class PlexoViewModel @JvmOverloads constructor(
                         "Unable to complete smart search right now."
                     },
                     lastFailedPrompt = cleanPrompt,
+                )
+            }
+        }
+    }
+
+    fun runGuidedSmartSearch(prefs: SmartSearchPreferences) {
+        if (_aiSearchChatState.value.isLoading) return
+        val isAr = strings.value.isArabic
+        val summaryLabel = prefs.toReadableSummary(isAr)
+        val userMessage = AiChatMessageUi(
+            id = "u_${System.currentTimeMillis()}_${_aiSearchChatState.value.messages.size}",
+            isUser = true,
+            text = summaryLabel,
+        )
+        _aiSearchChatState.value = _aiSearchChatState.value.copy(
+            messages = _aiSearchChatState.value.messages + userMessage,
+            isLoading = true,
+            errorMessage = null,
+            lastFailedPrompt = null,
+        )
+
+        viewModelScope.launch {
+            try {
+                val catalogSnapshot = visibleCatalog.value.ifEmpty { catalog.value }
+                val precomputed = catalogSearchIndex.value.takeIf { it.sourceCount == catalogSnapshot.size }
+                val result = GeminiMovieSearchService.searchWithPreferences(
+                    prefs = prefs,
+                    catalog = catalogSnapshot,
+                    isArabic = isAr,
+                    precomputedIndex = precomputed,
+                )
+                val matched = result.directMatches.ifEmpty {
+                    withContext(Dispatchers.Default) {
+                        GeminiMovieSearchService.matchRecommendationsToCatalog(result.recommendations, catalogSnapshot)
+                    }
+                }
+                val assistantMessage = AiChatMessageUi(
+                    id = "m_${System.currentTimeMillis()}_${_aiSearchChatState.value.messages.size}",
+                    isUser = false,
+                    text = result.reply,
+                    recommendations = matched,
+                    isPlaceholder = false,
+                )
+                _aiSearchChatState.value = _aiSearchChatState.value.copy(
+                    messages = _aiSearchChatState.value.messages + assistantMessage,
+                    isLoading = false,
+                    errorMessage = null,
+                    lastFailedPrompt = null,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("PlexoAiSearch", "Guided smart search failed", e)
+                _aiSearchChatState.value = _aiSearchChatState.value.copy(
+                    isLoading = false,
+                    errorMessage = if (isAr) {
+                        "تعذر تنفيذ البحث السريع حالياً. حاول مرة أخرى."
+                    } else {
+                        "Unable to run guided smart search right now."
+                    },
+                    lastFailedPrompt = summaryLabel,
                 )
             }
         }
