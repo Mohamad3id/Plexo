@@ -430,6 +430,9 @@ class PlexoViewModel @JvmOverloads constructor(
         .flatMapLatest { pid -> if (pid == null) flowOf(emptyList()) else repository.observeDownloads(pid) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val downloadFailureReasons: StateFlow<Map<String, String>> =
+        repository.downloadManager.failureReasons
+
     val notifications: StateFlow<List<ReleaseNotificationEntity>> = activeServerId
         .flatMapLatest { sid -> if (sid == null) flowOf(emptyList()) else repository.observeNotifications(sid) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -2138,7 +2141,9 @@ class PlexoViewModel @JvmOverloads constructor(
                         DreamSlideEntry(
                             title = item.title.ifBlank { item.originalTitle },
                             subtitle = metaParts.joinToString(" • "),
-                            imageUrl = item.backdropUrl.ifBlank { item.posterUrl },
+                            imageUrl = com.example.screensaver.upgradeImageUrlToHighRes(
+                                item.backdropUrl.ifBlank { item.posterUrl }
+                            ),
                         )
                     }
                 PlexoDreamCache.saveSlides(getApplication(), entries, isArabic)

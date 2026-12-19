@@ -359,6 +359,7 @@ fun PlexoRootApp(
     val watchlistItems by viewModel.watchlistItems.collectAsStateWithLifecycle()
     val watchHistory by viewModel.watchHistory.collectAsStateWithLifecycle()
     val downloads by viewModel.downloads.collectAsStateWithLifecycle()
+    val downloadFailureReasons by viewModel.downloadFailureReasons.collectAsStateWithLifecycle()
     val notifications by viewModel.notifications.collectAsStateWithLifecycle()
     val isConnecting by viewModel.isConnecting.collectAsStateWithLifecycle()
     val authError by viewModel.authError.collectAsStateWithLifecycle()
@@ -1021,6 +1022,7 @@ fun PlexoRootApp(
                             watchlists = watchlists,
                             watchHistory = watchHistory,
                             downloads = downloads,
+                            downloadFailureReasons = downloadFailureReasons,
                             isFavorite = activeDetail.id in favoriteIds,
                             favoriteIds = favoriteIds,
                             watchedIds = watchedIds,
@@ -1045,6 +1047,10 @@ fun PlexoRootApp(
                             },
                             onToggleFavorite = viewModel::toggleFavorite,
                             onDownload = viewModel::startOfflineDownload,
+                            onOpenDownloads = {
+                                showDetailScreen = false
+                                showDownloadsScreen = true
+                            },
                             onAddToWatchlist = viewModel::addToWatchlist,
                             onCreateWatchlistAndAdd = viewModel::createWatchlistAndAdd,
                             onSelectPerson = viewModel::openPersonCredits,
@@ -1161,6 +1167,7 @@ fun PlexoRootApp(
                     DownloadsScreen(
                         strings = strings,
                         downloads = downloads,
+                        failureReasons = downloadFailureReasons,
                         cursorState = downloadsCursorState,
                         onPlayOffline = viewModel::playOfflineDownload,
                         onDeleteDownload = viewModel::deleteDownload,
@@ -1641,6 +1648,8 @@ fun PlexoRootApp(
                                         onSeeAllMovies = { navigateToTab(PlexoTab.MOVIES) },
                                         onSeeAllSeries = { navigateToTab(PlexoTab.SERIES) },
                                         onOpenFavorites = { navigateToTab(PlexoTab.FAVORITES) },
+                                        completedDownloadsCount = downloads.count { it.status == com.example.model.DownloadStatus.COMPLETED.name },
+                                        onOpenDownloads = { showDownloadsScreen = true },
                                         onOpenQrPairing = { openQrModal(QrSheetTab.PAIR_SHOW) },
                                         onOpenShareAppQr = { openQrModal(QrSheetTab.SHARE_APP) },
                                         onOpenSpeedTest = { showSpeedTestScreen = true },

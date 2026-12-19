@@ -70,6 +70,7 @@ import com.example.ui.theme.TextSecondary
 fun DownloadsScreen(
     strings: PlexoStrings,
     downloads: List<OfflineDownloadEntity>,
+    failureReasons: Map<String, String> = emptyMap(),
     cursorState: SimpleListCursorState = remember { SimpleListCursorState() },
     onPlayOffline: (OfflineDownloadEntity) -> Unit,
     onDeleteDownload: (OfflineDownloadEntity) -> Unit,
@@ -78,6 +79,14 @@ fun DownloadsScreen(
 ) {
     if (onBack != null) {
         BackHandler { onBack() }
+    }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val freeStorageBytes = remember(downloads.size, downloads.count { it.status == DownloadStatus.COMPLETED.name }) {
+        com.example.data.download.StorageSpaceHelper.availableBytes(context)
+    }
+    val isLowStorage = freeStorageBytes < com.example.data.download.StorageSpaceHelper.LOW_STORAGE_WARNING_BYTES
+    val freeStorageFormatted = remember(freeStorageBytes) {
+        com.example.data.download.StorageSpaceHelper.formatBytes(freeStorageBytes)
     }
     val (restoreFocusKey, targetFocusRequester) = rememberOneShotFocusRestorer(
         sessionKey = "downloads_screen",
@@ -115,7 +124,21 @@ fun DownloadsScreen(
                 text = strings.downloadsTitle,
                 style = MaterialTheme.typography.headlineSmall,
                 color = TextPrimary,
+                modifier = Modifier.weight(1f),
             )
+            Surface(
+                color = if (isLowStorage) ErrorRose.copy(alpha = 0.2f) else LiveEmerald.copy(alpha = 0.16f),
+                border = BorderStroke(1.dp, if (isLowStorage) ErrorRose.copy(alpha = 0.6f) else LiveEmerald.copy(alpha = 0.5f)),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.testTag("downloads_free_storage_badge"),
+            ) {
+                Text(
+                    text = "${strings.storageAvailableLabel}: $freeStorageFormatted",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (isLowStorage) ErrorRose else LiveEmerald,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                )
+            }
         }
 
         if (downloads.isEmpty()) {
@@ -252,6 +275,18 @@ fun DownloadsScreen(
                                         color = PlexoCrimson,
                                         trackColor = BorderSubtle,
                                         modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                            } else if (status == DownloadStatus.FAILED) {
+                                val reason = failureReasons[dl.id]
+                                if (!reason.isNullOrBlank()) {
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(
+                                        text = reason,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ErrorRose,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                             }

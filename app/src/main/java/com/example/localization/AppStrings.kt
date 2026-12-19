@@ -503,6 +503,20 @@ class PlexoStrings(
     val screensaverGoogleTvHint: String = if (isArabic) "اختر «Plexo» من إعدادات شاشة التوقف في النظام لتعمل تلقائياً على شاشات Google TV و Android TV" else "Select \"Plexo\" in system screensaver settings to run automatically on Google TV / Android TV"
     val screensaverGoogleTvUnavailable: String = if (isArabic) "إعدادات شاشة التوقف غير متاحة على هذا الجهاز؛ يمكنك استخدام شاشة التوقف المدمجة أعلاه." else "System screensaver settings unavailable on this device; use the built-in screensaver above."
 
+    // Home Watch Offline button & Low-storage warning
+    val homeWatchOfflineLabel: String = if (isArabic) "بلا إنترنت" else "Watch Offline"
+    val homeWatchOfflineSportsBtn: String = if (isArabic) "⬇️ مشاهدة بلا إنترنت" else "⬇️ Watch Offline"
+    val lowStorageDialogTitle: String = if (isArabic) "⚠️ مساحة التخزين منخفضة" else "⚠️ Storage Space Is Low"
+    val lowStorageDialogMessage: String = if (isArabic) {
+        "المساحة المتوفرة على جهازك منخفضة ({0}). قد يتوقف التحميل أو يمتلئ التخزين. هل تريد المتابعة رغم ذلك؟"
+    } else {
+        "Available storage on your device is low ({0}). Downloading may fail or fill up your storage. Continue anyway?"
+    }
+    val lowStorageProceedAction: String = if (isArabic) "متابعة التحميل" else "Download Anyway"
+    val lowStorageManageAction: String = if (isArabic) "إدارة التحميلات" else "Manage Downloads"
+    val storageAvailableLabel: String = if (isArabic) "المتاح" else "Free"
+    val downloadCompactQualityHint: String = if (isArabic) "اقتصادي" else "Compact"
+
     override fun equals(other: Any?): Boolean =
         this === other || (other is PlexoStrings && other.isArabic == isArabic)
 

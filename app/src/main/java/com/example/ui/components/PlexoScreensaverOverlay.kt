@@ -138,7 +138,25 @@ fun PlexoScreensaverOverlay(
         label = "screensaver_pan_x",
     )
 
+    val context = androidx.compose.ui.platform.LocalContext.current
     val activeItem = safeItems.getOrNull(currentIndex)
+    val nextItem = if (safeItems.size > 1) safeItems.getOrNull((currentIndex + 1) % safeItems.size) else null
+
+    LaunchedEffect(nextItem?.id, nextItem?.backdropUrl, nextItem?.posterUrl) {
+        val nextArt = nextItem?.let {
+            com.example.screensaver.upgradeImageUrlToHighRes(it.backdropUrl.ifBlank { it.posterUrl })
+        }.orEmpty()
+        if (nextArt.isNotBlank()) {
+            val preloadReq = coil.request.ImageRequest.Builder(context)
+                .data(nextArt)
+                .size(coil.size.Size.ORIGINAL)
+                .precision(coil.size.Precision.INEXACT)
+                .allowRgb565(false)
+                .crossfade(false)
+                .build()
+            coil.Coil.imageLoader(context).enqueue(preloadReq)
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -170,10 +188,22 @@ fun PlexoScreensaverOverlay(
                 label = "screensaver_slide_crossfade",
                 modifier = Modifier.fillMaxSize(),
             ) { item ->
-                val artwork = item.backdropUrl.ifBlank { item.posterUrl }
+                val rawArtwork = item.backdropUrl.ifBlank { item.posterUrl }
+                val highResArtwork = remember(rawArtwork) {
+                    com.example.screensaver.upgradeImageUrlToHighRes(rawArtwork)
+                }
+                val artworkRequest = remember(highResArtwork, context) {
+                    coil.request.ImageRequest.Builder(context)
+                        .data(highResArtwork)
+                        .size(coil.size.Size.ORIGINAL)
+                        .precision(coil.size.Precision.INEXACT)
+                        .allowRgb565(false)
+                        .crossfade(false)
+                        .build()
+                }
                 Box(modifier = Modifier.fillMaxSize()) {
                     AsyncImage(
-                        model = artwork,
+                        model = artworkRequest,
                         contentDescription = item.title,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
@@ -190,10 +220,10 @@ fun PlexoScreensaverOverlay(
                             .background(
                                 Brush.verticalGradient(
                                     listOf(
-                                        ObsidianBlack.copy(alpha = 0.58f),
-                                        ObsidianBlack.copy(alpha = 0.22f),
-                                        ObsidianBlack.copy(alpha = 0.84f),
-                                        ObsidianBlack.copy(alpha = 0.96f),
+                                        ObsidianBlack.copy(alpha = 0.38f),
+                                        ObsidianBlack.copy(alpha = 0.10f),
+                                        ObsidianBlack.copy(alpha = 0.72f),
+                                        ObsidianBlack.copy(alpha = 0.94f),
                                     )
                                 )
                             )

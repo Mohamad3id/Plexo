@@ -19,6 +19,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import coil.Coil
 import coil.request.ImageRequest
+import coil.size.Precision
 import com.example.R
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -27,6 +28,22 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.random.Random
+
+private val tmdbSizeSegmentRegex = Regex("""(/t/p/)(w\d+|h\d+)(/)""", RegexOption.IGNORE_CASE)
+
+/**
+ * Upgrades TMDB thumbnail/backdrop URLs to full `/t/p/original/` resolution
+ * while leaving IPTV server URLs and non-TMDB assets untouched.
+ */
+fun upgradeImageUrlToHighRes(url: String): String {
+    val trimmed = url.trim()
+    if (trimmed.isBlank()) return trimmed
+    return if (trimmed.contains("image.tmdb.org/t/p/", ignoreCase = true)) {
+        trimmed.replace(tmdbSizeSegmentRegex, "$1original$3")
+    } else {
+        trimmed
+    }
+}
 
 @Serializable
 data class DreamSlideEntry(
@@ -188,15 +205,15 @@ class PlexoDreamService : DreamService() {
         root.addView(imageA, fullParams)
         root.addView(imageB, fullParams)
 
-        // Ambient cinematic scrim gradient for crisp OLED readability
+        // Lighter ambient cinematic scrim so high-res artwork stays crisp and vivid
         val scrim = View(this).apply {
             background = GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
                 intArrayOf(
-                    Color.argb(110, 8, 9, 14),
-                    Color.argb(55, 8, 9, 14),
-                    Color.argb(190, 8, 9, 14),
-                    Color.argb(242, 6, 7, 11),
+                    Color.argb(78, 8, 9, 14),
+                    Color.argb(24, 8, 9, 14),
+                    Color.argb(150, 8, 9, 14),
+                    Color.argb(232, 6, 7, 11),
                 ),
             )
         }
@@ -299,14 +316,41 @@ class PlexoDreamService : DreamService() {
                 if (isArabic) "متوفر الآن على Plexo" else "Now featured on Plexo"
             }
             if (entry.imageUrl.isNotBlank()) {
-                val request = ImageRequest.Builder(this)
-                    .data(entry.imageUrl)
+                val dm = resources.displayMetrics
+                val targetW = maxOf(dm.widthPixels, 1920)
+                val targetH = maxOf(dm.heightPixels, 1080)
+                val highResUrl = upgradeImageUrlToHighRes(entry.imageUrl)
+                val requestBuilder = ImageRequest.Builder(this)
+                    .data(highResUrl)
+                    .size(targetW, targetH)
+                    .precision(Precision.EXACT)
+                    .allowRgb565(false)
                     .crossfade(false)
                     .placeholder(fallbackRes)
                     .error(fallbackRes)
                     .target(nextView)
-                    .build()
-                Coil.imageLoader(this).enqueue(request)
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                    requestBuilder.allowHardware(true)
+                }
+                Coil.imageLoader(this).enqueue(requestBuilder.build())
+
+                // Preload the next slide at full resolution for crisp instant transitions
+                if (slides.size > 1) {
+                    val nextEntry = slides[(index + 1) % slides.size]
+                    val nextHighRes = upgradeImageUrlToHighRes(nextEntry.imageUrl)
+                    if (nextHighRes.isNotBlank()) {
+                        val preloadBuilder = ImageRequest.Builder(this)
+                            .data(nextHighRes)
+                            .size(targetW, targetH)
+                            .precision(Precision.EXACT)
+                            .allowRgb565(false)
+                            .crossfade(false)
+                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                            preloadBuilder.allowHardware(true)
+                        }
+                        Coil.imageLoader(this).enqueue(preloadBuilder.build())
+                    }
+                }
             } else {
                 nextView.setImageResource(fallbackRes)
             }

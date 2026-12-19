@@ -129,6 +129,34 @@ private sealed interface PendingPlayPrompt {
     ) : PendingPlayPrompt
 }
 
+private data class PendingDownloadRequest(
+    val mediaId: String,
+    val title: String,
+    val posterUrl: String,
+    val streamUrl: String,
+    val qualityLabel: String,
+    val freeBytes: Long,
+)
+
+private fun pickCompactDownloadSource(
+    item: MediaItem,
+    versions: List<ServerVersion>,
+): Pair<String, String> {
+    val validVersions = versions.filter { it.streamUrl.isNotBlank() }
+    val compactMatch = validVersions.firstOrNull { v ->
+        val q = v.qualityBadge.lowercase(java.util.Locale.ROOT)
+        q.contains("720") || q.contains("hd") || q.contains("480")
+    }?.takeUnless { v ->
+        val q = v.qualityBadge.lowercase(java.util.Locale.ROOT)
+        q.contains("4k") || q.contains("2160") || q.contains("uhd")
+    }
+    return if (compactMatch != null) {
+        compactMatch.streamUrl to compactMatch.qualityBadge
+    } else {
+        item.streamUrl to item.qualityLabel
+    }
+}
+
 private fun hasResumableProgress(history: WatchHistoryEntity?): Boolean {
     if (history == null || history.positionMs < 5_000L) return false
     return history.durationMs <= 0L || history.positionMs < (history.durationMs * 0.96f).toLong().coerceAtLeast(history.durationMs - 10_000L)
@@ -155,6 +183,7 @@ fun MediaDetailScreen(
     watchlists: List<WatchlistEntity>,
     watchHistory: List<WatchHistoryEntity> = emptyList(),
     downloads: List<OfflineDownloadEntity> = emptyList(),
+    downloadFailureReasons: Map<String, String> = emptyMap(),
     activePersonName: String? = null,
     isFavorite: Boolean,
     favoriteIds: Set<String>,
@@ -169,6 +198,7 @@ fun MediaDetailScreen(
     onPlayEpisode: (MediaItem, EpisodeItem, EpisodeItem?, Boolean) -> Unit,
     onToggleFavorite: (String) -> Unit,
     onDownload: (String, String, String, String, String) -> Unit,
+    onOpenDownloads: () -> Unit = {},
     onAddToWatchlist: (Long, String) -> Unit,
     onCreateWatchlistAndAdd: (String, String) -> Unit,
     onSelectPerson: (String, Boolean) -> Unit,
@@ -182,7 +212,25 @@ fun MediaDetailScreen(
     val actorHighlightColor = palette.emerald
     var showWatchlistDialog by remember(item.id) { mutableStateOf(false) }
     var pendingResumePrompt by remember(item.id) { mutableStateOf<PendingPlayPrompt?>(null) }
+    var pendingLowStorageDownload by remember(item.id) { mutableStateOf<PendingDownloadRequest?>(null) }
     var localSelectedPerson by remember(item.id) { mutableStateOf<String?>(null) }
+
+    val requestDownloadWithStorageCheck: (String, String, String, String, String) -> Unit = { mediaId, title, posterUrl, streamUrl, qualityLabel ->
+        val freeBytes = com.example.data.download.StorageSpaceHelper.availableBytes(context)
+        if (freeBytes < com.example.data.download.StorageSpaceHelper.LOW_STORAGE_WARNING_BYTES) {
+            pendingLowStorageDownload = PendingDownloadRequest(
+                mediaId = mediaId,
+                title = title,
+                posterUrl = posterUrl,
+                streamUrl = streamUrl,
+                qualityLabel = qualityLabel,
+                freeBytes = freeBytes,
+            )
+        } else {
+            onDownload(mediaId, title, posterUrl, streamUrl, qualityLabel)
+            Toast.makeText(context, strings.downloadStartedMsg, Toast.LENGTH_SHORT).show()
+        }
+    }
 
     val rememberDetailFocus: (String) -> Unit = { key ->
         cursorEntry?.lastFocusedKey = key
@@ -497,10 +545,13 @@ fun MediaDetailScreen(
                     ) {
                         Icon(Icons.Default.BookmarkAdd, contentDescription = strings.addToWatchlist, tint = RoyalGold)
                     }
-                    if (item.type == MediaType.MOVIE && item.streamUrl.isNotBlank()) {
+                    if (item.type == MediaType.MOVIE && (item.streamUrl.isNotBlank() || versions.any { it.streamUrl.isNotBlank() })) {
                         val movieDl = downloadsByMediaId[item.id]
                         val movieDlStatus = movieDl?.let { dl ->
                             DownloadStatus.entries.firstOrNull { it.name == dl.status }
+                        }
+                        val (targetUrl, targetQuality) = remember(item.id, item.streamUrl, item.qualityLabel, versions) {
+                            pickCompactDownloadSource(item, versions)
                         }
                         OutlinedButton(
                             onClick = {
@@ -509,12 +560,11 @@ fun MediaDetailScreen(
                                     DownloadStatus.COMPLETED -> {
                                         Toast.makeText(context, strings.downloadCompletedMsg, Toast.LENGTH_SHORT).show()
                                     }
-                                    DownloadStatus.DOWNLOADING -> {
+                                    DownloadStatus.DOWNLOADING, DownloadStatus.QUEUED -> {
                                         Toast.makeText(context, strings.downloadInProgressMsg, Toast.LENGTH_SHORT).show()
                                     }
                                     else -> {
-                                        onDownload(item.id, item.title, item.posterUrl, item.streamUrl, item.qualityLabel)
-                                        Toast.makeText(context, strings.downloadStartedMsg, Toast.LENGTH_SHORT).show()
+                                        requestDownloadWithStorageCheck(item.id, item.title, item.posterUrl, targetUrl, targetQuality)
                                     }
                                 }
                             },
@@ -522,10 +572,11 @@ fun MediaDetailScreen(
                             modifier = Modifier
                                 .height(48.dp)
                                 .rememberPageFocus("detail_download", restoreFocusKey, targetFocusRequester, rememberDetailFocus)
-                                .tvFocusHighlight(RoundedCornerShape(12.dp)),
+                                .tvFocusHighlight(RoundedCornerShape(12.dp))
+                                .testTag("detail_download_button"),
                         ) {
                             when (movieDlStatus) {
-                                DownloadStatus.DOWNLOADING -> CircularProgressIndicator(
+                                DownloadStatus.DOWNLOADING, DownloadStatus.QUEUED -> CircularProgressIndicator(
                                     color = LiveEmerald,
                                     strokeWidth = 2.dp,
                                     modifier = Modifier.size(20.dp),
@@ -617,8 +668,11 @@ fun MediaDetailScreen(
                         if (ver.streamUrl.isNotBlank()) {
                             IconButton(
                                 onClick = {
-                                    onDownload(ver.mediaId, ver.title, item.posterUrl, ver.streamUrl, ver.qualityBadge)
-                                }
+                                    requestDownloadWithStorageCheck(ver.mediaId, ver.title, item.posterUrl, ver.streamUrl, ver.qualityBadge)
+                                },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("version_download_${ver.mediaId}"),
                             ) {
                                 Icon(Icons.Default.Download, contentDescription = strings.downloadOffline, tint = LiveEmerald)
                             }
@@ -935,8 +989,7 @@ fun MediaDetailScreen(
                                             Toast.makeText(context, strings.downloadInProgressMsg, Toast.LENGTH_SHORT).show()
                                         }
                                         else -> {
-                                            onDownload(ep.id, "${item.title} - ${ep.title}", ep.stillUrl.ifBlank { item.posterUrl }, ep.streamUrl, ep.qualityLabel)
-                                            Toast.makeText(context, strings.downloadStartedMsg, Toast.LENGTH_SHORT).show()
+                                            requestDownloadWithStorageCheck(ep.id, "${item.title} - ${ep.title}", ep.stillUrl.ifBlank { item.posterUrl }, ep.streamUrl, ep.qualityLabel)
                                         }
                                     }
                                 },
@@ -1008,11 +1061,18 @@ fun MediaDetailScreen(
                                 )
                             }
                         } else if (epActiveDl != null && epActiveDl.status == DownloadStatus.FAILED.name) {
+                            val failReason = downloadFailureReasons[epActiveDl.id]
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = "${strings.downloadStatusFailed} • ${strings.downloadRetryAction}",
+                                text = if (!failReason.isNullOrBlank()) {
+                                    "${strings.downloadStatusFailed}: $failReason • ${strings.downloadRetryAction}"
+                                } else {
+                                    "${strings.downloadStatusFailed} • ${strings.downloadRetryAction}"
+                                },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = Color(0xFFFF6B81),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
 
@@ -1214,6 +1274,76 @@ fun MediaDetailScreen(
                         .testTag("restart_watching_button"),
                 ) {
                     Text(strings.startFromBeginningAction, color = RoyalGold, fontWeight = FontWeight.SemiBold)
+                }
+            },
+        )
+    }
+
+    pendingLowStorageDownload?.let { pendingReq ->
+        val freeLabel = remember(pendingReq.freeBytes) {
+            com.example.data.download.StorageSpaceHelper.formatBytes(pendingReq.freeBytes)
+        }
+        AlertDialog(
+            onDismissRequest = { pendingLowStorageDownload = null },
+            containerColor = MidnightSurface,
+            title = {
+                Text(
+                    text = strings.lowStorageDialogTitle,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = RoyalGold,
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = strings.lowStorageDialogMessage.replace("{0}", freeLabel),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextPrimary,
+                    )
+                    TextButton(
+                        onClick = {
+                            pendingLowStorageDownload = null
+                            onOpenDownloads()
+                        },
+                        modifier = Modifier
+                            .tvFocusHighlight(RoundedCornerShape(8.dp), borderColor = LiveEmerald)
+                            .testTag("low_storage_manage_downloads_btn"),
+                    ) {
+                        Text(strings.lowStorageManageAction, color = LiveEmerald, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDownload(
+                            pendingReq.mediaId,
+                            pendingReq.title,
+                            pendingReq.posterUrl,
+                            pendingReq.streamUrl,
+                            pendingReq.qualityLabel,
+                        )
+                        Toast.makeText(context, strings.downloadStartedMsg, Toast.LENGTH_SHORT).show()
+                        pendingLowStorageDownload = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = RoyalGold),
+                    modifier = Modifier
+                        .tvFocusHighlight(RoundedCornerShape(10.dp), borderColor = RoyalGold)
+                        .testTag("low_storage_proceed_btn"),
+                ) {
+                    Text(strings.lowStorageProceedAction, color = ObsidianBlack, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                OutlinedButton(
+                    onClick = { pendingLowStorageDownload = null },
+                    border = BorderStroke(1.dp, BorderSubtle),
+                    modifier = Modifier
+                        .tvFocusHighlight(RoundedCornerShape(10.dp))
+                        .testTag("low_storage_cancel_btn"),
+                ) {
+                    Text(strings.cancelLabel, color = TextPrimary)
                 }
             },
         )

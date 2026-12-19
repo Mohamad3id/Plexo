@@ -49,6 +49,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.OfflinePin
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
@@ -194,6 +195,8 @@ fun HomeScreen(
     onSeeAllSeries: () -> Unit,
     onOpenSmartSearch: () -> Unit = {},
     onOpenFavorites: () -> Unit,
+    completedDownloadsCount: Int = 0,
+    onOpenDownloads: () -> Unit = {},
     onOpenQrPairing: () -> Unit,
     onOpenShareAppQr: () -> Unit = {},
     onOpenSpeedTest: () -> Unit = {},
@@ -654,12 +657,18 @@ fun HomeScreen(
         // Screen-Scaled Quick Section Shortcuts (Proportional to Phone, Tablet, and TV Widths)
         if (!isSportsMode && homeVisibility.showQuickAccess) {
             item(key = "home_quick_access_row") {
-                val quickEntries = remember(strings.isArabic) {
+                val offlineLabel = if (completedDownloadsCount > 0) {
+                    "${strings.homeWatchOfflineLabel} ($completedDownloadsCount)"
+                } else {
+                    strings.homeWatchOfflineLabel
+                }
+                val quickEntries = remember(strings.isArabic, offlineLabel) {
                     listOf(
                         Triple("qa_live", strings.navLive, Icons.Default.LiveTv to themeSpec.emerald),
                         Triple("qa_movies", strings.navMovies, Icons.Default.Movie to themeSpec.primary),
                         Triple("qa_series", strings.navSeries, Icons.Default.Tv to themeSpec.secondary),
                         Triple("qa_favorites", strings.navFavorites, Icons.Default.Favorite to themeSpec.errorRose),
+                        Triple("qa_offline", offlineLabel, Icons.Default.OfflinePin to themeSpec.emerald),
                         Triple("qa_search", strings.navSearch, Icons.Default.Search to themeSpec.sky),
                     )
                 }
@@ -678,6 +687,7 @@ fun HomeScreen(
                             "qa_movies" -> onSeeAllMovies()
                             "qa_series" -> onSeeAllSeries()
                             "qa_favorites" -> onOpenFavorites()
+                            "qa_offline" -> onOpenDownloads()
                             else -> onOpenSmartSearch()
                         }
                     }
@@ -794,6 +804,11 @@ fun HomeScreen(
                         Text(label, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
+                val sportsOfflineLabel = if (completedDownloadsCount > 0) {
+                    "${strings.homeWatchOfflineSportsBtn} ($completedDownloadsCount)"
+                } else {
+                    strings.homeWatchOfflineSportsBtn
+                }
                 if (isCompactWidth) {
                     Column(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -807,6 +822,7 @@ fun HomeScreen(
                             SportsJumpBtn("sports_quick_movies_btn", strings.sportsQuickMoviesBtn, Icons.Default.Movie, LiveEmerald, onSeeAllMovies, Modifier.weight(1f))
                             SportsJumpBtn("sports_quick_series_btn", strings.sportsQuickSeriesBtn, Icons.Default.Tv, RoyalGold, onSeeAllSeries, Modifier.weight(1f))
                         }
+                        SportsJumpBtn("sports_quick_offline_btn", sportsOfflineLabel, Icons.Default.OfflinePin, themeSpec.emerald, onOpenDownloads, Modifier.fillMaxWidth())
                     }
                 } else {
                     Row(
@@ -819,6 +835,7 @@ fun HomeScreen(
                         SportsJumpBtn("sports_quick_live_btn", strings.sportsQuickLiveBtn, Icons.Default.LiveTv, ElectricSky, onSeeAllLive, Modifier.weight(1f))
                         SportsJumpBtn("sports_quick_movies_btn", strings.sportsQuickMoviesBtn, Icons.Default.Movie, LiveEmerald, onSeeAllMovies, Modifier.weight(1f))
                         SportsJumpBtn("sports_quick_series_btn", strings.sportsQuickSeriesBtn, Icons.Default.Tv, RoyalGold, onSeeAllSeries, Modifier.weight(1f))
+                        SportsJumpBtn("sports_quick_offline_btn", sportsOfflineLabel, Icons.Default.OfflinePin, themeSpec.emerald, onOpenDownloads, Modifier.weight(1f))
                     }
                 }
             }

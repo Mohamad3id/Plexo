@@ -2627,4 +2627,67 @@ class ExampleUnitTest {
         )
         assertEquals(customized, decoded)
     }
+
+    @Test
+    fun hlsPlaylistParser_selectsCompactBalancedVariantAndParsesAes128Segments() {
+        val master = """
+            #EXTM3U
+            #EXT-X-STREAM-INF:BANDWIDTH=350000,RESOLUTION=426x240
+            low/index.m3u8
+            #EXT-X-STREAM-INF:BANDWIDTH=1350000,RESOLUTION=1280x720
+            hd720/index.m3u8
+            #EXT-X-STREAM-INF:BANDWIDTH=8500000,RESOLUTION=3840x2160
+            uhd4k/index.m3u8
+        """.trimIndent()
+        val chosen = com.example.data.download.HlsPlaylistParser.selectOptimalHlsVariant(
+            masterContent = master,
+            baseUrl = "https://cdn.example.com/movie/master.m3u8",
+        )
+        assertNotNull(chosen)
+        assertEquals("https://cdn.example.com/movie/hd720/index.m3u8", chosen!!.url)
+        assertEquals(720, chosen.height)
+
+        val mediaPlaylist = """
+            #EXTM3U
+            #EXT-X-VERSION:7
+            #EXT-X-MEDIA-SEQUENCE:10
+            #EXT-X-KEY:METHOD=AES-128,URI="keys/enc.key",IV=0x0000000000000000000000000000000A
+            #EXT-X-MAP:URI="init.mp4"
+            #EXTINF:4.0,
+            seg1.m4s
+            #EXTINF:4.0,
+            seg2.m4s
+        """.trimIndent()
+        val parsed = com.example.data.download.HlsPlaylistParser.parseHlsMediaPlaylist(
+            content = mediaPlaylist,
+            baseUrl = "https://cdn.example.com/movie/hd720/index.m3u8",
+        )
+        assertEquals("https://cdn.example.com/movie/hd720/init.mp4", parsed.initSegmentUrl)
+        assertEquals(2, parsed.segments.size)
+        assertEquals("https://cdn.example.com/movie/hd720/seg1.m4s", parsed.segments[0].url)
+        assertEquals(10L, parsed.segments[0].sequenceNumber)
+        assertEquals(11L, parsed.segments[1].sequenceNumber)
+        assertEquals("AES-128", parsed.segments[0].key?.method)
+        assertEquals("https://cdn.example.com/movie/hd720/keys/enc.key", parsed.segments[0].key?.uri)
+    }
+
+    @Test
+    fun screensaverHighResUpgrade_andStorageFormatting() {
+        assertEquals(
+            "https://image.tmdb.org/t/p/original/abc123.jpg",
+            com.example.screensaver.upgradeImageUrlToHighRes("https://image.tmdb.org/t/p/w500/abc123.jpg"),
+        )
+        assertEquals(
+            "https://image.tmdb.org/t/p/original/backdrop.jpg",
+            com.example.screensaver.upgradeImageUrlToHighRes("https://image.tmdb.org/t/p/w780/backdrop.jpg"),
+        )
+        assertEquals(
+            "http://iptv.local:8080/posters/movie1.jpg",
+            com.example.screensaver.upgradeImageUrlToHighRes("http://iptv.local:8080/posters/movie1.jpg"),
+        )
+        assertEquals("500 B", com.example.data.download.StorageSpaceHelper.formatBytes(500L))
+        assertEquals("2 KB", com.example.data.download.StorageSpaceHelper.formatBytes(2048L))
+        assertEquals("420.0 MB", com.example.data.download.StorageSpaceHelper.formatBytes(420L * 1024L * 1024L))
+        assertEquals("1.50 GB", com.example.data.download.StorageSpaceHelper.formatBytes((1.5 * 1024.0 * 1024.0 * 1024.0).toLong()))
+    }
 }
