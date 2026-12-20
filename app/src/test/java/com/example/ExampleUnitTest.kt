@@ -2690,4 +2690,54 @@ class ExampleUnitTest {
         assertEquals("420.0 MB", com.example.data.download.StorageSpaceHelper.formatBytes(420L * 1024L * 1024L))
         assertEquals("1.50 GB", com.example.data.download.StorageSpaceHelper.formatBytes((1.5 * 1024.0 * 1024.0 * 1024.0).toLong()))
     }
+
+    @Test
+    fun controlPanel_parsesSubscriberNameAndMultipleServers() {
+        val jsonPayload = """
+            {
+              "registered": true,
+              "device": {
+                "macAddress": "A2:1B:2C:3D:4E:5F",
+                "activationKey": "482910",
+                "subscriberName": "أحمد محمد",
+                "activated": true,
+                "serverName": "Server 1",
+                "serverUrl": "http://s1.example.com:8080",
+                "username": "user1",
+                "password": "p1",
+                "servers": [
+                  {
+                    "id": "srv_1",
+                    "name": "Server 1",
+                    "authMethod": "XTREAM_SERVER",
+                    "serverUrl": "http://s1.example.com:8080",
+                    "username": "user1",
+                    "password": "p1",
+                    "isDefault": true,
+                    "isConnected": false
+                  },
+                  {
+                    "id": "srv_2",
+                    "name": "Server 2 Backup",
+                    "authMethod": "M3U_PLAYLIST",
+                    "m3uUrl": "https://cdn.example.com/list.m3u8",
+                    "isDefault": false,
+                    "isConnected": true
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+        val outcome = com.example.data.sync.ControlPanelService.parseHeartbeatResponseJson(jsonPayload)
+        val binding = outcome.binding
+        assertNotNull(binding)
+        assertEquals("أحمد محمد", binding!!.subscriberName)
+        assertEquals(2, binding.servers.size)
+        assertEquals("srv_1", binding.servers[0].id)
+        assertTrue(binding.servers[0].isDefault)
+        assertFalse(binding.servers[0].isConnected)
+        assertEquals("srv_2", binding.servers[1].id)
+        assertTrue(binding.servers[1].isConnected)
+        assertEquals("M3U_PLAYLIST", binding.servers[1].authMethod)
+    }
 }

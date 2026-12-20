@@ -154,6 +154,185 @@ function normalizeId(raw) {
   return String(raw || '').trim().toUpperCase().replace(/\s+/g, '');
 }
 
+const ALLOWED_AUTH_METHODS = new Set([
+  'USERNAME_PASSWORD',
+  'XTREAM_SERVER',
+  'M3U_PLAYLIST',
+  'ACTIVATION_CODE_12',
+]);
+
+function normalizeAuthMethod(raw) {
+  const upper = String(raw || 'USERNAME_PASSWORD').trim().toUpperCase();
+  return ALLOWED_AUTH_METHODS.has(upper) ? upper : 'USERNAME_PASSWORD';
+}
+
+function sanitizeHttpUrl(raw) {
+  const trimmed = String(raw || '').trim().slice(0, 500);
+  if (!trimmed) return '';
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return trimmed;
+    }
+    return '';
+  } catch {
+    return '';
+  }
+}
+
+function isValidOptionalHttpUrl(raw) {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return true;
+  return Boolean(sanitizeHttpUrl(trimmed));
+}
+
+function normalizeUrlForCompare(raw) {
+  const clean = sanitizeHttpUrl(raw);
+  if (!clean) return '';
+  try {
+    const parsed = new URL(clean);
+    const host = parsed.hostname.toLowerCase();
+    const port = parsed.port ? `:${parsed.port}` : '';
+    const pathname = parsed.pathname.replace(/\/+$/, '').toLowerCase();
+    return `${parsed.protocol}//${host}${port}${pathname}`;
+  } catch {
+    return '';
+  }
+}
+
+function serverHasCredentials(srv) {
+  if (!srv || typeof srv !== 'object') return false;
+  const method = normalizeAuthMethod(srv.authMethod);
+  if (method === 'M3U_PLAYLIST') return Boolean(String(srv.m3uUrl || '').trim());
+  if (method === 'ACTIVATION_CODE_12') return Boolean(String(srv.activationCode || '').trim());
+  return Boolean(
+    String(srv.name || '').trim() ||
+    String(srv.serverUrl || '').trim() ||
+    String(srv.username || '').trim() ||
+    String(srv.password || '').trim()
+  );
+}
+
+function buildServerEntryFromInput(input, fallbackId = '') {
+  const now = Date.now();
+  const id = String(input.id || fallbackId || `srv_${now}_${crypto.randomBytes(3).toString('hex')}`).trim().slice(0, 80);
+  return {
+    id,
+    name: String(input.name ?? input.serverName ?? '').trim().slice(0, 120),
+    authMethod: normalizeAuthMethod(input.authMethod || input.method),
+    serverUrl: sanitizeHttpUrl(input.serverUrl ?? input.url ?? ''),
+    username: String(input.username ?? input.user ?? '').trim().slice(0, 120),
+    password: String(input.password ?? input.pass ?? '').trim().slice(0, 160),
+    activationCode: String(input.activationCode ?? input.code ?? '').trim().slice(0, 64),
+    m3uUrl: sanitizeHttpUrl(input.m3uUrl ?? input.m3u ?? ''),
+    isDefault: Boolean(input.isDefault),
+    createdAtMs: Number(input.createdAtMs || now),
+    updatedAtMs: now,
+  };
+}
+
+function normalizeDeviceServers(device) {
+  const list = Array.isArray(device.servers)
+    ? device.servers
+        .filter((s) => s && typeof s === 'object')
+        .map((s, idx) => buildServerEntryFromInput({ ...s, createdAtMs: s.createdAtMs || device.updatedAtMs || Date.now() }, s.id || `srv_legacy_${idx}`))
+        .filter(serverHasCredentials)
+    : [];
+
+  // Migrate legacy single-server flat fields into servers[] automatically
+  if (list.length === 0) {
+    const legacyCandidate = buildServerEntryFromInput({
+      id: 'srv_primary',
+      name: device.serverName || '',
+      authMethod: device.authMethod || 'USERNAME_PASSWORD',
+      serverUrl: device.serverUrl || '',
+      username: device.username || '',
+      password: device.password || '',
+      activationCode: device.activationCode || '',
+      m3uUrl: device.m3uUrl || '',
+      isDefault: true,
+      createdAtMs: device.updatedAtMs || Date.now(),
+    });
+    if (serverHasCredentials(legacyCandidate)) {
+      list.push(legacyCandidate);
+    }
+  }
+
+  // Ensure exactly one default server when servers exist
+  if (list.length > 0 && !list.some((s) => s.isDefault)) {
+    list[0].isDefault = true;
+  } else if (list.filter((s) => s.isDefault).length > 1) {
+    let kept = false;
+    list.forEach((s) => {
+      if (s.isDefault && !kept) {
+        kept = true;
+      } else {
+        s.isDefault = false;
+      }
+    });
+  }
+  return list;
+}
+
+function syncLegacyFieldsFromDefaultServer(device, servers) {
+  const def = servers.find((s) => s.isDefault) || servers[0] || null;
+  if (!def) {
+    return {
+      ...device,
+      servers: [],
+      authMethod: device.authMethod || 'USERNAME_PASSWORD',
+      serverName: '',
+      serverUrl: '',
+      username: '',
+      password: '',
+      activationCode: '',
+      m3uUrl: '',
+    };
+  }
+  return {
+    ...device,
+    servers,
+    authMethod: def.authMethod,
+    serverName: def.name,
+    serverUrl: def.serverUrl,
+    username: def.username,
+    password: def.password,
+    activationCode: def.activationCode,
+    m3uUrl: def.m3uUrl,
+  };
+}
+
+function doesServerMatchActive(server, device) {
+  if (!device || !device.isAppSignedIn) return false;
+  const activeUrlNorm = normalizeUrlForCompare(device.activeServerUrl || '');
+  const activeNameNorm = String(device.activeServerName || '').trim().toLowerCase();
+  const activeUserNorm = String(device.activeUsername || '').trim().toLowerCase();
+  const activeAuth = normalizeAuthMethod(device.activeServerAuthMethod || '');
+
+  const srvUrlNorm = normalizeUrlForCompare(server.serverUrl || '');
+  const srvM3uNorm = normalizeUrlForCompare(server.m3uUrl || '');
+  const srvNameNorm = String(server.name || '').trim().toLowerCase();
+  const srvUserNorm = String(server.username || '').trim().toLowerCase();
+
+  // Strongest match: URL + username (when both present)
+  if (activeUrlNorm && srvUrlNorm && activeUrlNorm === srvUrlNorm) {
+    if (!activeUserNorm || !srvUserNorm || activeUserNorm === srvUserNorm) return true;
+  }
+  // M3U URL match
+  if (activeUrlNorm && srvM3uNorm && activeUrlNorm === srvM3uNorm) {
+    return true;
+  }
+  // Name + username match (fallback when older app build didn't report activeServerUrl)
+  if (activeNameNorm && srvNameNorm && activeNameNorm === srvNameNorm) {
+    if (!activeUserNorm || !srvUserNorm || activeUserNorm === srvUserNorm) return true;
+  }
+  // Exact unique username match only if app signed in via username and server has no URL conflict
+  if (activeUserNorm && srvUserNorm && activeUserNorm === srvUserNorm && activeAuth !== 'M3U_PLAYLIST') {
+    if (!activeUrlNorm || !srvUrlNorm) return true;
+  }
+  return false;
+}
+
 const memoryFallbackStore = new Map();
 
 function readJsonArray(filePath) {
@@ -242,11 +421,30 @@ function enrichDeviceOnlineState(device) {
   const lastSeenMs = Number(device.lastSeenMs || 0);
   const explicitOffline = Boolean(device.markedOffline);
   const isOnline = !explicitOffline && lastSeenMs > 0 && (Date.now() - lastSeenMs) <= ONLINE_WINDOW_MS;
+  const rawServers = normalizeDeviceServers(device);
+  let matchedServerId = null;
+  const servers = rawServers.map((s) => {
+    const matches = matchedServerId === null && doesServerMatchActive(s, device);
+    if (matches) matchedServerId = s.id;
+    return {
+      ...s,
+      isConnected: Boolean(isOnline && matches),
+      isLastConnected: Boolean(matches),
+    };
+  });
+  const hasReportedActive = Boolean(
+    device.isAppSignedIn && (device.activeServerName || device.activeServerUrl || device.activeUsername)
+  );
+  const subscriberName = String(device.subscriberName || '').trim();
+  const base = syncLegacyFieldsFromDefaultServer(device, servers);
   return {
-    ...device,
+    ...base,
+    subscriberName,
     activated: device.activated !== undefined ? Boolean(device.activated) : true,
     allowManualUserPass: device.allowManualUserPass !== undefined ? Boolean(device.allowManualUserPass) : true,
     isOnline,
+    connectedServerId: matchedServerId,
+    connectedOutsideList: Boolean(hasReportedActive && matchedServerId === null),
   };
 }
 
@@ -461,24 +659,72 @@ const server = http.createServer(async (req, res) => {
         return dMac === mac && dKey === deviceKey;
       }) || {};
 
-      const entry = {
+      if (!isValidOptionalHttpUrl(body.serverUrl) || !isValidOptionalHttpUrl(body.m3uUrl)) {
+        return sendJson(res, 400, { error: 'Server URL and M3U URL must start with http:// or https://' });
+      }
+
+      const prevServers = normalizeDeviceServers(prev);
+      let nextServers = Array.isArray(body.servers)
+        ? body.servers
+            .filter((s) => s && typeof s === 'object')
+            .map((s) => buildServerEntryFromInput(s))
+            .filter(serverHasCredentials)
+        : [...prevServers];
+
+      const incomingServer = buildServerEntryFromInput({
+        id: body.serverId || '',
+        name: body.serverName ?? '',
+        authMethod: body.authMethod || 'USERNAME_PASSWORD',
+        serverUrl: body.serverUrl ?? '',
+        username: body.username ?? '',
+        password: body.password ?? '',
+        activationCode: body.activationCode ?? '',
+        m3uUrl: body.m3uUrl ?? '',
+        isDefault: true,
+      });
+
+      if (serverHasCredentials(incomingServer)) {
+        const existingIdx = nextServers.findIndex((s) => {
+          if (body.serverId && s.id === body.serverId) return true;
+          const sameUrl = normalizeUrlForCompare(s.serverUrl) && normalizeUrlForCompare(s.serverUrl) === normalizeUrlForCompare(incomingServer.serverUrl);
+          const sameUser = s.username && incomingServer.username && s.username.toLowerCase() === incomingServer.username.toLowerCase();
+          const sameName = s.name && incomingServer.name && s.name.toLowerCase() === incomingServer.name.toLowerCase();
+          if (sameUrl && sameUser) return true;
+          if (!body.appendServer && sameName && !sameUrl && !s.serverUrl) return true;
+          return false;
+        });
+
+        if (existingIdx >= 0 && !body.appendServer) {
+          nextServers = nextServers.map((s, idx) =>
+            idx === existingIdx
+              ? { ...incomingServer, id: s.id, createdAtMs: s.createdAtMs, isDefault: true }
+              : { ...s, isDefault: false }
+          );
+        } else {
+          // Always preserve existing servers when adding a new server!
+          nextServers = nextServers.map((s) => ({ ...s, isDefault: false }));
+          nextServers.push({
+            ...incomingServer,
+            id: body.serverId || `srv_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+            isDefault: true,
+          });
+        }
+      }
+
+      const baseEntry = {
         ...prev,
         id: `${mac}_${deviceKey}`,
         macAddress: mac,
         deviceId: deviceKey,
         activationKey: deviceKey,
-        activated: body.activated !== undefined ? Boolean(body.activated) : true,
-        allowManualUserPass: body.allowManualUserPass !== undefined ? Boolean(body.allowManualUserPass) : true,
-        authMethod: String(body.authMethod || prev.authMethod || 'USERNAME_PASSWORD').trim() || 'USERNAME_PASSWORD',
-        serverName: String(body.serverName ?? prev.serverName ?? '').trim(),
-        serverUrl: String(body.serverUrl ?? prev.serverUrl ?? '').trim(),
-        username: String(body.username ?? prev.username ?? '').trim(),
-        password: String(body.password ?? prev.password ?? '').trim(),
-        activationCode: String(body.activationCode ?? prev.activationCode ?? '').trim(),
-        m3uUrl: String(body.m3uUrl ?? prev.m3uUrl ?? '').trim(),
-        notes: String(body.notes ?? prev.notes ?? '').trim(),
+        subscriberName: String(body.subscriberName !== undefined ? body.subscriberName : (prev.subscriberName || '')).trim().slice(0, 120),
+        activated: body.activated !== undefined ? Boolean(body.activated) : (prev.activated !== undefined ? Boolean(prev.activated) : true),
+        allowManualUserPass: body.allowManualUserPass !== undefined ? Boolean(body.allowManualUserPass) : (prev.allowManualUserPass !== undefined ? Boolean(prev.allowManualUserPass) : true),
+        notes: String(body.notes ?? prev.notes ?? '').trim().slice(0, 300),
         updatedAtMs: Date.now(),
       };
+      const entry = syncLegacyFieldsFromDefaultServer(baseEntry, normalizeDeviceServers({ ...baseEntry, servers: nextServers }));
+
       const devices = existingList.filter((d) => {
         const dMac = normalizeMac(d.macAddress || d.mac);
         const dKey = normalizeId(d.activationKey || d.deviceId || d.key);
@@ -490,6 +736,173 @@ const server = http.createServer(async (req, res) => {
     } catch (err) {
       return sendJson(res, 400, { error: err.message || 'Invalid JSON' });
     }
+  }
+
+  if (req.method === 'POST' && pathname === '/api/devices/label') {
+    if (!requireAdminAuth(req, res)) return;
+    try {
+      const raw = await readBody(req);
+      const body = JSON.parse(raw || '{}');
+      const mac = normalizeMac(body.macAddress || body.mac);
+      const deviceKey = normalizeId(body.activationKey || body.deviceId || body.id || body.key);
+      const devices = readDevices();
+      const idx = devices.findIndex((d) => {
+        const dMac = normalizeMac(d.macAddress || d.mac);
+        const dKey = normalizeId(d.activationKey || d.deviceId || d.key);
+        return dMac === mac && dKey === deviceKey;
+      });
+      if (idx === -1) {
+        return sendJson(res, 404, { error: 'Device not found' });
+      }
+      devices[idx] = {
+        ...devices[idx],
+        subscriberName: String(body.subscriberName ?? '').trim().slice(0, 120),
+        notes: body.notes !== undefined ? String(body.notes || '').trim().slice(0, 300) : (devices[idx].notes || ''),
+        updatedAtMs: Date.now(),
+      };
+      writeDevices(devices);
+      return sendJson(res, 200, { status: 'updated', device: enrichDeviceOnlineState(devices[idx]) });
+    } catch (err) {
+      return sendJson(res, 400, { error: err.message || 'Invalid JSON' });
+    }
+  }
+
+  if (req.method === 'POST' && pathname === '/api/devices/servers') {
+    if (!requireAdminAuth(req, res)) return;
+    try {
+      const raw = await readBody(req);
+      const body = JSON.parse(raw || '{}');
+      const mac = normalizeMac(body.macAddress || body.mac);
+      const deviceKey = normalizeId(body.activationKey || body.deviceId || body.id || body.key);
+      if (!/^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(mac) || deviceKey.length < 4) {
+        return sendJson(res, 400, { error: 'Valid MAC address and Device ID are required' });
+      }
+      const srvInput = body.server && typeof body.server === 'object' ? body.server : body;
+      if (!isValidOptionalHttpUrl(srvInput.serverUrl ?? srvInput.url) || !isValidOptionalHttpUrl(srvInput.m3uUrl ?? srvInput.m3u)) {
+        return sendJson(res, 400, { error: 'Server URL and M3U URL must start with http:// or https://' });
+      }
+      const makeDefault = body.makeDefault !== undefined ? Boolean(body.makeDefault) : Boolean(srvInput.isDefault);
+      const candidate = buildServerEntryFromInput({
+        ...srvInput,
+        id: srvInput.serverId || srvInput.id || '',
+        isDefault: makeDefault,
+      });
+      if (!serverHasCredentials(candidate)) {
+        return sendJson(res, 400, { error: 'Server name, URL, username, code, or M3U URL is required' });
+      }
+
+      const devices = readDevices();
+      const idx = devices.findIndex((d) => {
+        const dMac = normalizeMac(d.macAddress || d.mac);
+        const dKey = normalizeId(d.activationKey || d.deviceId || d.key);
+        return dMac === mac && dKey === deviceKey;
+      });
+      if (idx === -1) {
+        return sendJson(res, 404, { error: 'Device not found' });
+      }
+
+      const currentServers = normalizeDeviceServers(devices[idx]);
+      const targetId = String(srvInput.serverId || body.serverId || (body.server && body.server.id) || '').trim();
+      const editIdx = targetId ? currentServers.findIndex((s) => s.id === targetId) : -1;
+
+      let nextServers;
+      if (editIdx >= 0) {
+        const updatedSrv = {
+          ...candidate,
+          id: currentServers[editIdx].id,
+          createdAtMs: currentServers[editIdx].createdAtMs,
+          isDefault: makeDefault ? true : currentServers[editIdx].isDefault,
+          updatedAtMs: Date.now(),
+        };
+        nextServers = currentServers.map((s, i) => {
+          if (i === editIdx) return updatedSrv;
+          return makeDefault ? { ...s, isDefault: false } : s;
+        });
+      } else {
+        const shouldBeDefault = makeDefault || currentServers.length === 0;
+        const createdSrv = {
+          ...candidate,
+          id: `srv_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+          isDefault: shouldBeDefault,
+          createdAtMs: Date.now(),
+          updatedAtMs: Date.now(),
+        };
+        nextServers = shouldBeDefault
+          ? [...currentServers.map((s) => ({ ...s, isDefault: false })), createdSrv]
+          : [...currentServers, createdSrv];
+      }
+
+      const synced = syncLegacyFieldsFromDefaultServer(
+        {
+          ...devices[idx],
+          updatedAtMs: Date.now(),
+        },
+        normalizeDeviceServers({ ...devices[idx], servers: nextServers })
+      );
+      devices[idx] = synced;
+      writeDevices(devices);
+      return sendJson(res, 200, { status: 'saved', device: enrichDeviceOnlineState(synced) });
+    } catch (err) {
+      return sendJson(res, 400, { error: err.message || 'Invalid JSON' });
+    }
+  }
+
+  if (req.method === 'POST' && pathname === '/api/devices/servers/default') {
+    if (!requireAdminAuth(req, res)) return;
+    try {
+      const raw = await readBody(req);
+      const body = JSON.parse(raw || '{}');
+      const mac = normalizeMac(body.macAddress || body.mac);
+      const deviceKey = normalizeId(body.activationKey || body.deviceId || body.id || body.key);
+      const serverId = String(body.serverId || '').trim();
+      if (!serverId) return sendJson(res, 400, { error: 'serverId is required' });
+
+      const devices = readDevices();
+      const idx = devices.findIndex((d) => {
+        const dMac = normalizeMac(d.macAddress || d.mac);
+        const dKey = normalizeId(d.activationKey || d.deviceId || d.key);
+        return dMac === mac && dKey === deviceKey;
+      });
+      if (idx === -1) return sendJson(res, 404, { error: 'Device not found' });
+
+      const currentServers = normalizeDeviceServers(devices[idx]);
+      if (!currentServers.some((s) => s.id === serverId)) {
+        return sendJson(res, 404, { error: 'Server not found on this device' });
+      }
+      const nextServers = currentServers.map((s) => ({ ...s, isDefault: s.id === serverId }));
+      const synced = syncLegacyFieldsFromDefaultServer({ ...devices[idx], updatedAtMs: Date.now() }, nextServers);
+      devices[idx] = synced;
+      writeDevices(devices);
+      return sendJson(res, 200, { status: 'updated', device: enrichDeviceOnlineState(synced) });
+    } catch (err) {
+      return sendJson(res, 400, { error: err.message || 'Invalid JSON' });
+    }
+  }
+
+  if (req.method === 'DELETE' && pathname === '/api/devices/servers') {
+    if (!requireAdminAuth(req, res)) return;
+    const mac = normalizeMac(query.mac || '');
+    const reqId = normalizeId(query.id || query.key || '');
+    const serverId = String(query.serverId || '').trim();
+    if (!mac || !reqId || !serverId) {
+      return sendJson(res, 400, { error: 'mac, id, and serverId are required' });
+    }
+    const devices = readDevices();
+    const idx = devices.findIndex((d) => {
+      const dMac = normalizeMac(d.macAddress || d.mac);
+      const dKey = normalizeId(d.activationKey || d.deviceId || d.key);
+      return dMac === mac && dKey === reqId;
+    });
+    if (idx === -1) return sendJson(res, 404, { error: 'Device not found' });
+
+    const remaining = normalizeDeviceServers(devices[idx]).filter((s) => s.id !== serverId);
+    const synced = syncLegacyFieldsFromDefaultServer(
+      { ...devices[idx], updatedAtMs: Date.now() },
+      normalizeDeviceServers({ ...devices[idx], servers: remaining })
+    );
+    devices[idx] = synced;
+    writeDevices(devices);
+    return sendJson(res, 200, { status: 'deleted', device: enrichDeviceOnlineState(synced) });
   }
 
   if (req.method === 'POST' && pathname === '/api/devices/toggle-activation') {
@@ -568,6 +981,7 @@ const server = http.createServer(async (req, res) => {
         macAddress: mac,
         deviceId: deviceKey,
         activationKey: deviceKey,
+        subscriberName: '',
         activated: false,
         allowManualUserPass: true,
         authMethod: 'USERNAME_PASSWORD',
@@ -577,28 +991,33 @@ const server = http.createServer(async (req, res) => {
         password: '',
         activationCode: '',
         m3uUrl: '',
+        servers: [],
         notes: '',
         updatedAtMs: Date.now(),
       };
 
       const updated = {
         ...prev,
+        subscriberName: String(prev.subscriberName || '').trim(),
+        servers: normalizeDeviceServers(prev),
         lastSeenMs: Date.now(),
         markedOffline: false,
-        deviceName: String(body.deviceName || prev.deviceName || '').trim(),
-        deviceType: String(body.deviceType || prev.deviceType || '').trim(),
-        appVersion: String(body.appVersion || prev.appVersion || '').trim(),
-        networkType: String(body.networkType || prev.networkType || '').trim(),
+        deviceName: String(body.deviceName || prev.deviceName || '').trim().slice(0, 120),
+        deviceType: String(body.deviceType || prev.deviceType || '').trim().slice(0, 60),
+        appVersion: String(body.appVersion || prev.appVersion || '').trim().slice(0, 40),
+        networkType: String(body.networkType || prev.networkType || '').trim().slice(0, 40),
         isAppSignedIn: Boolean(body.isAppSignedIn),
-        activeServerName: String(body.activeServerName || '').trim(),
-        activeUsername: String(body.activeUsername || '').trim(),
+        activeServerName: String(body.activeServerName || '').trim().slice(0, 120),
+        activeServerUrl: sanitizeHttpUrl(body.activeServerUrl || ''),
+        activeServerAuthMethod: body.activeServerAuthMethod ? normalizeAuthMethod(body.activeServerAuthMethod) : String(prev.activeServerAuthMethod || ''),
+        activeUsername: String(body.activeUsername || '').trim().slice(0, 120),
         ipAddress: effectiveIp || prev.ipAddress || '',
         country: country || prev.country || '',
         countryCode: countryCode || prev.countryCode || '',
         city: city || prev.city || '',
         isp: isp || prev.isp || '',
         timezone: timezone || prev.timezone || '',
-        localeCountry: String(body.localeCountry || prev.localeCountry || '').trim(),
+        localeCountry: String(body.localeCountry || prev.localeCountry || '').trim().slice(0, 80),
       };
 
       if (existingIdx >= 0) {

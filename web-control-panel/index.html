@@ -9,6 +9,7 @@
       --bg: #07090f;
       --surface: #111623;
       --surface-2: #182032;
+      --surface-3: #0b101a;
       --border: #2a344c;
       --crimson: #e50914;
       --gold: #f5b841;
@@ -29,7 +30,7 @@
       padding: 20px 16px 56px;
     }
     .container {
-      max-width: 1240px;
+      max-width: 1440px;
       margin: 0 auto;
       display: grid;
       gap: 18px;
@@ -51,33 +52,33 @@
       background: linear-gradient(135deg, var(--crimson), #800000);
       border: 1.5px solid var(--gold);
       display: grid; place-items: center; font-weight: 900; font-size: 21px; color: #fff;
+      flex-shrink: 0;
     }
     h1 { margin: 0; font-size: 20px; color: var(--gold); }
     .subtitle { margin: 2px 0 0; font-size: 13px; color: var(--muted); }
     .stats-row {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
       gap: 12px;
     }
     .stat-card {
       background: rgba(17, 22, 35, 0.92);
       border: 1px solid var(--border);
       border-radius: 14px;
-      padding: 14px 16px;
+      padding: 13px 16px;
       display: flex;
       flex-direction: column;
       gap: 4px;
     }
     .stat-val { font-size: 24px; font-weight: 900; color: var(--text); }
     .stat-lbl { font-size: 12px; color: var(--muted); font-weight: 600; }
-    .grid {
+    .grid-bottom {
       display: grid;
-      grid-template-columns: minmax(0, 1.02fr) minmax(0, 0.98fr);
+      grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
       gap: 18px;
       align-items: start;
     }
-    @media (max-width: 920px) { .grid { grid-template-columns: 1fr; } }
-    .stack { display: grid; gap: 18px; }
+    @media (max-width: 960px) { .grid-bottom { grid-template-columns: 1fr; } }
     .card {
       background: rgba(17, 22, 35, 0.95);
       border: 1px solid var(--border);
@@ -91,7 +92,13 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 8px;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .toolbar {
+      display: flex;
+      gap: 10px;
+      align-items: center;
       flex-wrap: wrap;
     }
     label { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 5px; font-weight: 600; }
@@ -109,7 +116,8 @@
     textarea { min-height: 76px; resize: vertical; }
     input:focus, select:focus, textarea:focus { border-color: var(--gold); }
     .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-    @media (max-width: 520px) { .row2 { grid-template-columns: 1fr; } }
+    .row3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+    @media (max-width: 640px) { .row2, .row3 { grid-template-columns: 1fr; } }
     .check-row {
       display: flex;
       align-items: center;
@@ -126,6 +134,7 @@
       height: 18px;
       margin: 0;
       accent-color: var(--emerald);
+      flex-shrink: 0;
     }
     .check-row span { font-size: 13px; color: var(--text); font-weight: 600; }
     button {
@@ -135,41 +144,108 @@
       padding: 10px 14px;
       font-weight: 700;
       font-size: 13px;
-      transition: transform .08s ease, opacity .15s ease;
+      transition: transform .08s ease, opacity .15s ease, background .15s ease;
     }
     button:active { transform: scale(0.98); }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
     .btn-primary { width: 100%; margin-top: 16px; padding: 13px; background: var(--crimson); color: #fff; font-size: 14px; }
     .btn-gold { width: 100%; margin-top: 14px; padding: 12px; background: var(--gold); color: #090b10; font-size: 14px; }
+    .btn-emerald { background: rgba(16, 185, 129, 0.2); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.55); }
+    .btn-emerald:hover { background: rgba(16, 185, 129, 0.32); }
     .btn-lang { background: var(--surface-2); color: var(--gold); border: 1px solid rgba(245, 184, 65, 0.45); }
-    .btn-small { padding: 6px 10px; font-size: 12px; border-radius: 8px; }
+    .btn-small { padding: 6px 10px; font-size: 12px; border-radius: 8px; white-space: nowrap; }
+    .btn-icon { padding: 5px 8px; font-size: 12px; border-radius: 7px; min-width: 30px; min-height: 30px; }
     .btn-edit { background: rgba(56, 189, 248, 0.16); color: var(--sky); border: 1px solid rgba(56, 189, 248, 0.4); }
     .btn-link { background: rgba(16, 185, 129, 0.16); color: var(--emerald); border: 1px solid rgba(16, 185, 129, 0.4); }
     .btn-warn { background: rgba(245, 184, 65, 0.16); color: var(--gold); border: 1px solid rgba(245, 184, 65, 0.4); }
     .btn-del { background: rgba(251, 113, 133, 0.16); color: var(--rose); border: 1px solid rgba(251, 113, 133, 0.4); }
-    .status { margin-top: 12px; font-size: 13px; font-weight: 700; color: var(--emerald); min-height: 18px; }
+    .btn-add-srv { background: linear-gradient(135deg, rgba(16, 185, 129, 0.24), rgba(56, 189, 248, 0.2)); color: #ecfdf5; border: 1px solid rgba(16, 185, 129, 0.6); }
+    .btn-add-srv:hover { background: linear-gradient(135deg, rgba(16, 185, 129, 0.36), rgba(56, 189, 248, 0.3)); }
+    .status { margin-top: 10px; font-size: 13px; font-weight: 700; color: var(--emerald); min-height: 18px; }
     .status.err { color: var(--rose); }
-    .device-card {
-      background: #0b101a;
+
+    /* Table Styles */
+    .table-wrap {
+      width: 100%;
+      overflow-x: auto;
       border: 1px solid var(--border);
-      border-radius: 15px;
-      padding: 14px;
-      margin-top: 10px;
-      display: grid;
-      gap: 9px;
+      border-radius: 14px;
+      background: var(--surface-3);
     }
-    .device-card.online { border-color: rgba(16, 185, 129, 0.55); }
-    .device-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; flex-wrap: wrap; }
-    .badges { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+    table.devices-table {
+      width: 100%;
+      min-width: 1040px;
+      border-collapse: collapse;
+      text-align: start;
+      font-size: 13px;
+    }
+    table.devices-table thead {
+      background: #141c2e;
+      border-bottom: 1.5px solid var(--border);
+    }
+    table.devices-table th {
+      padding: 13px 12px;
+      color: var(--gold);
+      font-size: 12.5px;
+      font-weight: 800;
+      letter-spacing: 0.01em;
+      white-space: nowrap;
+      border-inline-end: 1px solid rgba(42, 52, 76, 0.5);
+    }
+    table.devices-table th:last-child,
+    table.devices-table td:last-child { border-inline-end: 0; }
+    table.devices-table td {
+      padding: 12px;
+      vertical-align: top;
+      border-bottom: 1px solid rgba(42, 52, 76, 0.65);
+      border-inline-end: 1px solid rgba(42, 52, 76, 0.38);
+    }
+    table.devices-table tbody tr:last-child td { border-bottom: 0; }
+    table.devices-table tbody tr:hover { background: rgba(24, 32, 50, 0.55); }
+    table.devices-table tbody tr.row-online { box-shadow: inset 3px 0 0 var(--emerald); }
+    html[dir="rtl"] table.devices-table tbody tr.row-online { box-shadow: inset -3px 0 0 var(--emerald); }
+
+    .name-cell { min-width: 205px; }
+    .inline-name-wrap {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+    .inline-name-input {
+      padding: 7px 10px;
+      font-size: 13px;
+      font-weight: 700;
+      border-radius: 9px;
+      background: #090d16;
+      border: 1px solid #33415e;
+      color: var(--text);
+    }
+    .inline-name-input:focus { border-color: var(--gold); }
+    .inline-saved-hint {
+      font-size: 11px;
+      color: var(--emerald);
+      font-weight: 700;
+      margin-top: 4px;
+      min-height: 14px;
+    }
+    .notes-preview {
+      font-size: 11.5px;
+      color: var(--muted);
+      margin-top: 4px;
+      word-break: break-word;
+    }
+
+    .badges { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; }
     .badge {
       display: inline-flex;
       align-items: center;
-      gap: 5px;
+      gap: 4px;
       background: rgba(56, 189, 248, 0.14);
       border: 1px solid rgba(56, 189, 248, 0.42);
       color: var(--sky);
-      border-radius: 8px;
-      padding: 3px 8px;
-      font-size: 11.5px;
+      border-radius: 7px;
+      padding: 3px 7px;
+      font-size: 11px;
       font-weight: 700;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     }
@@ -180,14 +256,14 @@
     }
     .badge-online {
       font-family: inherit;
-      background: rgba(16, 185, 129, 0.16);
-      border-color: rgba(16, 185, 129, 0.5);
-      color: var(--emerald);
+      background: rgba(16, 185, 129, 0.18);
+      border-color: rgba(16, 185, 129, 0.6);
+      color: #6ee7b7;
     }
     .badge-offline {
       font-family: inherit;
       background: rgba(251, 113, 133, 0.14);
-      border-color: rgba(251, 113, 133, 0.4);
+      border-color: rgba(251, 113, 133, 0.45);
       color: var(--rose);
     }
     .badge-active {
@@ -199,22 +275,78 @@
     .badge-pending {
       font-family: inherit;
       background: rgba(245, 158, 11, 0.16);
-      border-color: rgba(245, 158, 11, 0.45);
+      border-color: rgba(245, 158, 11, 0.5);
       color: var(--amber);
     }
-    .telemetry-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
-      gap: 6px 10px;
-      background: #080b12;
-      border: 1px solid #1d2538;
-      border-radius: 10px;
-      padding: 9px 11px;
-      font-size: 12px;
-      color: var(--muted);
+    .badge-default {
+      font-family: inherit;
+      background: rgba(245, 184, 65, 0.16);
+      border-color: rgba(245, 184, 65, 0.55);
+      color: var(--gold);
     }
-    .telemetry-grid strong { color: var(--text); }
-    .actions { display: flex; gap: 6px; flex-wrap: wrap; }
+    .badge-connected {
+      font-family: inherit;
+      background: rgba(16, 185, 129, 0.28);
+      border-color: var(--emerald);
+      color: #ecfdf5;
+    }
+    .badge-last {
+      font-family: inherit;
+      background: rgba(56, 189, 248, 0.16);
+      border-color: rgba(56, 189, 248, 0.5);
+      color: #bae6fd;
+    }
+    .badge-outside {
+      font-family: inherit;
+      background: rgba(245, 158, 11, 0.18);
+      border-color: rgba(245, 158, 11, 0.55);
+      color: #fde68a;
+    }
+    .sub-meta {
+      margin-top: 5px;
+      font-size: 11.5px;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+    .sub-meta strong { color: var(--text); }
+
+    /* Servers cell list */
+    .servers-cell { min-width: 340px; display: grid; gap: 7px; }
+    .srv-item {
+      background: #0e1524;
+      border: 1px solid #26334d;
+      border-radius: 10px;
+      padding: 8px 10px;
+      display: grid;
+      gap: 5px;
+    }
+    .srv-item.is-connected {
+      background: rgba(16, 185, 129, 0.12);
+      border-color: rgba(16, 185, 129, 0.72);
+      box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.22);
+    }
+    .srv-item.is-outside {
+      background: rgba(245, 158, 11, 0.1);
+      border-color: rgba(245, 158, 11, 0.55);
+    }
+    .srv-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .srv-name { font-weight: 800; color: var(--text); font-size: 12.5px; }
+    .srv-detail {
+      font-size: 11.5px;
+      color: var(--muted);
+      word-break: break-all;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .srv-actions { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
+    .actions-col { min-width: 155px; display: grid; gap: 6px; }
+    .status-col { min-width: 145px; display: grid; gap: 6px; }
+    .device-col { min-width: 215px; }
     .meta { font-size: 12px; color: var(--muted); }
     .api-pill {
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -235,6 +367,48 @@
       display: grid;
       gap: 4px;
     }
+    .device-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; flex-wrap: wrap; }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(3, 5, 10, 0.78);
+      backdrop-filter: blur(4px);
+      display: none;
+      place-items: center;
+      padding: 16px;
+      z-index: 999;
+    }
+    .modal-backdrop.open { display: grid; }
+    .modal-card {
+      width: 100%;
+      max-width: 540px;
+      background: #121828;
+      border: 1.5px solid rgba(245, 184, 65, 0.55);
+      border-radius: 18px;
+      padding: 22px;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+      max-height: 92vh;
+      overflow-y: auto;
+    }
+    .modal-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+    .modal-head h3 { margin: 0; color: var(--gold); font-size: 17px; }
+    .modal-actions {
+      display: flex;
+      gap: 10px;
+      justify-content: flex-end;
+      margin-top: 16px;
+      flex-wrap: wrap;
+    }
+
+    /* Login */
     .login-shell {
       min-height: calc(100vh - 80px);
       display: grid;
@@ -257,14 +431,8 @@
       gap: 12px;
       margin-bottom: 14px;
     }
-    .pass-wrap {
-      position: relative;
-      display: flex;
-      align-items: center;
-    }
-    .pass-wrap input {
-      padding-inline-end: 48px;
-    }
+    .pass-wrap { position: relative; display: flex; align-items: center; }
+    .pass-wrap input { padding-inline-end: 48px; }
     .pass-toggle {
       position: absolute;
       inset-inline-end: 6px;
@@ -274,9 +442,7 @@
       font-size: 13px;
       border-radius: 8px;
     }
-    .pass-toggle:hover {
-      color: var(--gold);
-    }
+    .pass-toggle:hover { color: var(--gold); }
     .admin-pill {
       font-size: 12px;
       font-weight: 700;
@@ -286,21 +452,7 @@
       padding: 8px 12px;
       border-radius: 10px;
     }
-    .auth-btn-bar {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      flex-wrap: wrap;
-    }
-    .btn-auth-login {
-      min-height: 44px;
-      padding: 10px 16px;
-      background: linear-gradient(135deg, var(--emerald), #059669);
-      color: #052e16;
-      font-weight: 800;
-      font-size: 13.5px;
-      border-radius: 11px;
-    }
+    .auth-btn-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
     .btn-auth-switch {
       min-height: 44px;
       padding: 10px 16px;
@@ -321,9 +473,7 @@
       font-size: 13.5px;
       border-radius: 11px;
     }
-    .btn-auth-logout:hover {
-      background: rgba(229, 9, 20, 0.38);
-    }
+    .btn-auth-logout:hover { background: rgba(229, 9, 20, 0.38); }
     .btn-secondary-full {
       min-height: 46px;
       background: var(--surface-2);
@@ -340,13 +490,8 @@
       gap: 10px;
       margin-top: 16px;
     }
-    @media (max-width: 420px) {
-      .login-actions-row { grid-template-columns: 1fr; }
-    }
-    .login-actions-row .btn-primary {
-      margin-top: 0;
-      min-height: 48px;
-    }
+    @media (max-width: 420px) { .login-actions-row { grid-template-columns: 1fr; } }
+    .login-actions-row .btn-primary { margin-top: 0; min-height: 48px; }
     .session-footer {
       display: flex;
       flex-wrap: wrap;
@@ -358,6 +503,12 @@
       border-radius: 16px;
       padding: 14px 18px;
     }
+    .empty-box {
+      padding: 26px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 13.5px;
+    }
   </style>
 </head>
 <body>
@@ -368,7 +519,7 @@
           <div class="logo">P</div>
           <div>
             <h1 id="tLoginHeading">تسجيل دخول لوحة تحكم Plexo</h1>
-            <p class="subtitle" id="tLoginSub">أدخل اسم المستخدم وكلمة المرور للوصول إلى إدارة الأجهزة والتفعيل</p>
+            <p class="subtitle" id="tLoginSub">أدخل اسم المستخدم وكلمة المرور للوصول إلى إدارة المشتركين والسيرفرات</p>
           </div>
         </div>
         <button class="btn-lang" type="button" onclick="toggleLang()" id="tLoginLangBtn">English</button>
@@ -397,15 +548,15 @@
       <div class="brand">
         <div class="logo">P</div>
         <div>
-          <h1 id="tHeading">لوحة تحكم Plexo الخارجية • التفعيل، الحالة والإشعارات</h1>
-          <p class="subtitle" id="tSub">تحكم بتفعيل التطبيق، أرسل بيانات السيرفر مباشرة، أرسل إشعارات الإدارة، وتابع اتصال الأجهزة والدولة لحظياً.</p>
+          <h1 id="tHeading">لوحة تحكم Plexo • جدول المشتركين وإدارة السيرفرات</h1>
+          <p class="subtitle" id="tSub">سمّ كل مستخدم للتطبيق، أضف أكثر من سيرفر لكل جهاز، واعرف أي سيرفر متصل الآن مباشرة.</p>
         </div>
       </div>
       <div class="auth-btn-bar">
         <span class="admin-pill" id="adminUserPill" style="display:none"></span>
         <span class="api-pill" id="apiOriginPill"></span>
         <button class="btn-lang" type="button" onclick="toggleLang()" id="tLangBtn">English</button>
-        <button class="btn-auth-switch" type="button" onclick="switchAccount()" id="tSwitchAccountBtn">🔐 تسجيل دخول بحساب آخر</button>
+        <button class="btn-auth-switch" type="button" onclick="switchAccount()" id="tSwitchAccountBtn">🔐 حساب آخر</button>
         <button class="btn-auth-logout" type="button" onclick="logoutAdmin()" id="tLogoutBtn">🚪 تسجيل الخروج</button>
       </div>
     </header>
@@ -413,11 +564,11 @@
     <section class="stats-row">
       <div class="stat-card">
         <span class="stat-val" id="statTotal">0</span>
-        <span class="stat-lbl" id="tStatTotal">إجمالي الأجهزة</span>
+        <span class="stat-lbl" id="tStatTotal">إجمالي المستخدمين / الأجهزة</span>
       </div>
       <div class="stat-card" style="border-color: rgba(16,185,129,0.45)">
         <span class="stat-val" style="color:var(--emerald)" id="statOnline">0</span>
-        <span class="stat-lbl" id="tStatOnline">🟢 متصل بالإنترنت الآن</span>
+        <span class="stat-lbl" id="tStatOnline">🟢 متصل الآن</span>
       </div>
       <div class="stat-card" style="border-color: rgba(251,113,133,0.4)">
         <span class="stat-val" style="color:var(--rose)" id="statOffline">0</span>
@@ -428,136 +579,169 @@
         <span class="stat-lbl" id="tStatActivated">✅ أجهزة مفعّلة</span>
       </div>
       <div class="stat-card" style="border-color: rgba(56,189,248,0.45)">
-        <span class="stat-val" style="color:var(--sky)" id="statMessages">0</span>
+        <span class="stat-val" style="color:var(--sky)" id="statServers">0</span>
+        <span class="stat-lbl" id="tStatServers">🖥️ إجمالي السيرفرات المضافة</span>
+      </div>
+      <div class="stat-card" style="border-color: rgba(168,85,247,0.4)">
+        <span class="stat-val" style="color:#d8b4fe" id="statMessages">0</span>
         <span class="stat-lbl" id="tStatMessages">📣 إشعارات مرسلة</span>
       </div>
     </section>
 
-    <div class="grid">
-      <div class="stack">
-        <!-- Activation & Push Credentials Form -->
-        <section class="card">
-          <h2 id="tFormTitle">➕ تفعيل التطبيق وإرسال البيانات للجهاز</h2>
-          <form id="subForm" onsubmit="saveDevice(event)">
-            <div class="row2">
-              <div>
-                <label id="tMacLbl">رقم الماك (MAC Address)</label>
-                <input id="mac" required placeholder="A2:1B:2C:3D:4E:5F" />
-              </div>
-              <div>
-                <label id="tIdLbl">معرف الجهاز (Device ID)</label>
-                <input id="deviceId" required placeholder="482910" />
-              </div>
-            </div>
+    <!-- Primary Subscribers & Multi-Server Table -->
+    <section class="card">
+      <h2>
+        <span id="tTableTitle">📋 جدول مستخدمي التطبيق والسيرفرات المتصلة (تحديث لحظي)</span>
+        <div class="toolbar">
+          <input id="filterInput" style="width:260px;padding:8px 12px;font-size:12.5px" placeholder="بحث باسم المستخدم، MAC، ID، السيرفر، الدولة..." oninput="renderTable()" />
+          <button type="button" class="btn-small btn-emerald" onclick="loadAll()" id="tRefreshBtn">🔄 تحديث</button>
+          <button type="button" class="btn-small btn-add-srv" onclick="scrollToNewDeviceForm()" id="tNewUserBtn">➕ إضافة مستخدم / جهاز</button>
+        </div>
+      </h2>
+      <div id="tableStatus" class="status" style="margin:0 0 8px"></div>
+      <div class="table-wrap">
+        <table class="devices-table">
+          <thead>
+            <tr>
+              <th id="thSubscriber">👤 اسم مستخدم التطبيق</th>
+              <th id="thDevice">📱 الجهاز والمعرّف والموقع</th>
+              <th id="thStatus">🟢 الحالة والتفعيل</th>
+              <th id="thServers">🖥️ السيرفرات المضافة والسيرفر المتصل</th>
+              <th id="thActions">⚙️ إجراءات</th>
+            </tr>
+          </thead>
+          <tbody id="devicesTableBody"></tbody>
+        </table>
+      </div>
+    </section>
 
+    <div class="grid-bottom">
+      <!-- Add / Activate Device + First/Extra Server Form -->
+      <section class="card" id="deviceFormCard">
+        <h2 id="tFormTitle">➕ إضافة مستخدم جديد أو إضافة سيرفر لجهاز موجود</h2>
+        <form id="subForm" onsubmit="saveDevice(event)">
+          <div class="row3">
+            <div>
+              <label id="tSubscriberNameLbl">اسم مستخدم التطبيق</label>
+              <input id="subscriberName" placeholder="مثال: أحمد محمد" />
+            </div>
+            <div>
+              <label id="tMacLbl">رقم الماك (MAC Address)</label>
+              <input id="mac" required placeholder="A2:1B:2C:3D:4E:5F" />
+            </div>
+            <div>
+              <label id="tIdLbl">معرف الجهاز (Device ID)</label>
+              <input id="deviceId" required placeholder="482910" />
+            </div>
+          </div>
+
+          <div class="row2">
             <label class="check-row">
               <input id="activatedFlag" type="checkbox" checked />
-              <span id="tActivatedChk">✅ تفعيل التطبيق لهذا الجهاز (يفتح التطبيق ويفعّل الدخول)</span>
+              <span id="tActivatedChk">✅ تفعيل التطبيق لهذا الجهاز</span>
             </label>
-
             <label class="check-row">
               <input id="allowManualFlag" type="checkbox" checked />
-              <span id="tManualChk">👤 إظهار إمكانية إدخال اسم مستخدم وكلمة سر داخل التطبيق</span>
+              <span id="tManualChk">👤 السماح بالدخول اليدوي داخل التطبيق</span>
             </label>
+          </div>
 
-            <label id="tMethodLbl">طريقة إرسال بيانات الاشتراك من الصفحة (اختياري)</label>
-            <select id="method" onchange="updateFieldVisibility()">
-              <option value="USERNAME_PASSWORD">اسم مستخدم وكلمة مرور (من الصفحة أو من التطبيق)</option>
-              <option value="XTREAM_SERVER">Xtream URL + User + Pass</option>
-              <option value="M3U_PLAYLIST">رابط M3U / M3U8 مباشر</option>
-              <option value="ACTIVATION_CODE_12">كود تفعيل 12 رقم</option>
-            </select>
+          <label class="check-row">
+            <input id="appendServerFlag" type="checkbox" checked />
+            <span id="tAppendChk">➕ إضافة هذا السيرفر بجانب السيرفرات الموجودة (دون حذف السيرفرات السابقة)</span>
+          </label>
 
-            <label id="tSrvNameLbl">اسم السيرفر / الباقة</label>
-            <input id="srvName" placeholder="Plexo VIP Server" />
+          <label id="tMethodLbl">طريقة إرسال بيانات السيرفر</label>
+          <select id="method" onchange="updateFieldVisibility()">
+            <option value="USERNAME_PASSWORD">اسم مستخدم وكلمة مرور</option>
+            <option value="XTREAM_SERVER">Xtream URL + User + Pass</option>
+            <option value="M3U_PLAYLIST">رابط M3U / M3U8 مباشر</option>
+            <option value="ACTIVATION_CODE_12">كود تفعيل 12 رقم</option>
+          </select>
 
+          <div class="row2">
+            <div>
+              <label id="tSrvNameLbl">اسم السيرفر / الباقة</label>
+              <input id="srvName" placeholder="Plexo VIP Server" />
+            </div>
             <div id="urlWrap">
               <label id="tSrvUrlLbl">رابط السيرفر (Server URL)</label>
               <input id="srvUrl" placeholder="http://domain.com:8080" />
             </div>
+          </div>
 
-            <div id="userWrap" class="row2">
-              <div>
-                <label id="tUserLbl">اسم المستخدم (يُرسل للتطبيق عند تعبئته)</label>
-                <input id="user" placeholder="اتركه فارغاً ليدخله المستخدم بنفسه" />
-              </div>
-              <div>
-                <label id="tPassLbl">كلمة المرور</label>
-                <input id="pass" type="text" />
-              </div>
+          <div id="userWrap" class="row2">
+            <div>
+              <label id="tUserLbl">اسم المستخدم للسيرفر</label>
+              <input id="user" placeholder="اتركه فارغاً ليدخله المستخدم بنفسه" />
             </div>
-
-            <div id="codeWrap" style="display:none">
-              <label id="tCodeLbl">كود التفعيل (12 رقماً)</label>
-              <input id="actCode" placeholder="123456789012" />
+            <div>
+              <label id="tPassLbl">كلمة المرور</label>
+              <input id="pass" type="text" />
             </div>
+          </div>
 
-            <div id="m3uWrap" style="display:none">
-              <label id="tM3uLbl">رابط قائمة M3U</label>
-              <input id="m3u" placeholder="https://example.com/playlist.m3u" />
-            </div>
+          <div id="codeWrap" style="display:none">
+            <label id="tCodeLbl">كود التفعيل (12 رقماً)</label>
+            <input id="actCode" placeholder="123456789012" />
+          </div>
 
-            <label id="tNotesLbl">اسم المشترك أو ملاحظات</label>
-            <input id="notes" placeholder="اشتراك سنوي VIP" />
+          <div id="m3uWrap" style="display:none">
+            <label id="tM3uLbl">رابط قائمة M3U</label>
+            <input id="m3u" placeholder="https://example.com/playlist.m3u" />
+          </div>
 
-            <button type="submit" class="btn-primary" id="tSaveBtn">💾 حفظ التفعيل وإرسال البيانات للتطبيق فوراً</button>
-            <div id="statusMsg" class="status"></div>
-          </form>
-        </section>
+          <label id="tNotesLbl">ملاحظات إضافية</label>
+          <input id="notes" placeholder="اشتراك سنوي VIP / غرفة المعيشة..." />
 
-        <!-- Admin Notifications & Messages Composer -->
-        <section class="card">
-          <h2 id="tMsgFormTitle">📣 إرسال إشعار أو رسالة من الإدارة إلى التطبيق</h2>
-          <form id="msgForm" onsubmit="sendAdminMessage(event)">
-            <div class="row2">
-              <div>
-                <label id="tMsgTargetLbl">الجهة المستهدفة</label>
-                <select id="msgTargetSelect" onchange="syncTargetInputs()">
-                  <option value="ALL">🌍 جميع الأجهزة المتصلة بالتطبيق</option>
-                </select>
-              </div>
-              <div>
-                <label id="tMsgPriorityLbl">نوع الرسالة / الإشعار</label>
-                <select id="msgPriority">
-                  <option value="INFO">ℹ️ إشعار عام</option>
-                  <option value="ALERT">⚠️ تنبيه هام</option>
-                  <option value="PROMO">🎬 عرض / إضافة جديدة</option>
-                  <option value="URGENT">🚨 رسالة عاجلة</option>
-                </select>
-              </div>
-            </div>
+          <button type="submit" class="btn-primary" id="tSaveBtn">💾 حفظ المستخدم وإضافة السيرفر</button>
+          <div id="statusMsg" class="status"></div>
+        </form>
+      </section>
 
-            <div class="row2">
-              <div>
-                <label id="tMsgTargetMacLbl">MAC محدد (اختياري)</label>
-                <input id="msgTargetMac" placeholder="فارغ = كل الأجهزة" />
-              </div>
-              <div>
-                <label id="tMsgTargetIdLbl">Device ID محدد (اختياري)</label>
-                <input id="msgTargetId" placeholder="فارغ = كل الأجهزة" />
-              </div>
-            </div>
-
-            <label id="tMsgTitleLbl">عنوان الإشعار / الرسالة</label>
-            <input id="msgTitle" required placeholder="رسالة من الإدارة / تحديث جديد" />
-
-            <label id="tMsgBodyLbl">نص الرسالة (يظهر كإشعار وتنبيه داخل التطبيق)</label>
-            <textarea id="msgBody" required placeholder="اكتب رسالتك للمشترك هنا..."></textarea>
-
-            <button type="submit" class="btn-gold" id="tMsgSendBtn">📨 إرسال الإشعار الآن إلى التطبيق</button>
-            <div id="msgStatus" class="status"></div>
-          </form>
-          <div id="messagesList" style="margin-top:14px"></div>
-        </section>
-      </div>
-
-      <!-- Devices Live Telemetry & Control List -->
+      <!-- Admin Notifications Composer -->
       <section class="card">
-        <h2>
-          <span id="tListTitle">📡 الأجهزة المتصلة والمشتركون (تحديث لحظي)</span>
-          <input id="filterInput" style="max-width:210px;padding:7px 10px;font-size:12px" placeholder="بحث بـ MAC أو الدولة أو الاسم..." oninput="renderList()" />
-        </h2>
-        <div id="devicesList"></div>
+        <h2 id="tMsgFormTitle">📣 إرسال إشعار أو رسالة من الإدارة إلى التطبيق</h2>
+        <form id="msgForm" onsubmit="sendAdminMessage(event)">
+          <div class="row2">
+            <div>
+              <label id="tMsgTargetLbl">الجهة المستهدفة</label>
+              <select id="msgTargetSelect" onchange="syncTargetInputs()">
+                <option value="ALL">🌍 جميع الأجهزة المتصلة بالتطبيق</option>
+              </select>
+            </div>
+            <div>
+              <label id="tMsgPriorityLbl">نوع الرسالة / الإشعار</label>
+              <select id="msgPriority">
+                <option value="INFO">ℹ️ إشعار عام</option>
+                <option value="ALERT">⚠️ تنبيه هام</option>
+                <option value="PROMO">🎬 عرض / إضافة جديدة</option>
+                <option value="URGENT">🚨 رسالة عاجلة</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="row2">
+            <div>
+              <label id="tMsgTargetMacLbl">MAC محدد (اختياري)</label>
+              <input id="msgTargetMac" placeholder="فارغ = كل الأجهزة" />
+            </div>
+            <div>
+              <label id="tMsgTargetIdLbl">Device ID محدد (اختياري)</label>
+              <input id="msgTargetId" placeholder="فارغ = كل الأجهزة" />
+            </div>
+          </div>
+
+          <label id="tMsgTitleLbl">عنوان الإشعار / الرسالة</label>
+          <input id="msgTitle" required placeholder="رسالة من الإدارة / تحديث جديد" />
+
+          <label id="tMsgBodyLbl">نص الرسالة (يظهر كإشعار وتنبيه داخل التطبيق)</label>
+          <textarea id="msgBody" required placeholder="اكتب رسالتك للمشترك هنا..."></textarea>
+
+          <button type="submit" class="btn-gold" id="tMsgSendBtn">📨 إرسال الإشعار الآن إلى التطبيق</button>
+          <div id="msgStatus" class="status"></div>
+        </form>
+        <div id="messagesList" style="margin-top:14px"></div>
       </section>
     </div>
 
@@ -570,6 +754,66 @@
     </footer>
   </div>
 
+  <!-- Add / Edit Server Modal -->
+  <div id="serverModal" class="modal-backdrop" onclick="onModalBackdropClick(event)">
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <div class="modal-head">
+        <h3 id="modalTitle">➕ إضافة سيرفر جديد</h3>
+        <button type="button" class="btn-small btn-del" onclick="closeServerModal()">✕</button>
+      </div>
+      <div class="meta" id="modalDeviceMeta" style="margin-bottom:8px"></div>
+      <form id="modalServerForm" onsubmit="submitServerModal(event)">
+        <label id="tModMethodLbl">نوع الاتصال</label>
+        <select id="modMethod" onchange="updateModalFieldVisibility()">
+          <option value="USERNAME_PASSWORD">اسم مستخدم وكلمة مرور</option>
+          <option value="XTREAM_SERVER">Xtream URL + User + Pass</option>
+          <option value="M3U_PLAYLIST">رابط M3U / M3U8 مباشر</option>
+          <option value="ACTIVATION_CODE_12">كود تفعيل 12 رقم</option>
+        </select>
+
+        <label id="tModNameLbl">اسم السيرفر</label>
+        <input id="modSrvName" placeholder="مثال: سيرفر 2 احتياطي VIP" />
+
+        <div id="modUrlWrap">
+          <label id="tModUrlLbl">رابط السيرفر (Server URL)</label>
+          <input id="modSrvUrl" placeholder="http://domain.com:8080" />
+        </div>
+
+        <div id="modUserWrap" class="row2">
+          <div>
+            <label id="tModUserLbl">اسم المستخدم للسيرفر</label>
+            <input id="modUser" placeholder="username" />
+          </div>
+          <div>
+            <label id="tModPassLbl">كلمة المرور</label>
+            <input id="modPass" type="text" placeholder="password" />
+          </div>
+        </div>
+
+        <div id="modCodeWrap" style="display:none">
+          <label id="tModCodeLbl">كود التفعيل (12 رقماً)</label>
+          <input id="modActCode" placeholder="123456789012" />
+        </div>
+
+        <div id="modM3uWrap" style="display:none">
+          <label id="tModM3uLbl">رابط قائمة M3U</label>
+          <input id="modM3u" placeholder="https://example.com/playlist.m3u" />
+        </div>
+
+        <label class="check-row">
+          <input id="modMakeDefault" type="checkbox" />
+          <span id="tModDefaultChk">⭐ اجعله السيرفر الافتراضي المُرسل للتطبيق</span>
+        </label>
+
+        <div id="modalStatus" class="status"></div>
+        <div class="modal-actions">
+          <button type="button" class="btn-secondary-full" onclick="closeServerModal()" id="tModCancelBtn">إلغاء</button>
+          <button type="submit" class="btn-emerald" style="min-height:46px;padding:10px 20px" id="tModSaveBtn">💾 حفظ السيرفر</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <script>
     let isAr = true;
     let devices = [];
@@ -578,31 +822,49 @@
     let isAuthenticated = false;
     let authenticatedUsername = '';
     let pollTimer = null;
+    let activeModalCtx = null; // { macAddress, activationKey, serverId, label }
+    const draftSubscriberNames = new Map();
+    const savedHintTimestamps = new Map();
 
     const copyText = {
       ar: {
-        heading: 'لوحة تحكم Plexo الخارجية • التفعيل، الحالة والإشعارات',
-        sub: 'تحكم بتفعيل التطبيق، أرسل بيانات السيرفر مباشرة، أرسل إشعارات الإدارة، وتابع اتصال الأجهزة والدولة لحظياً.',
+        heading: 'لوحة تحكم Plexo • جدول المشتركين وإدارة السيرفرات',
+        sub: 'سمّ كل مستخدم للتطبيق، أضف أكثر من سيرفر لكل جهاز، واعرف أي سيرفر متصل الآن مباشرة.',
         langBtn: 'English',
-        statTotal: 'إجمالي الأجهزة',
-        statOnline: '🟢 متصل بالإنترنت الآن',
+        statTotal: 'إجمالي المستخدمين / الأجهزة',
+        statOnline: '🟢 متصل الآن',
         statOffline: '🔴 غير متصل',
         statActivated: '✅ أجهزة مفعّلة',
+        statServers: '🖥️ إجمالي السيرفرات المضافة',
         statMessages: '📣 إشعارات مرسلة',
-        formTitle: '➕ تفعيل التطبيق وإرسال البيانات للجهاز',
+        tableTitle: '📋 جدول مستخدمي التطبيق والسيرفرات المتصلة (تحديث لحظي)',
+        filterPlaceholder: 'بحث باسم المستخدم، MAC، ID، السيرفر، الدولة...',
+        refreshBtn: '🔄 تحديث',
+        newUserBtn: '➕ إضافة مستخدم / جهاز',
+        thSubscriber: '👤 اسم مستخدم التطبيق',
+        thDevice: '📱 الجهاز والمعرّف والموقع',
+        thStatus: '🟢 الحالة والتفعيل',
+        thServers: '🖥️ السيرفرات المضافة والسيرفر المتصل',
+        thActions: '⚙️ إجراءات',
+        namePlaceholder: 'اكتب اسم مستخدم التطبيق...',
+        saveNameBtn: '💾 حفظ الاسم',
+        nameSavedOk: '✅ تم حفظ الاسم',
+        formTitle: '➕ إضافة مستخدم جديد أو إضافة سيرفر لجهاز موجود',
+        subscriberName: 'اسم مستخدم التطبيق',
         mac: 'رقم الماك (MAC Address)',
         id: 'معرف الجهاز (Device ID)',
-        activatedChk: '✅ تفعيل التطبيق لهذا الجهاز (يفتح التطبيق ويفعّل الدخول)',
-        manualChk: '👤 إظهار إمكانية إدخال اسم مستخدم وكلمة سر داخل التطبيق',
-        method: 'طريقة إرسال بيانات الاشتراك من الصفحة (اختياري)',
+        activatedChk: '✅ تفعيل التطبيق لهذا الجهاز',
+        manualChk: '👤 السماح بالدخول اليدوي داخل التطبيق',
+        appendChk: '➕ إضافة هذا السيرفر بجانب السيرفرات الموجودة (دون حذف السيرفرات السابقة)',
+        method: 'طريقة إرسال بيانات السيرفر',
         srvName: 'اسم السيرفر / الباقة',
         srvUrl: 'رابط السيرفر (Server URL)',
-        user: 'اسم المستخدم (يُرسل للتطبيق عند تعبئته)',
+        user: 'اسم المستخدم للسيرفر',
         pass: 'كلمة المرور',
         code: 'كود التفعيل (12 رقماً)',
         m3u: 'رابط قائمة M3U',
-        notes: 'اسم المشترك أو ملاحظات',
-        save: '💾 حفظ التفعيل وإرسال البيانات للتطبيق فوراً',
+        notes: 'ملاحظات إضافية',
+        save: '💾 حفظ المستخدم وإضافة السيرفر',
         msgFormTitle: '📣 إرسال إشعار أو رسالة من الإدارة إلى التطبيق',
         msgTarget: 'الجهة المستهدفة',
         msgPriority: 'نوع الرسالة / الإشعار',
@@ -611,29 +873,41 @@
         msgTitle: 'عنوان الإشعار / الرسالة',
         msgBody: 'نص الرسالة (يظهر كإشعار وتنبيه داخل التطبيق)',
         msgSend: '📨 إرسال الإشعار الآن إلى التطبيق',
-        listTitle: '📡 الأجهزة المتصلة والمشتركون (تحديث لحظي)',
-        filterPlaceholder: 'بحث بـ MAC أو الدولة أو الاسم...',
-        online: '🟢 متصل بالإنترنت',
+        online: '🟢 متصل الآن',
         offline: '🔴 غير متصل',
-        activated: '✅ التطبيق مفعّل',
+        activated: '✅ مفعّل',
         pending: '⏳ غير مفعّل',
-        country: 'الدولة والموقع',
-        network: 'الشبكة والـ IP',
-        device: 'الجهاز والنسخة',
-        lastSeen: 'آخر ظهور',
-        edit: 'تعديل / إرسال بيانات',
-        toggleActivateOn: 'تفعيل التطبيق',
+        toggleActivateOn: 'تفعيل',
         toggleActivateOff: 'إيقاف التفعيل',
-        notifyDevice: 'إرسال إشعار',
-        copyLink: 'نسخ رابط التفعيل',
-        del: 'حذف',
-        empty: 'لا توجد أجهزة متصلة أو مسجلة بعد. عند فتح التطبيق وتعيين رابط اللوحة سيظهر تلقائياً هنا.',
-        savedOk: '✅ تم الحفظ! التطبيق يستقبل التفعيل والبيانات مباشرة.',
+        notifyDevice: '📣 إشعار',
+        editDevice: '✏️ تعديل',
+        copyLink: '🔗 رابط التفعيل',
+        del: '🗑️ حذف',
+        addServerBtn: '➕ إضافة سيرفر آخر',
+        noServersYet: 'لا توجد سيرفرات مضافة لهذا المستخدم بعد.',
+        connectedNowBadge: '🟢 متصل الآن على التطبيق',
+        lastConnectedBadge: '🕓 آخر سيرفر متصل',
+        defaultBadge: '⭐ الافتراضي',
+        setDefaultBtn: 'جعله افتراضياً',
+        outsideBadge: '🔌 متصل بسيرفر خارج القائمة',
+        saveOutsideBtn: '➕ حفظ في القائمة',
+        empty: 'لا توجد أجهزة أو مستخدمون مسجلون بعد.',
+        savedOk: '✅ تم الحفظ بنجاح وإضافة السيرفر دون فقدان السيرفرات السابقة.',
+        serverSavedOk: '✅ تم حفظ السيرفر للمستخدم بنجاح!',
+        serverDeletedOk: '✅ تم حذف السيرفر.',
+        defaultUpdatedOk: '✅ تم تعيين السيرفر الافتراضي وإرساله للتطبيق.',
         msgSentOk: '✅ تم إرسال الإشعار وسيظهر فوراً على التطبيق!',
-        linkCopied: '✅ تم نسخ رابط التفعيل المباشر plexo://activate',
+        linkCopied: '✅ تم نسخ رابط التفعيل plexo://activate',
         allDevicesOpt: '🌍 جميع الأجهزة المتصلة بالتطبيق',
+        modalAddTitle: '➕ إضافة سيرفر جديد للمستخدم',
+        modalEditTitle: '✏️ تعديل بيانات السيرفر',
+        modDefaultChk: '⭐ اجعله السيرفر الافتراضي المُرسل للتطبيق',
+        modCancelBtn: 'إلغاء',
+        modSaveBtn: '💾 حفظ السيرفر',
+        confirmDelDevice: 'هل تريد حذف هذا المستخدم/الجهاز نهائياً؟',
+        confirmDelServer: 'هل تريد حذف هذا السيرفر من قائمة المستخدم؟',
         loginHeading: 'تسجيل دخول لوحة تحكم Plexo',
-        loginSub: 'أدخل اسم المستخدم وكلمة المرور للوصول إلى إدارة الأجهزة والتفعيل',
+        loginSub: 'أدخل اسم المستخدم وكلمة المرور للوصول إلى إدارة المشتركين والسيرفرات',
         loginUserLbl: 'اسم المستخدم',
         loginPassLbl: 'كلمة المرور',
         loginBtn: '🔐 تسجيل الدخول',
@@ -641,7 +915,7 @@
         loginBusy: '⏳ جاري التحقق...',
         loginInvalid: '❌ اسم المستخدم أو كلمة المرور غير صحيحة',
         loginRateLimit: '⏳ محاولات كثيرة فاشلة. يرجى الانتظار قليلاً ثم المحاولة.',
-        switchAccountBtn: '🔐 تسجيل دخول بحساب آخر',
+        switchAccountBtn: '🔐 حساب آخر',
         logoutBtn: '🚪 تسجيل الخروج',
         footerLoginBtn: '🔐 تسجيل الدخول',
         footerLogoutBtn: '🚪 تسجيل الخروج من اللوحة',
@@ -649,74 +923,113 @@
         loggedOutOk: '✅ تم تسجيل الخروج من لوحة التحكم بنجاح.',
       },
       en: {
-        heading: 'Plexo External Control Panel • Activation, Live Telemetry & Alerts',
-        sub: 'Activate devices remotely, push login credentials to the app, send admin notifications, and track online status & country live.',
+        heading: 'Plexo Control Panel • Subscribers & Multi-Server Table',
+        sub: 'Name each app user, add multiple servers per device, and see which server is connected live.',
         langBtn: 'العربية',
-        statTotal: 'Total Devices',
+        statTotal: 'Total Users / Devices',
         statOnline: '🟢 Online Now',
         statOffline: '🔴 Offline',
         statActivated: '✅ Activated',
+        statServers: '🖥️ Total Servers',
         statMessages: '📣 Alerts Sent',
-        formTitle: '➕ Activate App & Push Data to Device',
+        tableTitle: '📋 App Users & Connected Servers Table (Live)',
+        filterPlaceholder: 'Search user name, MAC, ID, server, country...',
+        refreshBtn: '🔄 Refresh',
+        newUserBtn: '➕ Add User / Device',
+        thSubscriber: '👤 App User Name',
+        thDevice: '📱 Device, ID & Location',
+        thStatus: '🟢 Status & Activation',
+        thServers: '🖥️ Added Servers & Connected Now',
+        thActions: '⚙️ Actions',
+        namePlaceholder: 'Type app user name...',
+        saveNameBtn: '💾 Save',
+        nameSavedOk: '✅ Name saved',
+        formTitle: '➕ Add New User or Add Server to Existing Device',
+        subscriberName: 'App User Name',
         mac: 'MAC Address',
         id: 'Device ID',
-        activatedChk: '✅ Activate App on This Device (unlocks access)',
-        manualChk: '👤 Show Username & Password login form inside the App',
-        method: 'Subscription Method (Optional Remote Push)',
+        activatedChk: '✅ Activate app on this device',
+        manualChk: '👤 Allow manual login in app',
+        appendChk: '➕ Append this server without removing existing servers',
+        method: 'Server Connection Method',
         srvName: 'Server / Plan Name',
         srvUrl: 'Server URL',
-        user: 'Username (pushed to app if filled)',
+        user: 'Server Username',
         pass: 'Password',
         code: '12-Digit Code',
         m3u: 'M3U Playlist URL',
-        notes: 'Subscriber / Notes',
-        save: '💾 Save Activation & Push to App Now',
+        notes: 'Notes',
+        save: '💾 Save User & Add Server',
         msgFormTitle: '📣 Send Admin Notification / Message to App',
         msgTarget: 'Target Audience',
         msgPriority: 'Message Type',
         msgTargetMac: 'Specific MAC (Optional)',
         msgTargetId: 'Specific Device ID (Optional)',
         msgTitle: 'Notification Title',
-        msgBody: 'Message Body (shows as system notification & in-app alert)',
-        msgSend: '📨 Send Notification to App Now',
-        listTitle: '📡 Live Connected Devices & Subscribers',
-        filterPlaceholder: 'Search MAC, Country, Name...',
-        online: '🟢 Online',
+        msgBody: 'Message Body',
+        msgSend: '📨 Send Notification Now',
+        online: '🟢 Online Now',
         offline: '🔴 Offline',
-        activated: '✅ App Activated',
-        pending: '⏳ Pending Activation',
-        country: 'Country & City',
-        network: 'Network & IP',
-        device: 'Device & App',
-        lastSeen: 'Last Seen',
-        edit: 'Edit / Push Data',
-        toggleActivateOn: 'Activate App',
+        activated: '✅ Activated',
+        pending: '⏳ Pending',
+        toggleActivateOn: 'Activate',
         toggleActivateOff: 'Deactivate',
-        notifyDevice: 'Send Alert',
-        copyLink: 'Copy Link',
-        del: 'Delete',
-        empty: 'No devices connected or provisioned yet. Once an app points to this panel URL, it will appear live here.',
-        savedOk: '✅ Saved! App will activate and receive data directly.',
-        msgSentOk: '✅ Notification sent and will pop up on the app!',
+        notifyDevice: '📣 Alert',
+        editDevice: '✏️ Edit',
+        copyLink: '🔗 Copy Link',
+        del: '🗑️ Delete',
+        addServerBtn: '➕ Add Another Server',
+        noServersYet: 'No servers added for this user yet.',
+        connectedNowBadge: '🟢 Connected on App Now',
+        lastConnectedBadge: '🕓 Last Connected',
+        defaultBadge: '⭐ Default',
+        setDefaultBtn: 'Set Default',
+        outsideBadge: '🔌 Connected to Unlisted Server',
+        saveOutsideBtn: '➕ Save to List',
+        empty: 'No users or devices registered yet.',
+        savedOk: '✅ Saved! Existing servers were preserved.',
+        serverSavedOk: '✅ Server saved for this user!',
+        serverDeletedOk: '✅ Server removed.',
+        defaultUpdatedOk: '✅ Default server updated and queued for app.',
+        msgSentOk: '✅ Notification sent!',
         linkCopied: '✅ Copied plexo://activate deep link',
         allDevicesOpt: '🌍 All Connected App Devices',
+        modalAddTitle: '➕ Add New Server to User',
+        modalEditTitle: '✏️ Edit Server',
+        modDefaultChk: '⭐ Set as default server pushed to app',
+        modCancelBtn: 'Cancel',
+        modSaveBtn: '💾 Save Server',
+        confirmDelDevice: 'Delete this user/device permanently?',
+        confirmDelServer: 'Remove this server from the user?',
         loginHeading: 'Plexo Control Panel Sign In',
-        loginSub: 'Enter your administrator username and password to manage devices and activation',
+        loginSub: 'Enter your administrator username and password',
         loginUserLbl: 'Username',
         loginPassLbl: 'Password',
         loginBtn: '🔐 Sign In',
         loginClearBtn: '🧹 Clear',
         loginBusy: '⏳ Signing in...',
         loginInvalid: '❌ Invalid username or password',
-        loginRateLimit: '⏳ Too many failed attempts. Please wait and try again.',
-        switchAccountBtn: '🔐 Switch Account / Sign In',
+        loginRateLimit: '⏳ Too many failed attempts. Please wait.',
+        switchAccountBtn: '🔐 Switch',
         logoutBtn: '🚪 Sign Out',
         footerLoginBtn: '🔐 Sign In',
         footerLogoutBtn: '🚪 Sign Out of Panel',
-        sessionFooterNote: 'Admin session active • You can switch accounts or safely sign out at any time.',
-        loggedOutOk: '✅ You have signed out of the control panel.',
+        sessionFooterNote: 'Admin session active • Switch accounts or sign out safely anytime.',
+        loggedOutOk: '✅ Signed out successfully.',
       }
     };
+
+    function tNow() { return isAr ? copyText.ar : copyText.en; }
+
+    function deviceCompositeKey(d) {
+      return `${d.macAddress}|${d.activationKey || d.deviceId || ''}`;
+    }
+
+    function showTableStatus(text, isErr = false) {
+      const el = document.getElementById('tableStatus');
+      el.className = isErr ? 'status err' : 'status';
+      el.textContent = text;
+    }
 
     function countryFlag(code) {
       const c = String(code || '').trim().toUpperCase();
@@ -728,16 +1041,25 @@
       if (!ms || ms <= 0) return isAr ? 'لم يتصل بعد' : 'Never';
       const diffSec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
       if (diffSec < 10) return isAr ? 'الآن' : 'Just now';
-      if (diffSec < 60) return isAr ? `منذ ${diffSec} ثانية` : `${diffSec}s ago`;
+      if (diffSec < 60) return isAr ? `منذ ${diffSec} ث` : `${diffSec}s ago`;
       const min = Math.floor(diffSec / 60);
-      if (min < 60) return isAr ? `منذ ${min} دقيقة` : `${min}m ago`;
+      if (min < 60) return isAr ? `منذ ${min} د` : `${min}m ago`;
       const hr = Math.floor(min / 60);
-      if (hr < 24) return isAr ? `منذ ${hr} ساعة` : `${hr}h ago`;
+      if (hr < 24) return isAr ? `منذ ${hr} س` : `${hr}h ago`;
       return new Date(ms).toLocaleString();
     }
 
+    function methodShortLabel(method) {
+      switch (String(method || '').toUpperCase()) {
+        case 'XTREAM_SERVER': return 'Xtream';
+        case 'M3U_PLAYLIST': return 'M3U';
+        case 'ACTIVATION_CODE_12': return 'Code 12';
+        default: return isAr ? 'مستخدم/مرور' : 'User/Pass';
+      }
+    }
+
     function applyTranslations() {
-      const t = isAr ? copyText.ar : copyText.en;
+      const t = tNow();
       document.documentElement.dir = isAr ? 'rtl' : 'ltr';
       document.documentElement.lang = isAr ? 'ar' : 'en';
       document.getElementById('tHeading').textContent = t.heading;
@@ -759,12 +1081,24 @@
       document.getElementById('tStatOnline').textContent = t.statOnline;
       document.getElementById('tStatOffline').textContent = t.statOffline;
       document.getElementById('tStatActivated').textContent = t.statActivated;
+      document.getElementById('tStatServers').textContent = t.statServers;
       document.getElementById('tStatMessages').textContent = t.statMessages;
+      document.getElementById('tTableTitle').textContent = t.tableTitle;
+      document.getElementById('filterInput').placeholder = t.filterPlaceholder;
+      document.getElementById('tRefreshBtn').textContent = t.refreshBtn;
+      document.getElementById('tNewUserBtn').textContent = t.newUserBtn;
+      document.getElementById('thSubscriber').textContent = t.thSubscriber;
+      document.getElementById('thDevice').textContent = t.thDevice;
+      document.getElementById('thStatus').textContent = t.thStatus;
+      document.getElementById('thServers').textContent = t.thServers;
+      document.getElementById('thActions').textContent = t.thActions;
       document.getElementById('tFormTitle').textContent = t.formTitle;
+      document.getElementById('tSubscriberNameLbl').textContent = t.subscriberName;
       document.getElementById('tMacLbl').textContent = t.mac;
       document.getElementById('tIdLbl').textContent = t.id;
       document.getElementById('tActivatedChk').textContent = t.activatedChk;
       document.getElementById('tManualChk').textContent = t.manualChk;
+      document.getElementById('tAppendChk').textContent = t.appendChk;
       document.getElementById('tMethodLbl').textContent = t.method;
       document.getElementById('tSrvNameLbl').textContent = t.srvName;
       document.getElementById('tSrvUrlLbl').textContent = t.srvUrl;
@@ -782,17 +1116,30 @@
       document.getElementById('tMsgTitleLbl').textContent = t.msgTitle;
       document.getElementById('tMsgBodyLbl').textContent = t.msgBody;
       document.getElementById('tMsgSendBtn').textContent = t.msgSend;
-      document.getElementById('tListTitle').textContent = t.listTitle;
-      document.getElementById('filterInput').placeholder = t.filterPlaceholder;
+      document.getElementById('tModMethodLbl').textContent = t.method;
+      document.getElementById('tModNameLbl').textContent = t.srvName;
+      document.getElementById('tModUrlLbl').textContent = t.srvUrl;
+      document.getElementById('tModUserLbl').textContent = t.user;
+      document.getElementById('tModPassLbl').textContent = t.pass;
+      document.getElementById('tModCodeLbl').textContent = t.code;
+      document.getElementById('tModM3uLbl').textContent = t.m3u;
+      document.getElementById('tModDefaultChk').textContent = t.modDefaultChk;
+      document.getElementById('tModCancelBtn').textContent = t.modCancelBtn;
+      document.getElementById('tModSaveBtn').textContent = t.modSaveBtn;
       document.getElementById('apiOriginPill').textContent = window.location.origin;
       rebuildTargetDropdown();
-      renderList();
+      renderTable(true);
       renderMessages();
     }
 
     function toggleLang() {
       isAr = !isAr;
       applyTranslations();
+    }
+
+    function scrollToNewDeviceForm() {
+      document.getElementById('deviceFormCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      document.getElementById('subscriberName').focus();
     }
 
     function updateFieldVisibility() {
@@ -803,10 +1150,18 @@
       document.getElementById('m3uWrap').style.display = (m === 'M3U_PLAYLIST') ? 'block' : 'none';
     }
 
+    function updateModalFieldVisibility() {
+      const m = document.getElementById('modMethod').value;
+      document.getElementById('modUrlWrap').style.display = (m === 'XTREAM_SERVER' || m === 'USERNAME_PASSWORD') ? 'block' : 'none';
+      document.getElementById('modUserWrap').style.display = (m === 'USERNAME_PASSWORD' || m === 'XTREAM_SERVER') ? 'grid' : 'none';
+      document.getElementById('modCodeWrap').style.display = (m === 'ACTIVATION_CODE_12') ? 'block' : 'none';
+      document.getElementById('modM3uWrap').style.display = (m === 'M3U_PLAYLIST') ? 'block' : 'none';
+    }
+
     function rebuildTargetDropdown() {
       const sel = document.getElementById('msgTargetSelect');
       const prev = sel.value;
-      const t = isAr ? copyText.ar : copyText.en;
+      const t = tNow();
       sel.innerHTML = '';
       const allOpt = document.createElement('option');
       allOpt.value = 'ALL';
@@ -816,7 +1171,7 @@
         const opt = document.createElement('option');
         const key = d.activationKey || d.deviceId || '';
         opt.value = `${d.macAddress}|${key}`;
-        const labelParts = [d.deviceName || d.notes || d.macAddress, `ID: ${key}`, d.country || ''].filter(Boolean);
+        const labelParts = [d.subscriberName || d.notes || d.deviceName || d.macAddress, `ID: ${key}`, d.country || ''].filter(Boolean);
         opt.textContent = labelParts.join(' • ');
         sel.appendChild(opt);
       });
@@ -863,33 +1218,181 @@
       return 'plexo://activate?' + p.toString();
     }
 
-    async function copyActivationLink(idx) {
-      const d = devices[idx];
-      if (!d) return;
+    async function copyActivationLink(d) {
       const link = buildDeepLink(d);
       try { await navigator.clipboard.writeText(link); } catch { prompt('plexo://activate', link); }
-      const st = document.getElementById('statusMsg');
-      st.className = 'status';
-      st.textContent = (isAr ? copyText.ar : copyText.en).linkCopied;
+      showTableStatus(tNow().linkCopied);
     }
 
-    function editDevice(idx) {
-      const d = devices[idx];
-      if (!d) return;
+    function editDeviceIntoForm(d) {
+      document.getElementById('subscriberName').value = d.subscriberName || '';
       document.getElementById('mac').value = d.macAddress || '';
       document.getElementById('deviceId').value = d.activationKey || d.deviceId || '';
       document.getElementById('activatedFlag').checked = d.activated !== false;
       document.getElementById('allowManualFlag').checked = d.allowManualUserPass !== false;
+      document.getElementById('appendServerFlag').checked = true;
       document.getElementById('method').value = d.authMethod || 'USERNAME_PASSWORD';
-      document.getElementById('srvName').value = d.serverName || '';
-      document.getElementById('srvUrl').value = d.serverUrl || '';
-      document.getElementById('user').value = d.username || '';
-      document.getElementById('pass').value = d.password || '';
-      document.getElementById('actCode').value = d.activationCode || '';
-      document.getElementById('m3u').value = d.m3uUrl || '';
+      document.getElementById('srvName').value = '';
+      document.getElementById('srvUrl').value = '';
+      document.getElementById('user').value = '';
+      document.getElementById('pass').value = '';
+      document.getElementById('actCode').value = '';
+      document.getElementById('m3u').value = '';
       document.getElementById('notes').value = d.notes || '';
       updateFieldVisibility();
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      document.getElementById('deviceFormCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      document.getElementById('srvName').focus();
+    }
+
+    async function saveSubscriberLabel(d, inputEl) {
+      const t = tNow();
+      const key = deviceCompositeKey(d);
+      const nextName = inputEl.value.trim();
+      const resp = await apiFetch('/api/devices/label', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          macAddress: d.macAddress,
+          activationKey: d.activationKey || d.deviceId,
+          subscriberName: nextName,
+        }),
+      });
+      if (!resp.ok) {
+        const j = await resp.json().catch(() => ({}));
+        showTableStatus(j.error || 'Failed to save name', true);
+        return;
+      }
+      draftSubscriberNames.delete(key);
+      savedHintTimestamps.set(key, Date.now());
+      showTableStatus(t.nameSavedOk);
+      await loadAll(true);
+    }
+
+    function openServerModal(d, existingServer = null, prefillOutside = false) {
+      const t = tNow();
+      activeModalCtx = {
+        macAddress: d.macAddress,
+        activationKey: d.activationKey || d.deviceId,
+        serverId: existingServer ? existingServer.id : '',
+      };
+      document.getElementById('modalTitle').textContent = existingServer ? t.modalEditTitle : t.modalAddTitle;
+      const who = d.subscriberName || d.notes || d.deviceName || d.macAddress;
+      document.getElementById('modalDeviceMeta').textContent = `${who} • MAC: ${d.macAddress} • ID: ${d.activationKey || d.deviceId}`;
+      document.getElementById('modalStatus').textContent = '';
+
+      if (existingServer) {
+        document.getElementById('modMethod').value = existingServer.authMethod || 'USERNAME_PASSWORD';
+        document.getElementById('modSrvName').value = existingServer.name || '';
+        document.getElementById('modSrvUrl').value = existingServer.serverUrl || '';
+        document.getElementById('modUser').value = existingServer.username || '';
+        document.getElementById('modPass').value = existingServer.password || '';
+        document.getElementById('modActCode').value = existingServer.activationCode || '';
+        document.getElementById('modM3u').value = existingServer.m3uUrl || '';
+        document.getElementById('modMakeDefault').checked = Boolean(existingServer.isDefault);
+      } else if (prefillOutside) {
+        document.getElementById('modMethod').value = d.activeServerAuthMethod || (d.activeServerUrl ? 'XTREAM_SERVER' : 'USERNAME_PASSWORD');
+        document.getElementById('modSrvName').value = d.activeServerName || '';
+        document.getElementById('modSrvUrl').value = d.activeServerUrl || '';
+        document.getElementById('modUser').value = d.activeUsername || '';
+        document.getElementById('modPass').value = '';
+        document.getElementById('modActCode').value = '';
+        document.getElementById('modM3u').value = '';
+        document.getElementById('modMakeDefault').checked = false;
+      } else {
+        document.getElementById('modMethod').value = 'XTREAM_SERVER';
+        document.getElementById('modSrvName').value = '';
+        document.getElementById('modSrvUrl').value = '';
+        document.getElementById('modUser').value = '';
+        document.getElementById('modPass').value = '';
+        document.getElementById('modActCode').value = '';
+        document.getElementById('modM3u').value = '';
+        document.getElementById('modMakeDefault').checked = (Array.isArray(d.servers) ? d.servers.length === 0 : true);
+      }
+      updateModalFieldVisibility();
+      document.getElementById('serverModal').classList.add('open');
+      setTimeout(() => document.getElementById('modSrvName').focus(), 40);
+    }
+
+    function closeServerModal() {
+      document.getElementById('serverModal').classList.remove('open');
+      activeModalCtx = null;
+    }
+
+    function onModalBackdropClick(e) {
+      if (e.target && e.target.id === 'serverModal') {
+        closeServerModal();
+      }
+    }
+
+    async function submitServerModal(e) {
+      e.preventDefault();
+      if (!activeModalCtx) return;
+      const t = tNow();
+      const st = document.getElementById('modalStatus');
+      const payload = {
+        macAddress: activeModalCtx.macAddress,
+        activationKey: activeModalCtx.activationKey,
+        serverId: activeModalCtx.serverId || undefined,
+        makeDefault: document.getElementById('modMakeDefault').checked,
+        server: {
+          id: activeModalCtx.serverId || undefined,
+          authMethod: document.getElementById('modMethod').value,
+          name: document.getElementById('modSrvName').value.trim(),
+          serverUrl: document.getElementById('modSrvUrl').value.trim(),
+          username: document.getElementById('modUser').value.trim(),
+          password: document.getElementById('modPass').value.trim(),
+          activationCode: document.getElementById('modActCode').value.trim(),
+          m3uUrl: document.getElementById('modM3u').value.trim(),
+        },
+      };
+      const resp = await apiFetch('/api/devices/servers', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const json = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        st.className = 'status err';
+        st.textContent = json.error || 'Error saving server';
+        return;
+      }
+      closeServerModal();
+      showTableStatus(t.serverSavedOk);
+      await loadAll(true);
+    }
+
+    async function setDefaultServer(d, srv) {
+      const resp = await apiFetch('/api/devices/servers/default', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          macAddress: d.macAddress,
+          activationKey: d.activationKey || d.deviceId,
+          serverId: srv.id,
+        }),
+      });
+      if (!resp.ok) {
+        const j = await resp.json().catch(() => ({}));
+        showTableStatus(j.error || 'Error updating default server', true);
+        return;
+      }
+      showTableStatus(tNow().defaultUpdatedOk);
+      await loadAll(true);
+    }
+
+    async function deleteServer(d, srv) {
+      if (!window.confirm(tNow().confirmDelServer)) return;
+      const resp = await apiFetch(
+        `/api/devices/servers?mac=${encodeURIComponent(d.macAddress)}&id=${encodeURIComponent(d.activationKey || d.deviceId || '')}&serverId=${encodeURIComponent(srv.id)}`,
+        { method: 'DELETE' }
+      );
+      if (!resp.ok) {
+        const j = await resp.json().catch(() => ({}));
+        showTableStatus(j.error || 'Error deleting server', true);
+        return;
+      }
+      showTableStatus(tNow().serverDeletedOk);
+      await loadAll(true);
     }
 
     async function toggleActivationQuick(d) {
@@ -902,31 +1405,33 @@
           activated: !Boolean(d.activated),
         }),
       });
-      await loadAll();
+      await loadAll(true);
     }
 
-    async function deleteDevice(idx) {
-      const d = devices[idx];
-      if (!d) return;
-      await apiFetch(`/api/devices?mac=${encodeURIComponent(d.macAddress)}&id=${encodeURIComponent(d.activationKey || d.deviceId || '')}`, {
-        method: 'DELETE',
-      });
-      await loadAll();
+    async function deleteDevice(d) {
+      if (!window.confirm(tNow().confirmDelDevice)) return;
+      await apiFetch(
+        `/api/devices?mac=${encodeURIComponent(d.macAddress)}&id=${encodeURIComponent(d.activationKey || d.deviceId || '')}`,
+        { method: 'DELETE' }
+      );
+      await loadAll(true);
     }
 
     async function deleteAdminMessage(id) {
       await apiFetch(`/api/messages?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
-      await loadAll();
+      await loadAll(true);
     }
 
     function updateStats() {
       const online = devices.filter((d) => d.isOnline).length;
       const offline = Math.max(0, devices.length - online);
       const activated = devices.filter((d) => d.activated !== false).length;
+      const totalServers = devices.reduce((acc, d) => acc + (Array.isArray(d.servers) ? d.servers.length : 0), 0);
       document.getElementById('statTotal').textContent = devices.length;
       document.getElementById('statOnline').textContent = online;
       document.getElementById('statOffline').textContent = offline;
       document.getElementById('statActivated').textContent = activated;
+      document.getElementById('statServers').textContent = totalServers;
       document.getElementById('statMessages').textContent = adminMessages.length;
     }
 
@@ -963,38 +1468,128 @@
       });
     }
 
-    function renderList() {
-      const t = isAr ? copyText.ar : copyText.en;
-      const host = document.getElementById('devicesList');
+    function isUserEditingInlineName() {
+      const active = document.activeElement;
+      return Boolean(active && active.classList && active.classList.contains('inline-name-input'));
+    }
+
+    function renderTable(force = false) {
+      if (!force && isUserEditingInlineName()) return;
+      const t = tNow();
+      const tbody = document.getElementById('devicesTableBody');
       const q = (document.getElementById('filterInput').value || '').trim().toLowerCase();
-      host.innerHTML = '';
-      const filtered = devices
-        .map((d, idx) => ({ d, idx }))
-        .filter(({ d }) => {
-          if (!q) return true;
-          return [d.macAddress, d.activationKey, d.deviceId, d.serverName, d.notes, d.username, d.country, d.city, d.deviceName, d.ipAddress]
-            .filter(Boolean)
-            .some((v) => String(v).toLowerCase().includes(q));
-        });
+      tbody.innerHTML = '';
+
+      const filtered = devices.filter((d) => {
+        if (!q) return true;
+        const srvText = (Array.isArray(d.servers) ? d.servers : [])
+          .flatMap((s) => [s.name, s.username, s.serverUrl, s.m3uUrl, s.activationCode])
+          .filter(Boolean);
+        return [
+          d.subscriberName, d.macAddress, d.activationKey, d.deviceId,
+          d.serverName, d.activeServerName, d.activeServerUrl, d.activeUsername,
+          d.notes, d.username, d.country, d.city, d.deviceName, d.ipAddress,
+          ...srvText,
+        ]
+          .filter(Boolean)
+          .some((v) => String(v).toLowerCase().includes(q));
+      });
 
       if (!filtered.length) {
-        const empty = document.createElement('p');
-        empty.className = 'meta';
-        empty.textContent = t.empty;
-        host.appendChild(empty);
+        const tr = document.createElement('tr');
+        const td = document.createElement('td');
+        td.colSpan = 5;
+        td.className = 'empty-box';
+        td.textContent = t.empty;
+        tr.appendChild(td);
+        tbody.appendChild(tr);
         return;
       }
 
-      filtered.forEach(({ d, idx }) => {
-        const card = document.createElement('div');
-        card.className = `device-card ${d.isOnline ? 'online' : ''}`;
+      filtered.forEach((d) => {
+        const compKey = deviceCompositeKey(d);
+        const tr = document.createElement('tr');
+        if (d.isOnline) tr.className = 'row-online';
 
-        const head = document.createElement('div');
-        head.className = 'device-head';
+        // Column 1: App User / Subscriber Name (inline editable)
+        const tdName = document.createElement('td');
+        tdName.className = 'name-cell';
+        const nameWrap = document.createElement('div');
+        nameWrap.className = 'inline-name-wrap';
 
-        const badges = document.createElement('div');
-        badges.className = 'badges';
+        const nameInput = document.createElement('input');
+        nameInput.type = 'text';
+        nameInput.className = 'inline-name-input';
+        nameInput.placeholder = t.namePlaceholder;
+        nameInput.value = draftSubscriberNames.has(compKey)
+          ? draftSubscriberNames.get(compKey)
+          : (d.subscriberName || '');
+        nameInput.oninput = () => draftSubscriberNames.set(compKey, nameInput.value);
+        nameInput.onkeydown = (ev) => {
+          if (ev.key === 'Enter') {
+            ev.preventDefault();
+            saveSubscriberLabel(d, nameInput);
+          }
+        };
 
+        const saveNameBtn = document.createElement('button');
+        saveNameBtn.type = 'button';
+        saveNameBtn.className = 'btn-small btn-emerald';
+        saveNameBtn.textContent = '💾';
+        saveNameBtn.title = t.saveNameBtn;
+        saveNameBtn.onclick = () => saveSubscriberLabel(d, nameInput);
+
+        nameWrap.append(nameInput, saveNameBtn);
+        tdName.appendChild(nameWrap);
+
+        const savedAt = savedHintTimestamps.get(compKey) || 0;
+        const hint = document.createElement('div');
+        hint.className = 'inline-saved-hint';
+        if (savedAt && (Date.now() - savedAt) < 4000) {
+          hint.textContent = t.nameSavedOk;
+        }
+        tdName.appendChild(hint);
+
+        if (d.notes) {
+          const noteEl = document.createElement('div');
+          noteEl.className = 'notes-preview';
+          noteEl.textContent = d.notes;
+          tdName.appendChild(noteEl);
+        }
+
+        // Column 2: Device / MAC / ID / Location
+        const tdDev = document.createElement('td');
+        tdDev.className = 'device-col';
+        const idBadges = document.createElement('div');
+        idBadges.className = 'badges';
+        const macB = document.createElement('span');
+        macB.className = 'badge';
+        macB.textContent = d.macAddress;
+        const idB = document.createElement('span');
+        idB.className = 'badge badge-id';
+        idB.textContent = `ID: ${d.activationKey || d.deviceId}`;
+        idBadges.append(macB, idB);
+
+        const devMeta = document.createElement('div');
+        devMeta.className = 'sub-meta';
+        const devParts = [d.deviceName || '-', d.deviceType || '', d.appVersion ? `v${d.appVersion}` : ''].filter(Boolean).join(' • ');
+        const countryParts = [countryFlag(d.countryCode), d.country || d.localeCountry || '-', d.city || ''].filter(Boolean).join(' ');
+        const netParts = [d.networkType || '', d.ipAddress || ''].filter(Boolean).join(' • ');
+
+        const l1 = document.createElement('div');
+        l1.textContent = `📱 ${devParts}`;
+        const l2 = document.createElement('div');
+        l2.textContent = `${countryParts}`;
+        const l3 = document.createElement('div');
+        l3.textContent = `📶 ${netParts || '-'}`;
+        const l4 = document.createElement('div');
+        l4.textContent = `⏱️ ${formatAgo(d.lastSeenMs)}`;
+        devMeta.append(l1, l2, l3, l4);
+        tdDev.append(idBadges, devMeta);
+
+        // Column 3: Online & Activation Status
+        const tdStatus = document.createElement('td');
+        tdStatus.className = 'status-col';
         const onlineB = document.createElement('span');
         onlineB.className = `badge ${d.isOnline ? 'badge-online' : 'badge-offline'}`;
         onlineB.textContent = d.isOnline ? t.online : t.offline;
@@ -1003,88 +1598,177 @@
         actB.className = `badge ${d.activated !== false ? 'badge-active' : 'badge-pending'}`;
         actB.textContent = d.activated !== false ? t.activated : t.pending;
 
-        const macB = document.createElement('span');
-        macB.className = 'badge';
-        macB.textContent = `MAC: ${d.macAddress}`;
-
-        const idB = document.createElement('span');
-        idB.className = 'badge badge-id';
-        idB.textContent = `ID: ${d.activationKey || d.deviceId}`;
-
-        badges.append(onlineB, actB, macB, idB);
-
-        const actions = document.createElement('div');
-        actions.className = 'actions';
-
         const bToggle = document.createElement('button');
-        bToggle.className = `btn-small ${d.activated !== false ? 'btn-warn' : 'btn-link'}`;
         bToggle.type = 'button';
+        bToggle.className = `btn-small ${d.activated !== false ? 'btn-warn' : 'btn-link'}`;
         bToggle.textContent = d.activated !== false ? t.toggleActivateOff : t.toggleActivateOn;
         bToggle.onclick = () => toggleActivationQuick(d);
 
+        tdStatus.append(onlineB, actB, bToggle);
+
+        // Column 4: Multi-Server list + live connected indicator
+        const tdServers = document.createElement('td');
+        const srvWrap = document.createElement('div');
+        srvWrap.className = 'servers-cell';
+        const serverList = Array.isArray(d.servers) ? d.servers : [];
+
+        if (!serverList.length && !d.connectedOutsideList) {
+          const emptySrv = document.createElement('div');
+          emptySrv.className = 'meta';
+          emptySrv.textContent = t.noServersYet;
+          srvWrap.appendChild(emptySrv);
+        }
+
+        serverList.forEach((srv, sIdx) => {
+          const card = document.createElement('div');
+          card.className = `srv-item ${srv.isConnected ? 'is-connected' : ''}`;
+
+          const top = document.createElement('div');
+          top.className = 'srv-top';
+
+          const titleSpan = document.createElement('span');
+          titleSpan.className = 'srv-name';
+          titleSpan.textContent = `${sIdx + 1}. ${srv.name || methodShortLabel(srv.authMethod)}`;
+
+          const pillRow = document.createElement('div');
+          pillRow.className = 'badges';
+          if (srv.isConnected) {
+            const connB = document.createElement('span');
+            connB.className = 'badge badge-connected';
+            connB.textContent = t.connectedNowBadge;
+            pillRow.appendChild(connB);
+          } else if (srv.isLastConnected) {
+            const lastB = document.createElement('span');
+            lastB.className = 'badge badge-last';
+            lastB.textContent = t.lastConnectedBadge;
+            pillRow.appendChild(lastB);
+          }
+          if (srv.isDefault) {
+            const defB = document.createElement('span');
+            defB.className = 'badge badge-default';
+            defB.textContent = t.defaultBadge;
+            pillRow.appendChild(defB);
+          }
+          const methodB = document.createElement('span');
+          methodB.className = 'badge';
+          methodB.textContent = methodShortLabel(srv.authMethod);
+          pillRow.appendChild(methodB);
+
+          top.append(titleSpan, pillRow);
+
+          const detail = document.createElement('div');
+          detail.className = 'srv-detail';
+          const detailParts = [];
+          if (srv.username) detailParts.push(`User: ${srv.username}`);
+          if (srv.serverUrl) detailParts.push(srv.serverUrl);
+          if (srv.m3uUrl) detailParts.push(srv.m3uUrl);
+          if (srv.activationCode) detailParts.push(`Code: ${srv.activationCode}`);
+          detail.textContent = detailParts.join(' • ') || '-';
+
+          const srvActions = document.createElement('div');
+          srvActions.className = 'srv-actions';
+          if (!srv.isDefault) {
+            const bDef = document.createElement('button');
+            bDef.type = 'button';
+            bDef.className = 'btn-icon btn-warn';
+            bDef.textContent = `⭐ ${t.setDefaultBtn}`;
+            bDef.onclick = () => setDefaultServer(d, srv);
+            srvActions.appendChild(bDef);
+          }
+          const bEditSrv = document.createElement('button');
+          bEditSrv.type = 'button';
+          bEditSrv.className = 'btn-icon btn-edit';
+          bEditSrv.textContent = '✏️';
+          bEditSrv.title = t.modalEditTitle;
+          bEditSrv.onclick = () => openServerModal(d, srv);
+
+          const bDelSrv = document.createElement('button');
+          bDelSrv.type = 'button';
+          bDelSrv.className = 'btn-icon btn-del';
+          bDelSrv.textContent = '🗑️';
+          bDelSrv.title = t.del;
+          bDelSrv.onclick = () => deleteServer(d, srv);
+
+          srvActions.append(bEditSrv, bDelSrv);
+          card.append(top, detail, srvActions);
+          srvWrap.appendChild(card);
+        });
+
+        // Show server currently connected on the app if not saved in panel list yet
+        if (d.connectedOutsideList) {
+          const outCard = document.createElement('div');
+          outCard.className = 'srv-item is-outside';
+          const outTop = document.createElement('div');
+          outTop.className = 'srv-top';
+          const outBadge = document.createElement('span');
+          outBadge.className = 'badge badge-outside';
+          outBadge.textContent = t.outsideBadge;
+          const saveOutBtn = document.createElement('button');
+          saveOutBtn.type = 'button';
+          saveOutBtn.className = 'btn-small btn-emerald';
+          saveOutBtn.textContent = t.saveOutsideBtn;
+          saveOutBtn.onclick = () => openServerModal(d, null, true);
+          outTop.append(outBadge, saveOutBtn);
+
+          const outDet = document.createElement('div');
+          outDet.className = 'srv-detail';
+          outDet.textContent = [d.activeServerName, d.activeUsername ? `User: ${d.activeUsername}` : '', d.activeServerUrl]
+            .filter(Boolean)
+            .join(' • ');
+          outCard.append(outTop, outDet);
+          srvWrap.appendChild(outCard);
+        }
+
+        const addSrvBtn = document.createElement('button');
+        addSrvBtn.type = 'button';
+        addSrvBtn.className = 'btn-small btn-add-srv';
+        addSrvBtn.style.justifySelf = 'start';
+        addSrvBtn.textContent = t.addServerBtn;
+        addSrvBtn.onclick = () => openServerModal(d, null, false);
+        srvWrap.appendChild(addSrvBtn);
+
+        tdServers.appendChild(srvWrap);
+
+        // Column 5: Actions
+        const tdActions = document.createElement('td');
+        const actWrap = document.createElement('div');
+        actWrap.className = 'actions-col';
+
+        const bAddSrv2 = document.createElement('button');
+        bAddSrv2.type = 'button';
+        bAddSrv2.className = 'btn-small btn-add-srv';
+        bAddSrv2.textContent = t.addServerBtn;
+        bAddSrv2.onclick = () => openServerModal(d, null, false);
+
         const bMsg = document.createElement('button');
-        bMsg.className = 'btn-small btn-warn';
         bMsg.type = 'button';
+        bMsg.className = 'btn-small btn-warn';
         bMsg.textContent = t.notifyDevice;
         bMsg.onclick = () => targetMessageToDevice(d);
 
-        const bEdit = document.createElement('button');
-        bEdit.className = 'btn-small btn-edit';
-        bEdit.type = 'button';
-        bEdit.textContent = t.edit;
-        bEdit.onclick = () => editDevice(idx);
-
         const bLink = document.createElement('button');
-        bLink.className = 'btn-small btn-link';
         bLink.type = 'button';
+        bLink.className = 'btn-small btn-link';
         bLink.textContent = t.copyLink;
-        bLink.onclick = () => copyActivationLink(idx);
+        bLink.onclick = () => copyActivationLink(d);
+
+        const bEdit = document.createElement('button');
+        bEdit.type = 'button';
+        bEdit.className = 'btn-small btn-edit';
+        bEdit.textContent = t.editDevice;
+        bEdit.onclick = () => editDeviceIntoForm(d);
 
         const bDel = document.createElement('button');
-        bDel.className = 'btn-small btn-del';
         bDel.type = 'button';
+        bDel.className = 'btn-small btn-del';
         bDel.textContent = t.del;
-        bDel.onclick = () => deleteDevice(idx);
+        bDel.onclick = () => deleteDevice(d);
 
-        actions.append(bToggle, bMsg, bEdit, bLink, bDel);
-        head.append(badges, actions);
+        actWrap.append(bAddSrv2, bMsg, bLink, bEdit, bDel);
+        tdActions.appendChild(actWrap);
 
-        const tel = document.createElement('div');
-        tel.className = 'telemetry-grid';
-        const countryText = [countryFlag(d.countryCode), d.country || d.localeCountry || '-', d.city || ''].filter(Boolean).join(' ');
-        const netText = [d.networkType || '-', d.ipAddress || '', d.isp || ''].filter(Boolean).join(' • ');
-        const devText = [d.deviceName || '-', d.deviceType || '', d.appVersion ? `v${d.appVersion}` : ''].filter(Boolean).join(' • ');
-        const seenText = `${formatAgo(d.lastSeenMs)}${d.timezone ? ` (${d.timezone})` : ''}`;
-
-        const appendTelCell = (emoji, labelText, valText) => {
-          const cell = document.createElement('div');
-          const lbl = document.createElement('span');
-          lbl.textContent = labelText + ':';
-          const br = document.createElement('br');
-          const strong = document.createElement('strong');
-          strong.textContent = valText;
-          cell.append(document.createTextNode(`${emoji} `), lbl, br, strong);
-          tel.appendChild(cell);
-        };
-        appendTelCell('🌍', t.country, countryText);
-        appendTelCell('📶', t.network, netText);
-        appendTelCell('📱', t.device, devText);
-        appendTelCell('⏱️', t.lastSeen, seenText);
-
-        const meta = document.createElement('div');
-        meta.className = 'meta';
-        const activeInfo = d.isAppSignedIn ? `🟢 ${d.activeServerName || 'Signed In'} (${d.activeUsername || ''})` : '';
-        const parts = [
-          d.serverName || d.authMethod,
-          d.username ? `User: ${d.username}` : '',
-          d.allowManualUserPass !== false ? (isAr ? 'دخول يدوي متاح' : 'Manual login enabled') : '',
-          activeInfo,
-          d.notes || '',
-        ].filter(Boolean);
-        meta.textContent = parts.join(' • ');
-
-        card.append(head, tel, meta);
-        host.appendChild(card);
+        tr.append(tdName, tdDev, tdStatus, tdServers, tdActions);
+        tbody.appendChild(tr);
       });
     }
 
@@ -1114,22 +1798,18 @@
         pollTimer = null;
       }
       if (isAuthenticated) {
-        pollTimer = setInterval(loadAll, 5000);
+        pollTimer = setInterval(() => loadAll(false), 5000);
       } else {
         devices = [];
         adminMessages = [];
+        draftSubscriberNames.clear();
       }
     }
 
     async function apiFetch(path, options = {}) {
       const headers = new Headers(options.headers || {});
-      if (authToken) {
-        headers.set('Authorization', `Bearer ${authToken}`);
-      }
-      const resp = await fetch(path, {
-        ...options,
-        headers,
-      });
+      if (authToken) headers.set('Authorization', `Bearer ${authToken}`);
+      const resp = await fetch(path, { ...options, headers });
       if (resp.status === 401) {
         authToken = '';
         setAuthenticatedState(false);
@@ -1139,7 +1819,7 @@
 
     async function submitLogin(e) {
       e.preventDefault();
-      const t = isAr ? copyText.ar : copyText.en;
+      const t = tNow();
       const st = document.getElementById('loginStatus');
       const btn = document.getElementById('tLoginBtn');
       const username = document.getElementById('loginUsername').value.trim();
@@ -1163,7 +1843,7 @@
         document.getElementById('loginPassword').value = '';
         st.textContent = '';
         setAuthenticatedState(true, json.username || username);
-        await loadAll();
+        await loadAll(true);
       } catch {
         st.className = 'status err';
         st.textContent = t.loginInvalid;
@@ -1187,17 +1867,13 @@
     }
 
     async function logoutAdmin(showMessage = true) {
-      try {
-        await apiFetch('/api/admin/logout', { method: 'POST' });
-      } catch {
-        // Ignore network failure on logout
-      }
+      try { await apiFetch('/api/admin/logout', { method: 'POST' }); } catch {}
       authToken = '';
       setAuthenticatedState(false);
       if (showMessage) {
         const st = document.getElementById('loginStatus');
         st.className = 'status';
-        st.textContent = (isAr ? copyText.ar : copyText.en).loggedOutOk;
+        st.textContent = tNow().loggedOutOk;
       }
       document.getElementById('loginPassword').value = '';
     }
@@ -1213,17 +1889,15 @@
           const json = await resp.json();
           if (json && json.authenticated) {
             setAuthenticatedState(true, json.username || '');
-            await loadAll();
+            await loadAll(true);
             return;
           }
         }
-      } catch {
-        // Stay on login screen
-      }
+      } catch {}
       setAuthenticatedState(false);
     }
 
-    async function loadAll() {
+    async function loadAll(forceRender = false) {
       if (!isAuthenticated) return;
       try {
         const [devR, msgR] = await Promise.all([apiFetch('/api/devices'), apiFetch('/api/messages')]);
@@ -1232,12 +1906,10 @@
         const msgJson = await msgR.json();
         devices = Array.isArray(devJson) ? devJson : [];
         adminMessages = Array.isArray(msgJson) ? msgJson : [];
-      } catch {
-        // Keep last view on transient fetch error
-      }
+      } catch {}
       updateStats();
       rebuildTargetDropdown();
-      renderList();
+      renderTable(forceRender);
       renderMessages();
     }
 
@@ -1245,11 +1917,13 @@
       e.preventDefault();
       const st = document.getElementById('statusMsg');
       const payload = {
+        subscriberName: document.getElementById('subscriberName').value.trim(),
         macAddress: document.getElementById('mac').value.trim(),
         activationKey: document.getElementById('deviceId').value.trim(),
         deviceId: document.getElementById('deviceId').value.trim(),
         activated: document.getElementById('activatedFlag').checked,
         allowManualUserPass: document.getElementById('allowManualFlag').checked,
+        appendServer: document.getElementById('appendServerFlag').checked,
         authMethod: document.getElementById('method').value,
         serverName: document.getElementById('srvName').value.trim(),
         serverUrl: document.getElementById('srvUrl').value.trim(),
@@ -1264,15 +1938,21 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-      const json = await resp.json();
+      const json = await resp.json().catch(() => ({}));
       if (!resp.ok) {
         st.className = 'status err';
-        st.textContent = json.error || 'Error saving subscriber';
+        st.textContent = json.error || 'Error saving user/server';
         return;
       }
       st.className = 'status';
-      st.textContent = (isAr ? copyText.ar : copyText.en).savedOk;
-      await loadAll();
+      st.textContent = tNow().savedOk;
+      document.getElementById('srvName').value = '';
+      document.getElementById('srvUrl').value = '';
+      document.getElementById('user').value = '';
+      document.getElementById('pass').value = '';
+      document.getElementById('actCode').value = '';
+      document.getElementById('m3u').value = '';
+      await loadAll(true);
     }
 
     async function sendAdminMessage(e) {
@@ -1290,7 +1970,7 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-      const json = await resp.json();
+      const json = await resp.json().catch(() => ({}));
       if (!resp.ok) {
         st.className = 'status err';
         st.textContent = json.error || 'Error sending message';
@@ -1299,11 +1979,16 @@
       document.getElementById('msgTitle').value = '';
       document.getElementById('msgBody').value = '';
       st.className = 'status';
-      st.textContent = (isAr ? copyText.ar : copyText.en).msgSentOk;
-      await loadAll();
+      st.textContent = tNow().msgSentOk;
+      await loadAll(true);
     }
 
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeServerModal();
+    });
+
     updateFieldVisibility();
+    updateModalFieldVisibility();
     applyTranslations();
     checkSession();
   </script>

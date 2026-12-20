@@ -2314,6 +2314,8 @@ class PlexoViewModel @JvmOverloads constructor(
             networkType = ControlPanelService.detectNetworkType(ctx),
             isAppSignedIn = activeServerId.value != null,
             activeServerName = srv?.name.orEmpty(),
+            activeServerUrl = srv?.serverUrl.orEmpty().ifBlank { srv?.m3uUrl.orEmpty() },
+            activeServerAuthMethod = srv?.authMethod.orEmpty(),
             activeUsername = srv?.username.orEmpty(),
             publicIp = geo?.publicIp.orEmpty(),
             country = geo?.country.orEmpty(),
@@ -2422,6 +2424,7 @@ class PlexoViewModel @JvmOverloads constructor(
             val remoteBase = controlPanelRemoteUrl.value.trim()
             if (remoteBase.isNotBlank()) {
                 val outcome = runCatching {
+                    val srv = activeServer.value
                     val req = DeviceHeartbeatRequest(
                         macAddress = normMac,
                         activationKey = normKey,
@@ -2430,6 +2433,10 @@ class PlexoViewModel @JvmOverloads constructor(
                         appVersion = BuildConfig.VERSION_NAME,
                         networkType = ControlPanelService.detectNetworkType(getApplication()),
                         isAppSignedIn = activeServerId.value != null,
+                        activeServerName = srv?.name.orEmpty(),
+                        activeServerUrl = srv?.serverUrl.orEmpty().ifBlank { srv?.m3uUrl.orEmpty() },
+                        activeServerAuthMethod = srv?.authMethod.orEmpty(),
+                        activeUsername = srv?.username.orEmpty(),
                     )
                     ControlPanelService.sendHeartbeatAndPoll(remoteBase, req).getOrNull()
                 }.getOrNull()

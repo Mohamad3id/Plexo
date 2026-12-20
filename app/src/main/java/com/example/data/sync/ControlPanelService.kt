@@ -27,10 +27,26 @@ import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 @Serializable
+data class ControlPanelServerEntry(
+    val id: String = "",
+    val name: String = "",
+    val authMethod: String = "USERNAME_PASSWORD",
+    val serverUrl: String = "",
+    val username: String = "",
+    val password: String = "",
+    val activationCode: String = "",
+    val m3uUrl: String = "",
+    val isDefault: Boolean = false,
+    val isConnected: Boolean = false,
+    val updatedAtMs: Long = 0L,
+)
+
+@Serializable
 data class ControlPanelDeviceBinding(
     val id: String = "",
     val macAddress: String,
     val activationKey: String,
+    val subscriberName: String = "",
     val activated: Boolean = true,
     val allowManualUserPass: Boolean = true,
     val authMethod: String = "USERNAME_PASSWORD",
@@ -40,6 +56,7 @@ data class ControlPanelDeviceBinding(
     val password: String = "",
     val activationCode: String = "",
     val m3uUrl: String = "",
+    val servers: List<ControlPanelServerEntry> = emptyList(),
     val notes: String = "",
     val updatedAtMs: Long = 0L,
 ) {
@@ -72,6 +89,8 @@ data class DeviceHeartbeatRequest(
     val networkType: String,
     val isAppSignedIn: Boolean,
     val activeServerName: String = "",
+    val activeServerUrl: String = "",
+    val activeServerAuthMethod: String = "",
     val activeUsername: String = "",
     val publicIp: String = "",
     val country: String = "",
@@ -290,6 +309,7 @@ object ControlPanelService {
         )
         if (mac.isBlank() || key.isBlank()) return null
         val auth = str("authMethod").ifBlank { str("method").ifBlank { "USERNAME_PASSWORD" } }
+        val subscriberName = str("subscriberName").ifBlank { str("customerName") }
         val activated = bool("activated", defaultValue = true)
         val allowManual = bool("allowManualUserPass", defaultValue = true)
         val srvName = str("serverName").ifBlank { str("name") }
@@ -298,12 +318,16 @@ object ControlPanelService {
         val pass = str("password").ifBlank { str("pass") }
         val actCode = str("activationCode").ifBlank { str("code") }
         val m3u = str("m3uUrl").ifBlank { str("m3u") }
+        val parsedServers = arr("servers")
+            ?.mapNotNull { (it as? JsonObject)?.toServerEntryOrNull() }
+            .orEmpty()
         val notes = str("notes").ifBlank { str("note") }
         val updated = longVal("updatedAtMs") ?: System.currentTimeMillis()
         return ControlPanelDeviceBinding(
             id = str("id").ifBlank { "${mac}_$key" },
             macAddress = mac,
             activationKey = key,
+            subscriberName = subscriberName,
             activated = activated,
             allowManualUserPass = allowManual,
             authMethod = auth,
@@ -313,8 +337,32 @@ object ControlPanelService {
             password = pass,
             activationCode = actCode,
             m3uUrl = m3u,
+            servers = parsedServers,
             notes = notes,
             updatedAtMs = updated,
+        )
+    }
+
+    private fun JsonObject.toServerEntryOrNull(): ControlPanelServerEntry? {
+        val name = str("name").ifBlank { str("serverName") }
+        val url = str("serverUrl").ifBlank { str("url") }
+        val user = str("username").ifBlank { str("user") }
+        val pass = str("password").ifBlank { str("pass") }
+        val code = str("activationCode").ifBlank { str("code") }
+        val m3u = str("m3uUrl").ifBlank { str("m3u") }
+        if (name.isBlank() && url.isBlank() && user.isBlank() && code.isBlank() && m3u.isBlank()) return null
+        return ControlPanelServerEntry(
+            id = str("id"),
+            name = name,
+            authMethod = str("authMethod").ifBlank { str("method").ifBlank { "USERNAME_PASSWORD" } },
+            serverUrl = url,
+            username = user,
+            password = pass,
+            activationCode = code,
+            m3uUrl = m3u,
+            isDefault = bool("isDefault", defaultValue = false),
+            isConnected = bool("isConnected", defaultValue = false),
+            updatedAtMs = longVal("updatedAtMs") ?: 0L,
         )
     }
 
