@@ -868,7 +868,7 @@ fun PlexoRootApp(
             val preset = PicturePreset.entries.firstOrNull {
                 it.name == activeProfile?.picturePreset
             } ?: PicturePreset.STANDARD
-            key(currentPlayback.mediaId, currentPlayback.streamUrl) {
+            key(currentPlayback.isLive, if (currentPlayback.isLive) "live_player" else "${currentPlayback.mediaId}_${currentPlayback.streamUrl}") {
                 PlayerScreen(
                     strings = strings,
                     config = currentPlayback,

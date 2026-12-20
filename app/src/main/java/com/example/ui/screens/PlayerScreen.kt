@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.graphics.Typeface
 import android.os.Build
+import android.os.SystemClock
 import android.util.TypedValue
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -104,6 +105,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -185,7 +187,9 @@ import com.example.ui.theme.PlexoCrimson
 import com.example.ui.theme.RoyalGold
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 private fun PlayerEngineMode.usesMedia3(): Boolean =
     this == PlayerEngineMode.ULTRA_4K || this == PlayerEngineMode.EXOPLAYER
@@ -314,8 +318,15 @@ fun PlayerScreen(
     // Default to True Fullscreen Picture Mode + Auto-Landscape for Movies & Series
     var isImmersiveFullscreen by remember { mutableStateOf(true) }
     var isLandscapeForced by remember(config.mediaId, config.isLive) { mutableStateOf(!config.isLive) }
-    var resizeMode by remember { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FILL) }
+    var resizeMode by remember { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
     var activeSheet by remember { mutableStateOf<PlayerSheetType?>(null) }
+    var awaitingOverlayConfirmRelease by remember { mutableStateOf(false) }
+    var overlayOpenedAtMs by remember { mutableLongStateOf(0L) }
+    val openOverlaySafely: (PlayerSheetType, Boolean) -> Unit = { sheet, fromConfirmKey ->
+        overlayOpenedAtMs = SystemClock.uptimeMillis()
+        awaitingOverlayConfirmRelease = fromConfirmKey
+        activeSheet = sheet
+    }
     var showExitConfirmDialog by remember(config.mediaId) { mutableStateOf(false) }
     val requestExitPlayback: () -> Unit = {
         if (!config.isLive && !config.isTrailerPreview) {
@@ -556,7 +567,7 @@ fun PlayerScreen(
                         isLive = config.isLive,
                         ultra4kMode = isUltra4kEngine,
                     )
-                    player.setMediaItem(mediaItem)
+                    player.setMediaItem(mediaItem, /* resetPosition = */ resumeMs <= 0L)
                     if (resumeMs > 0L) {
                         player.seekTo(resumeMs)
                     }
@@ -1005,7 +1016,7 @@ fun PlayerScreen(
                                 false
                             } else if (!showControls) {
                                 if (config.isLive && liveChannels.isNotEmpty()) {
-                                    activeSheet = PlayerSheetType.CHANNELS
+                                    openOverlaySafely(PlayerSheetType.CHANNELS, true)
                                 } else {
                                     showControls = true
                                 }
@@ -1017,7 +1028,7 @@ fun PlayerScreen(
                                 false
                             } else if (!showControls) {
                                 if (config.isLive) {
-                                    activeSheet = PlayerSheetType.LIVE_CONTROLS
+                                    openOverlaySafely(PlayerSheetType.LIVE_CONTROLS, false)
                                 } else {
                                     val delta = resolveProgressiveSeekDeltaMs(
                                         direction = -1,
@@ -1034,7 +1045,7 @@ fun PlayerScreen(
                                 false
                             } else if (!showControls) {
                                 if (config.isLive) {
-                                    activeSheet = PlayerSheetType.LIVE_CONTROLS
+                                    openOverlaySafely(PlayerSheetType.LIVE_CONTROLS, false)
                                 } else {
                                     val delta = resolveProgressiveSeekDeltaMs(
                                         direction = +1,
@@ -1074,6 +1085,14 @@ fun PlayerScreen(
                         }
                         else -> false
                     }
+                } else if (event.type == KeyEventType.KeyUp && awaitingOverlayConfirmRelease) {
+                    val isConfirmKey = event.key == Key.DirectionCenter ||
+                        event.key == Key.Enter ||
+                        event.key == Key.NumPadEnter
+                    if (isConfirmKey) {
+                        awaitingOverlayConfirmRelease = false
+                        true
+                    } else false
                 } else {
                     false
                 }
@@ -2029,9 +2048,12 @@ fun PlayerScreen(
         val currentSheet = activeSheet
         if (currentSheet != null) {
             val overlayCloseFocusRequester = remember { FocusRequester() }
+            val activeChannelFocusRequester = remember { FocusRequester() }
             LaunchedEffect(currentSheet) {
-                delay(50)
-                runCatching { overlayCloseFocusRequester.requestFocus() }
+                if (currentSheet != PlayerSheetType.CHANNELS) {
+                    delay(80)
+                    runCatching { overlayCloseFocusRequester.requestFocus() }
+                }
             }
 
             Box(
@@ -2040,6 +2062,27 @@ fun PlayerScreen(
                     .background(ObsidianBlack.copy(alpha = 0.36f))
                     .systemBarsPadding()
                     .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .onPreviewKeyEvent { ev ->
+                        val isConfirmKey = ev.key == Key.DirectionCenter ||
+                            ev.key == Key.Enter ||
+                            ev.key == Key.NumPadEnter
+                        if (!isConfirmKey) return@onPreviewKeyEvent false
+                        val elapsed = SystemClock.uptimeMillis() - overlayOpenedAtMs
+                        if (ev.type == KeyEventType.KeyUp && awaitingOverlayConfirmRelease) {
+                            awaitingOverlayConfirmRelease = false
+                            return@onPreviewKeyEvent true
+                        }
+                        if (ev.type == KeyEventType.KeyDown &&
+                            (awaitingOverlayConfirmRelease && ev.nativeKeyEvent.repeatCount > 0)
+                        ) {
+                            return@onPreviewKeyEvent true
+                        }
+                        // Ignore duplicate IR/Bluetooth confirm bounces right after overlay opens
+                        if (elapsed in 0L..320L) {
+                            return@onPreviewKeyEvent true
+                        }
+                        false
+                    }
                     .testTag("player_fullscreen_transparent_overlay"),
             ) {
                 Column(
@@ -2047,20 +2090,52 @@ fun PlayerScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     if (currentSheet == PlayerSheetType.CHANNELS) {
-                        val sheetBouquets = remember(liveChannels, strings.allLabel) {
-                            val distinctCats = liveChannels.map { it.categoryName.trim() }
-                                .filter { it.isNotBlank() }
-                                .distinct()
-                            listOf(strings.allLabel) + distinctCats
+                        val initialBouquetBundle = remember(liveChannels, strings.allLabel) {
+                            if (liveChannels.size <= 3_000) {
+                                val counts = LinkedHashMap<String, Int>(64)
+                                for (i in liveChannels.indices) {
+                                    val cat = liveChannels[i].categoryName.trim()
+                                    if (cat.isNotEmpty()) {
+                                        counts[cat] = (counts[cat] ?: 0) + 1
+                                    }
+                                }
+                                (listOf(strings.allLabel) + counts.keys) to counts
+                            } else {
+                                listOf(strings.allLabel) to emptyMap<String, Int>()
+                            }
                         }
-                        val sheetBouquetCounts = remember(liveChannels) {
-                            liveChannels.groupingBy { it.categoryName.trim() }.eachCount()
+                        val bouquetBundle by produceState(
+                            initialValue = initialBouquetBundle,
+                            liveChannels,
+                            strings.allLabel,
+                        ) {
+                            if (liveChannels.size > 3_000) {
+                                value = withContext(Dispatchers.Default) {
+                                    val counts = LinkedHashMap<String, Int>(128)
+                                    for (i in liveChannels.indices) {
+                                        val cat = liveChannels[i].categoryName.trim()
+                                        if (cat.isNotEmpty()) {
+                                            counts[cat] = (counts[cat] ?: 0) + 1
+                                        }
+                                    }
+                                    (listOf(strings.allLabel) + counts.keys) to counts
+                                }
+                            } else {
+                                value = initialBouquetBundle
+                            }
+                        }
+                        val sheetBouquets = bouquetBundle.first
+                        val sheetBouquetCounts = bouquetBundle.second
+                        val currentChannelCategory = remember(liveChannels, config.mediaId) {
+                            liveChannels.firstOrNull { it.id == config.mediaId }?.categoryName?.trim().orEmpty()
                         }
                         var selectedSheetBouquet by remember(config.mediaId, sheetBouquets) {
-                            val activeBouquet = liveChannels.firstOrNull { it.id == config.mediaId }?.categoryName?.trim().orEmpty()
                             mutableStateOf(
-                                if (activeBouquet.isNotBlank() && activeBouquet in sheetBouquets) activeBouquet
-                                else strings.allLabel
+                                if (currentChannelCategory.isNotBlank() && currentChannelCategory in sheetBouquets) {
+                                    currentChannelCategory
+                                } else {
+                                    strings.allLabel
+                                }
                             )
                         }
                         val sheetChannels = remember(liveChannels, selectedSheetBouquet, strings.allLabel) {
@@ -2133,7 +2208,8 @@ fun PlayerScreen(
 
                         val sheetBouquetListState = rememberLazyListState()
                         val sheetChannelListState = rememberLazyListState()
-                        LaunchedEffect(activeSheet, config.mediaId, selectedSheetBouquet) {
+                        var focusedInitialChannel by remember(currentSheet) { mutableStateOf(false) }
+                        LaunchedEffect(activeSheet, config.mediaId, selectedSheetBouquet, sheetChannels.size) {
                             val bqIdx = sheetBouquets.indexOf(selectedSheetBouquet)
                             if (bqIdx >= 0) {
                                 runCatching { sheetBouquetListState.scrollToItem(bqIdx) }
@@ -2141,6 +2217,16 @@ fun PlayerScreen(
                             val chIdx = sheetChannels.indexOfFirst { it.id == config.mediaId }
                             if (chIdx >= 0) {
                                 runCatching { sheetChannelListState.scrollToItem(chIdx) }
+                            }
+                            if (!focusedInitialChannel) {
+                                focusedInitialChannel = true
+                                delay(90)
+                                if (sheetChannels.isNotEmpty() && chIdx >= 0) {
+                                    runCatching { activeChannelFocusRequester.requestFocus() }
+                                        .onFailure { runCatching { overlayCloseFocusRequester.requestFocus() } }
+                                } else {
+                                    runCatching { overlayCloseFocusRequester.requestFocus() }
+                                }
                             }
                         }
 
@@ -2216,9 +2302,18 @@ fun PlayerScreen(
                                         Card(
                                             modifier = Modifier
                                                 .fillMaxWidth()
+                                                .then(
+                                                    if (isCurrent) Modifier.focusRequester(activeChannelFocusRequester)
+                                                    else Modifier
+                                                )
                                                 .tvFocusHighlight(RoundedCornerShape(12.dp), borderColor = LiveEmerald)
                                                 .clickable {
-                                                    onSelectLiveChannel?.invoke(ch)
+                                                    if (SystemClock.uptimeMillis() - overlayOpenedAtMs < 320L) {
+                                                        return@clickable
+                                                    }
+                                                    if (!isCurrent) {
+                                                        onSelectLiveChannel?.invoke(ch)
+                                                    }
                                                     activeSheet = null
                                                 },
                                             colors = CardDefaults.cardColors(

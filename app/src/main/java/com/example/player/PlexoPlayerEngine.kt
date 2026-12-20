@@ -89,6 +89,7 @@ class PlexoPlayerController(
     private val userAgentRef: AtomicReference<String>,
     private val dispatcher: Dispatcher? = null,
     private val connectionPool: ConnectionPool? = null,
+    private val ownsHttpResources: Boolean = false,
 ) {
     fun setUserAgent(userAgent: String) {
         userAgentRef.set(userAgent)
@@ -101,16 +102,18 @@ class PlexoPlayerController(
             player.clearMediaItems()
             player.release()
         }
-        val d = dispatcher
-        val p = connectionPool
-        if (d != null || p != null) {
-            Thread({
-                runCatching { d?.cancelAll() }
-                runCatching { d?.executorService?.shutdown() }
-                runCatching { p?.evictAll() }
-            }, "plexo-player-cleanup").apply {
-                isDaemon = true
-                start()
+        if (ownsHttpResources) {
+            val d = dispatcher
+            val p = connectionPool
+            if (d != null || p != null) {
+                Thread({
+                    runCatching { d?.cancelAll() }
+                    runCatching { d?.executorService?.shutdown() }
+                    runCatching { p?.evictAll() }
+                }, "plexo-player-cleanup").apply {
+                    isDaemon = true
+                    start()
+                }
             }
         }
     }
@@ -173,17 +176,17 @@ object PlexoPlayerFactory {
             PlayerTuningSpec(
                 ultra4kMode = true,
                 minBufferMs = when {
-                    isHighRam -> 20_000
-                    isMidRam -> 16_000
-                    else -> 12_000
+                    isHighRam -> 18_000
+                    isMidRam -> 14_000
+                    else -> 10_000
                 },
                 maxBufferMs = when {
                     isHighRam -> 95_000
                     isMidRam -> 70_000
                     else -> 45_000
                 },
-                playbackBufferMs = 550,
-                rebufferBufferMs = 1_500,
+                playbackBufferMs = 380,
+                rebufferBufferMs = 1_200,
                 backBufferMs = if (isLowRam) 6_000 else 12_000,
                 targetBufferBytes = when {
                     isHighRam -> 48 * 1024 * 1024
@@ -191,9 +194,9 @@ object PlexoPlayerFactory {
                     else -> 16 * 1024 * 1024
                 },
                 maxRetryCount = 8,
-                liveTargetOffsetMs = 2_200L,
-                connectTimeoutSec = 20L,
-                readTimeoutSec = 55L,
+                liveTargetOffsetMs = 1_800L,
+                connectTimeoutSec = 14L,
+                readTimeoutSec = 45L,
                 maxRequests = if (isHighRam) 32 else 20,
                 maxRequestsPerHost = if (isHighRam) 12 else 8,
                 preferredVideoMimeTypes = listOf(
@@ -206,26 +209,26 @@ object PlexoPlayerFactory {
         } else {
             PlayerTuningSpec(
                 ultra4kMode = false,
-                minBufferMs = if (isLowRam) 8_000 else 12_000,
+                minBufferMs = if (isLowRam) 8_000 else 10_000,
                 maxBufferMs = when {
                     isHighRam -> 55_000
                     isMidRam -> 42_000
                     else -> 28_000
                 },
-                playbackBufferMs = 650,
-                rebufferBufferMs = 1_600,
+                playbackBufferMs = 420,
+                rebufferBufferMs = 1_250,
                 backBufferMs = 4_000,
                 targetBufferBytes = when {
-                    isHighRam -> 24 * 1024 * 1024
-                    isMidRam -> 16 * 1024 * 1024
+                    isHighRam -> 28 * 1024 * 1024
+                    isMidRam -> 18 * 1024 * 1024
                     else -> 10 * 1024 * 1024
                 },
                 maxRetryCount = 4,
-                liveTargetOffsetMs = 2_500L,
-                connectTimeoutSec = 14L,
-                readTimeoutSec = 35L,
-                maxRequests = 18,
-                maxRequestsPerHost = 8,
+                liveTargetOffsetMs = 2_000L,
+                connectTimeoutSec = 12L,
+                readTimeoutSec = 30L,
+                maxRequests = 24,
+                maxRequestsPerHost = 10,
                 preferredVideoMimeTypes = listOf(
                     MimeTypes.VIDEO_H264,
                     MimeTypes.VIDEO_H265,
@@ -281,6 +284,30 @@ object PlexoPlayerFactory {
     fun create(context: Context, ultra4kMode: Boolean = false): ExoPlayer =
         createController(context, ultra4kMode).player
 
+    // Shared HTTP pool keeps DNS/TCP/TLS connections warm across preview -> fullscreen and channel zapping
+    private val sharedDispatcher: Dispatcher by lazy {
+        Dispatcher().apply {
+            maxRequests = 32
+            maxRequestsPerHost = 12
+        }
+    }
+    private val sharedConnectionPool: ConnectionPool by lazy {
+        ConnectionPool(10, 4, TimeUnit.MINUTES)
+    }
+    private val sharedCookieJar: InMemoryCookieJar by lazy { InMemoryCookieJar() }
+    private val baseOkHttpClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .cookieJar(sharedCookieJar)
+            .dispatcher(sharedDispatcher)
+            .connectionPool(sharedConnectionPool)
+            .writeTimeout(20, TimeUnit.SECONDS)
+            .pingInterval(20, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .retryOnConnectionFailure(true)
+            .build()
+    }
+
     fun createController(
         context: Context,
         ultra4kMode: Boolean = false,
@@ -291,10 +318,10 @@ object PlexoPlayerFactory {
         val spec = if (isPreview) {
             rawSpec.copy(
                 ultra4kMode = false,
-                minBufferMs = 5_000,
-                maxBufferMs = 16_000,
-                playbackBufferMs = 750,
-                rebufferBufferMs = 1_500,
+                minBufferMs = 4_000,
+                maxBufferMs = 14_000,
+                playbackBufferMs = 450,
+                rebufferBufferMs = 1_100,
                 backBufferMs = 2_000,
                 targetBufferBytes = 10 * 1024 * 1024,
                 maxRetryCount = 3,
@@ -305,23 +332,9 @@ object PlexoPlayerFactory {
             rawSpec
         }
 
-        val dispatcher = Dispatcher().apply {
-            maxRequests = spec.maxRequests
-            maxRequestsPerHost = spec.maxRequestsPerHost
-        }
-        val connectionPool = ConnectionPool(if (spec.ultra4kMode) 8 else 4, 3, TimeUnit.MINUTES)
-
-        val okHttpClient = OkHttpClient.Builder()
-            .cookieJar(InMemoryCookieJar())
-            .dispatcher(dispatcher)
-            .connectionPool(connectionPool)
+        val okHttpClient = baseOkHttpClient.newBuilder()
             .connectTimeout(spec.connectTimeoutSec, TimeUnit.SECONDS)
             .readTimeout(spec.readTimeoutSec, TimeUnit.SECONDS)
-            .writeTimeout(20, TimeUnit.SECONDS)
-            .pingInterval(20, TimeUnit.SECONDS)
-            .followRedirects(true)
-            .followSslRedirects(true)
-            .retryOnConnectionFailure(true)
             .addInterceptor { chain ->
                 val original = chain.request()
                 val builder = original.newBuilder()
@@ -346,9 +359,14 @@ object PlexoPlayerFactory {
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             .setEnableDecoderFallback(true)
 
+        val am = runCatching {
+            context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        }.getOrNull()
+        val isLowRam = am?.isLowRamDevice == true
+
         val trackSelector = DefaultTrackSelector(context).apply {
             val paramBuilder = buildUponParameters()
-                .setForceHighestSupportedBitrate(spec.ultra4kMode)
+                .setForceHighestSupportedBitrate(!isPreview && !isLowRam)
                 .setAllowVideoMixedMimeTypeAdaptiveness(true)
                 .setAllowVideoNonSeamlessAdaptiveness(true)
                 .setAllowAudioMixedMimeTypeAdaptiveness(true)
@@ -394,7 +412,13 @@ object PlexoPlayerFactory {
             .setHandleAudioBecomingNoisy(true)
             .build()
 
-        return PlexoPlayerController(exoPlayer, activeUserAgent, dispatcher, connectionPool)
+        return PlexoPlayerController(
+            player = exoPlayer,
+            userAgentRef = activeUserAgent,
+            dispatcher = sharedDispatcher,
+            connectionPool = sharedConnectionPool,
+            ownsHttpResources = false,
+        )
     }
 
     private val trailingNullExtRegex = Regex("""\.null(?=[?#]|$)""", RegexOption.IGNORE_CASE)
@@ -402,9 +426,12 @@ object PlexoPlayerFactory {
     fun sanitizePlayableUrl(streamUrl: String, isLive: Boolean = false): String {
         val trimmed = streamUrl.trim()
         if (trimmed.isEmpty()) return ""
+        val hasNullExt = trimmed.contains(".null", ignoreCase = true)
+        val hasSpace = ' ' in trimmed
+        if (!hasNullExt && !hasSpace) return trimmed
         val replacementExt = if (isLive) ".m3u8" else ".mp4"
-        val cleanedExt = trailingNullExtRegex.replace(trimmed, replacementExt)
-        return if (' ' in cleanedExt) cleanedExt.replace(" ", "%20") else cleanedExt
+        val cleanedExt = if (hasNullExt) trailingNullExtRegex.replace(trimmed, replacementExt) else trimmed
+        return if (hasSpace) cleanedExt.replace(" ", "%20") else cleanedExt
     }
 
     fun buildMediaItem(
@@ -430,8 +457,8 @@ object PlexoPlayerFactory {
                 builder.setLiveConfiguration(
                     MediaItem.LiveConfiguration.Builder()
                         .setTargetOffsetMs(spec.liveTargetOffsetMs)
-                        .setMinOffsetMs(1_500L)
-                        .setMaxOffsetMs(12_000L)
+                        .setMinOffsetMs(1_000L)
+                        .setMaxOffsetMs(10_000L)
                         .setMinPlaybackSpeed(0.97f)
                         .setMaxPlaybackSpeed(1.04f)
                         .build()
@@ -640,8 +667,10 @@ object PlexoPlayerFactory {
         val builder = player.trackSelectionParameters.buildUpon()
         if (cap == QualityCap.AUTO) {
             builder.clearVideoSizeConstraints()
+                .setForceHighestSupportedBitrate(true)
         } else {
             builder.setMaxVideoSize(cap.maxWidth, cap.maxHeight)
+                .setForceHighestSupportedBitrate(false)
         }
         player.trackSelectionParameters = builder.build()
     }

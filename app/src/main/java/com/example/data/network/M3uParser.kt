@@ -25,7 +25,13 @@ object MediaGroupingUtils {
     )
 
     fun extractQuality(title: String, category: String = ""): String {
-        val combined = "$title $category"
+        val combined = if (category.isEmpty()) title else "$title $category"
+        val lower = combined.lowercase(Locale.ROOT)
+        if (!lower.contains('k') && !lower.contains("hd") && !lower.contains("sd") &&
+            !lower.contains("p") && !lower.contains("hevc") && !lower.contains("265")
+        ) {
+            return "HD 720p"
+        }
         for ((regex, label) in qualityPatterns) {
             if (regex.containsMatchIn(combined)) return label
         }
@@ -80,6 +86,7 @@ object MediaGroupingUtils {
     }
 
     fun extractYear(title: String, fallbackYear: Int = 2024): Int {
+        if (title.length < 4 || (!title.contains("19") && !title.contains("20"))) return fallbackYear
         val match = yearRegex.find(title)
         return match?.value?.toIntOrNull() ?: fallbackYear
     }
@@ -186,7 +193,7 @@ object M3uParser {
                 allResults.add(item)
             } else if (chunk != null && onBatchReady != null) {
                 chunk.add(item)
-                val threshold = if (!emittedInitial[0]) 250 else 2500
+                val threshold = if (!emittedInitial[0]) 250 else 7000
                 if (chunk.size >= threshold) {
                     emittedInitial[0] = true
                     onBatchReady(chunk.toList())

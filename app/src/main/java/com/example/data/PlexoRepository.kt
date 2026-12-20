@@ -98,8 +98,8 @@ class PlexoRepository(private val context: Context) {
                 if (list === lastMappedEntities) return@transformLatest
                 if (syncing && list.isNotEmpty() && lastMappedEntities != null) {
                     val elapsed = System.currentTimeMillis() - lastSyncEmitMs
-                    if (elapsed < 2_200L) {
-                        delay(2_200L - elapsed)
+                    if (elapsed < 5_500L) {
+                        delay(5_500L - elapsed)
                     }
                 }
                 val mapped = list.map { it.toDomain() }
@@ -1616,8 +1616,12 @@ private fun MediaItemEntity.toDomain(): MediaItem = MediaItem(
     originalTitle = originalTitle,
     groupKey = groupKey,
     categoryName = categoryName,
-    type = MediaType.entries.firstOrNull { it.name == type } ?: MediaType.MOVIE,
-    streamUrl = PlexoPlayerFactory.sanitizePlayableUrl(streamUrl, isLive = type == MediaType.LIVE.name),
+    type = when (type) {
+        "LIVE" -> MediaType.LIVE
+        "SERIES" -> MediaType.SERIES
+        else -> MediaType.MOVIE
+    },
+    streamUrl = PlexoPlayerFactory.sanitizePlayableUrl(streamUrl, isLive = type == "LIVE"),
     posterUrl = posterUrl,
     backdropUrl = backdropUrl,
     overview = overview,

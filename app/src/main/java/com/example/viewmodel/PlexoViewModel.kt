@@ -355,7 +355,7 @@ class PlexoViewModel @JvmOverloads constructor(
         .map { items -> LocalMetadataTranslator.prepareCatalogSearchIndex(items) }
         .conflate()
         .flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.Eagerly, PreparedCatalogSearchIndex())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(15_000L), PreparedCatalogSearchIndex())
 
     val searchInterests: StateFlow<List<String>> = repository.prefs.searchInterests
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())

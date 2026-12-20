@@ -226,6 +226,13 @@ class XtreamClient {
         return raw
     }
 
+    private val dateTimeFormatter = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue(): SimpleDateFormat = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
+    }
+    private val dateOnlyFormatter = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue(): SimpleDateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+    }
+
     private fun parseAddedTimestamp(rawValue: String?, fallbackId: String): Long {
         val clean = rawValue?.trim().orEmpty()
         if (clean.isNotEmpty() && clean != "null") {
@@ -233,10 +240,10 @@ class XtreamClient {
                 if (num > 1_000_000_000_000L) return num
                 if (num > 0L) return num * 1000L
             }
-            val patterns = arrayOf("yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd")
-            for (pattern in patterns) {
+            if (clean.length >= 10 && clean[4] == '-' && clean[7] == '-') {
+                val fmt = if (clean.length >= 19) dateTimeFormatter.get() else dateOnlyFormatter.get()
                 try {
-                    val parsed = SimpleDateFormat(pattern, Locale.US).parse(clean)
+                    val parsed = fmt?.parse(clean)
                     if (parsed != null) return parsed.time
                 } catch (_: Exception) {
                 }
@@ -697,7 +704,7 @@ class XtreamClient {
                             )
                         )
                         totalCount++
-                        val threshold = if (!emittedInitial) 250 else 2500
+                        val threshold = if (!emittedInitial) 250 else 7000
                         if (chunk.size >= threshold) {
                             emittedInitial = true
                             pendingFlushChannel.trySend(MediaType.LIVE to chunk.toList()).isSuccess || run {
@@ -790,7 +797,7 @@ class XtreamClient {
                             )
                         )
                         totalCount++
-                        val threshold = if (!emittedInitial) 250 else 2500
+                        val threshold = if (!emittedInitial) 250 else 7000
                         if (chunk.size >= threshold) {
                             emittedInitial = true
                             val batch = chunk.toList()
@@ -870,7 +877,7 @@ class XtreamClient {
                             )
                         )
                         totalCount++
-                        val threshold = if (!emittedInitial) 250 else 2500
+                        val threshold = if (!emittedInitial) 250 else 7000
                         if (chunk.size >= threshold) {
                             emittedInitial = true
                             val batch = chunk.toList()
@@ -922,7 +929,7 @@ class XtreamClient {
             if (!resp.isSuccessful) return
             val body = resp.body ?: return
             try {
-                JsonReader(BufferedReader(body.charStream(), 32 * 1024)).use { reader ->
+                JsonReader(BufferedReader(body.charStream(), 128 * 1024)).use { reader ->
                     reader.isLenient = true
                     if (reader.peek() != JsonToken.BEGIN_ARRAY) return
                     reader.beginArray()

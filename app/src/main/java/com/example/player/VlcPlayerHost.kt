@@ -143,13 +143,12 @@ fun VlcVideoSurface(
             context,
             arrayListOf(
                 "--avcodec-hw=any",
-                "--avcodec-fast",
                 "--drop-late-frames",
                 "--skip-frames",
                 "--clock-jitter=0",
-                "--network-caching=2600",
-                "--live-caching=1800",
-                "--file-caching=1500",
+                "--network-caching=1800",
+                "--live-caching=1000",
+                "--file-caching=1200",
                 "--http-reconnect",
                 "--no-stats",
             )
@@ -289,15 +288,15 @@ fun VlcVideoSurface(
                     }
                     media.setHWDecoderEnabled(true, false)
                     media.addOption(":avcodec-hw=any")
-                    media.addOption(":avcodec-fast")
                     media.addOption(":drop-late-frames")
                     media.addOption(":skip-frames")
                     media.addOption(":http-user-agent=$userAgent")
                     if (isLive) {
-                        media.addOption(":network-caching=1800")
+                        media.addOption(":network-caching=1000")
+                        media.addOption(":live-caching=900")
                         media.addOption(":http-reconnect")
                     } else {
-                        media.addOption(":network-caching=2800")
+                        media.addOption(":network-caching=2200")
                     }
                     mediaPlayer.media = media
                     media.release()
