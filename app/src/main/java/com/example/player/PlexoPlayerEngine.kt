@@ -185,8 +185,8 @@ object PlexoPlayerFactory {
                     isMidRam -> 70_000
                     else -> 45_000
                 },
-                playbackBufferMs = 380,
-                rebufferBufferMs = 1_200,
+                playbackBufferMs = 550,
+                rebufferBufferMs = 1_500,
                 backBufferMs = if (isLowRam) 6_000 else 12_000,
                 targetBufferBytes = when {
                     isHighRam -> 48 * 1024 * 1024
@@ -194,7 +194,7 @@ object PlexoPlayerFactory {
                     else -> 16 * 1024 * 1024
                 },
                 maxRetryCount = 8,
-                liveTargetOffsetMs = 1_800L,
+                liveTargetOffsetMs = 2_400L,
                 connectTimeoutSec = 14L,
                 readTimeoutSec = 45L,
                 maxRequests = if (isHighRam) 32 else 20,
@@ -215,8 +215,8 @@ object PlexoPlayerFactory {
                     isMidRam -> 42_000
                     else -> 28_000
                 },
-                playbackBufferMs = 420,
-                rebufferBufferMs = 1_250,
+                playbackBufferMs = 600,
+                rebufferBufferMs = 1_600,
                 backBufferMs = 4_000,
                 targetBufferBytes = when {
                     isHighRam -> 28 * 1024 * 1024
@@ -224,7 +224,7 @@ object PlexoPlayerFactory {
                     else -> 10 * 1024 * 1024
                 },
                 maxRetryCount = 4,
-                liveTargetOffsetMs = 2_000L,
+                liveTargetOffsetMs = 2_600L,
                 connectTimeoutSec = 12L,
                 readTimeoutSec = 30L,
                 maxRequests = 24,
@@ -366,7 +366,7 @@ object PlexoPlayerFactory {
 
         val trackSelector = DefaultTrackSelector(context).apply {
             val paramBuilder = buildUponParameters()
-                .setForceHighestSupportedBitrate(!isPreview && !isLowRam)
+                .setForceHighestSupportedBitrate(false)
                 .setAllowVideoMixedMimeTypeAdaptiveness(true)
                 .setAllowVideoNonSeamlessAdaptiveness(true)
                 .setAllowAudioMixedMimeTypeAdaptiveness(true)
@@ -457,8 +457,8 @@ object PlexoPlayerFactory {
                 builder.setLiveConfiguration(
                     MediaItem.LiveConfiguration.Builder()
                         .setTargetOffsetMs(spec.liveTargetOffsetMs)
-                        .setMinOffsetMs(1_000L)
-                        .setMaxOffsetMs(10_000L)
+                        .setMinOffsetMs(1_500L)
+                        .setMaxOffsetMs(12_000L)
                         .setMinPlaybackSpeed(0.97f)
                         .setMaxPlaybackSpeed(1.04f)
                         .build()
@@ -667,7 +667,7 @@ object PlexoPlayerFactory {
         val builder = player.trackSelectionParameters.buildUpon()
         if (cap == QualityCap.AUTO) {
             builder.clearVideoSizeConstraints()
-                .setForceHighestSupportedBitrate(true)
+                .setForceHighestSupportedBitrate(false)
         } else {
             builder.setMaxVideoSize(cap.maxWidth, cap.maxHeight)
                 .setForceHighestSupportedBitrate(false)

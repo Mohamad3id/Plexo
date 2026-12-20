@@ -592,6 +592,7 @@ fun PlayerScreen(
                     if (latestEngine == PlayerEngineMode.SYSTEM) {
                         isPlaying = playing
                         if (playing) {
+                            isBuffering = false
                             playerError = null
                             liveReconnectCount = 0
                             audioTracks = systemHandle.getAudioTracks().mapIndexed { idx, (trackIdx, label) ->
@@ -691,8 +692,19 @@ fun PlayerScreen(
                 if (latestEngine.usesMedia3()) {
                     isPlaying = playing
                     if (playing) {
+                        isBuffering = false
+                        playerError = null
                         liveReconnectCount = 0
                     }
+                }
+            }
+
+            override fun onRenderedFirstFrame() {
+                if (latestEngine.usesMedia3()) {
+                    isBuffering = false
+                    playerError = null
+                    isPlaying = true
+                    liveReconnectCount = 0
                 }
             }
 
@@ -709,8 +721,9 @@ fun PlayerScreen(
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (!latestEngine.usesMedia3()) return
-                isBuffering = playbackState == Player.STATE_BUFFERING
+                isBuffering = playbackState == Player.STATE_BUFFERING && !player.isPlaying
                 if (playbackState == Player.STATE_READY) {
+                    isBuffering = false
                     durationMs = player.duration.coerceAtLeast(0L)
                     PlexoPlayerFactory.applyPlaybackSpeed(player, latestSpeed)
                     telemetry = PlexoPlayerFactory.readTelemetry(player)
@@ -824,6 +837,10 @@ fun PlayerScreen(
                     durationMs = polledDur
                 }
                 telemetry = PlexoPlayerFactory.readTelemetry(player)
+                val actualBuffering = player.playbackState == Player.STATE_BUFFERING && !player.isPlaying
+                if (player.playbackState != Player.STATE_IDLE && playerError == null && isBuffering != actualBuffering) {
+                    isBuffering = actualBuffering
+                }
                 if (player.playWhenReady && isBuffering && playerError == null && !config.isOffline && currentPosMs == lastObservedPosMs) {
                     stalledBufferingTicks++
                     if (stalledBufferingTicks >= 9) {
@@ -1257,7 +1274,7 @@ fun PlayerScreen(
             )
         }
 
-        if (isBuffering) {
+        if (isBuffering && playerError == null) {
             CircularProgressIndicator(
                 color = PlexoCrimson,
                 modifier = Modifier.align(Alignment.Center),

@@ -184,7 +184,7 @@ fun VlcVideoSurface(
             if (isDisposed.get()) return@EventListener
             when (event.type) {
                 MediaPlayer.Event.Buffering -> {
-                    val buffering = event.buffering < 99f
+                    val buffering = event.buffering < 99f && !runCatching { mediaPlayer.isPlaying }.getOrDefault(false)
                     mainHandler.post {
                         if (!isDisposed.get()) latestOnBuffering(buffering)
                     }
@@ -212,8 +212,12 @@ fun VlcVideoSurface(
                     applyPendingResumeIfReady()
                     val pos = runCatching { mediaPlayer.time.coerceAtLeast(0L) }.getOrDefault(0L)
                     val dur = runCatching { mediaPlayer.length.coerceAtLeast(0L) }.getOrDefault(0L)
+                    val playingNow = runCatching { mediaPlayer.isPlaying }.getOrDefault(false)
                     mainHandler.post {
-                        if (!isDisposed.get()) latestOnPos(pos, dur)
+                        if (!isDisposed.get()) {
+                            if (playingNow && pos > 0L) latestOnBuffering(false)
+                            latestOnPos(pos, dur)
+                        }
                     }
                 }
                 MediaPlayer.Event.Vout -> {
@@ -221,6 +225,7 @@ fun VlcVideoSurface(
                     val tracks = readVlcTracksSnapshot(mediaPlayer)
                     mainHandler.post {
                         if (!isDisposed.get()) {
+                            latestOnBuffering(false)
                             if (vTrack != null && vTrack.width > 0 && vTrack.height > 0) {
                                 latestOnResolution(vTrack.width, vTrack.height)
                             }
@@ -292,8 +297,8 @@ fun VlcVideoSurface(
                     media.addOption(":skip-frames")
                     media.addOption(":http-user-agent=$userAgent")
                     if (isLive) {
-                        media.addOption(":network-caching=1000")
-                        media.addOption(":live-caching=900")
+                        media.addOption(":network-caching=1400")
+                        media.addOption(":live-caching=1200")
                         media.addOption(":http-reconnect")
                     } else {
                         media.addOption(":network-caching=2200")
