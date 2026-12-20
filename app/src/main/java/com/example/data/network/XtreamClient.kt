@@ -1065,9 +1065,12 @@ class XtreamClient {
             val pathPass = encodePathSegment(password)
             val rawBody = fetchRaw("$baseUrl/player_api.php?username=$encUser&password=$encPass&action=get_series_info&series_id=$seriesId")
                 ?: return@withContext XtreamSeriesRichResult(null, emptyList())
-            val details = parseSeriesDetailsRaw(rawBody)
-            val eps = parseSeriesEpisodesRaw(
-                rawJson = rawBody,
+            val root = runCatching {
+                relaxedJson.parseToJsonElement(rawBody) as? JsonObject
+            }.getOrNull() ?: return@withContext XtreamSeriesRichResult(null, emptyList())
+            val details = parseSeriesDetailsFromObject(root)
+            val eps = parseSeriesEpisodesFromObject(
+                root = root,
                 serverId = serverId,
                 baseUrl = baseUrl,
                 pathUser = pathUser,
@@ -1096,8 +1099,14 @@ class XtreamClient {
 
     internal fun parseSeriesDetailsRaw(rawJson: String): XtreamVodRichDetails? {
         if (rawJson.isBlank()) return null
+        val root = runCatching {
+            relaxedJson.parseToJsonElement(rawJson) as? JsonObject
+        }.getOrNull() ?: return null
+        return parseSeriesDetailsFromObject(root)
+    }
+
+    private fun parseSeriesDetailsFromObject(root: JsonObject): XtreamVodRichDetails? {
         return runCatching {
-            val root = relaxedJson.parseToJsonElement(rawJson) as? JsonObject ?: return null
             val info = root["info"] as? JsonObject ?: return null
 
             fun JsonObject.cleanStr(key: String): String {
@@ -1164,10 +1173,27 @@ class XtreamClient {
         seriesId: String,
     ): List<EpisodeEntity> {
         if (rawJson.isBlank()) return emptyList()
-        val rootElement = runCatching {
-            relaxedJson.parseToJsonElement(rawJson)
+        val root = runCatching {
+            relaxedJson.parseToJsonElement(rawJson) as? JsonObject
         }.getOrNull() ?: return emptyList()
-        val root = rootElement as? JsonObject ?: return emptyList()
+        return parseSeriesEpisodesFromObject(
+            root = root,
+            serverId = serverId,
+            baseUrl = baseUrl,
+            pathUser = pathUser,
+            pathPass = pathPass,
+            seriesId = seriesId,
+        )
+    }
+
+    private fun parseSeriesEpisodesFromObject(
+        root: JsonObject,
+        serverId: Long,
+        baseUrl: String,
+        pathUser: String,
+        pathPass: String,
+        seriesId: String,
+    ): List<EpisodeEntity> {
 
         fun JsonObject.cleanStr(key: String, fallback: String = ""): String {
             val prim = this[key] as? JsonPrimitive ?: return fallback

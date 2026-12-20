@@ -68,6 +68,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
 class PlexoRepository(private val context: Context) {
@@ -81,6 +82,8 @@ class PlexoRepository(private val context: Context) {
     private val repositoryScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _isBackgroundSyncing = MutableStateFlow(false)
     val isBackgroundSyncing: StateFlow<Boolean> = _isBackgroundSyncing.asStateFlow()
+    private val lastSeriesEpisodesFetchMs = ConcurrentHashMap<String, Long>()
+    private val lastMeasuredQualityById = ConcurrentHashMap<String, String>()
 
     fun observeServers(): Flow<List<ServerConnectionEntity>> = dao.observeServers()
 
@@ -1112,9 +1115,63 @@ class PlexoRepository(private val context: Context) {
 
     suspend fun selectProfile(profileId: Long) = prefs.setActiveProfile(profileId)
 
+    suspend fun refreshSeriesEpisodesFast(
+        item: MediaItem,
+        forceRefresh: Boolean = false,
+    ): MediaItem = withContext(Dispatchers.IO) {
+        if (item.type != MediaType.SERIES ||
+            item.seriesId.isBlank() ||
+            item.seriesId.startsWith("m3u_series_")
+        ) {
+            return@withContext item
+        }
+        val server = dao.getServerById(item.serverId) ?: return@withContext item
+        if (server.isDemo || server.serverUrl.isBlank()) return@withContext item
+
+        val cacheKey = "${item.serverId}:${item.seriesId}"
+        val now = System.currentTimeMillis()
+        val lastFetched = lastSeriesEpisodesFetchMs[cacheKey] ?: 0L
+        if (!forceRefresh && lastFetched > 0L && (now - lastFetched) < 120_000L) {
+            val cached = dao.getEpisodesOnce(item.serverId, item.seriesId)
+            if (cached.isNotEmpty()) return@withContext item
+        }
+
+        val seriesResult = xtreamClient.fetchSeriesDetailsAndEpisodes(
+            serverId = item.serverId,
+            rawServerUrl = server.serverUrl,
+            username = server.username,
+            password = server.password,
+            seriesId = item.seriesId,
+        )
+        if (seriesResult.episodes.isNotEmpty()) {
+            lastSeriesEpisodesFetchMs[cacheKey] = now
+            dao.replaceEpisodesForSeries(item.serverId, item.seriesId, seriesResult.episodes)
+        }
+        val rich = seriesResult.details ?: return@withContext item
+        val safeRating = rich.rating.takeIf { it.isFinite() && it > 0.0 } ?: item.rating
+        val safeDuration = rich.durationMinutes.takeIf { it > 0 } ?: item.durationMinutes
+        val cleanRichOverview = rich.overview.takeUnless { LocalMetadataTranslator.isSyntheticOverview(it, item.categoryName) }.orEmpty()
+        val updated = item.copy(
+            overview = cleanRichOverview.ifBlank { item.overview },
+            cast = rich.cast.ifEmpty { item.cast },
+            director = rich.director.ifBlank { item.director },
+            genres = rich.genres.ifEmpty { item.genres },
+            year = if (rich.year > 1900) rich.year else item.year,
+            rating = safeRating,
+            durationMinutes = safeDuration,
+            backdropUrl = rich.backdropUrl.ifBlank { item.backdropUrl },
+            trailerUrl = rich.trailerUrl.ifBlank { item.trailerUrl },
+        )
+        if (updated != item) {
+            dao.insertMediaItems(listOf(updated.toEntity()))
+        }
+        updated
+    }
+
     suspend fun enrichMediaDetailsIfNeeded(
         item: MediaItem,
         fetchImdbArabic: Boolean = true,
+        skipEpisodesFetch: Boolean = false,
     ): MediaItem = withContext(Dispatchers.IO) {
         val server = dao.getServerById(item.serverId) ?: return@withContext item
         var working = item.copy(
@@ -1141,7 +1198,9 @@ class PlexoRepository(private val context: Context) {
                     trailerUrl = rich.trailerUrl.ifBlank { working.trailerUrl },
                 )
             }
-        } else if (!server.isDemo && item.type == MediaType.SERIES &&
+        } else if (!skipEpisodesFetch &&
+            !server.isDemo &&
+            item.type == MediaType.SERIES &&
             item.seriesId.isNotBlank() &&
             !item.seriesId.startsWith("m3u_series_") &&
             server.serverUrl.isNotBlank()
@@ -1376,6 +1435,8 @@ class PlexoRepository(private val context: Context) {
 
     suspend fun updateMeasuredQuality(mediaId: String, qualityLabel: String) = withContext(Dispatchers.IO) {
         if (mediaId.isBlank() || qualityLabel.isBlank()) return@withContext
+        val previous = lastMeasuredQualityById.put(mediaId, qualityLabel)
+        if (previous == qualityLabel) return@withContext
         dao.updateMediaQuality(mediaId, qualityLabel)
         dao.updateEpisodeQuality(mediaId, qualityLabel)
     }

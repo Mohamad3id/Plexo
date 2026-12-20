@@ -297,8 +297,8 @@ fun VlcVideoSurface(
                     media.addOption(":skip-frames")
                     media.addOption(":http-user-agent=$userAgent")
                     if (isLive) {
-                        media.addOption(":network-caching=1400")
-                        media.addOption(":live-caching=1200")
+                        media.addOption(":network-caching=1000")
+                        media.addOption(":live-caching=900")
                         media.addOption(":http-reconnect")
                     } else {
                         media.addOption(":network-caching=2200")

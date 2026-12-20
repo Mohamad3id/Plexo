@@ -76,6 +76,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -1147,49 +1148,78 @@ class PlexoViewModel @JvmOverloads constructor(
                 }
 
                 val isAr = strings.value.isArabic
-                val similarSource = withContext(Dispatchers.Default) {
-                    when (baseItem.type) {
+                val isSeriesWithId = baseItem.type == MediaType.SERIES && baseItem.seriesId.isNotBlank()
+
+                val fastSeriesDeferred = if (isSeriesWithId) {
+                    val targetSeriesId = baseItem.seriesId
+                    launch {
+                        repository.observeEpisodes(baseItem.serverId, targetSeriesId).collect { eps ->
+                            _episodes.value = eps
+                                .filter { it.seriesId == targetSeriesId }
+                                .distinctBy { it.id }
+                                .sortedWith(compareBy({ it.seasonNumber }, { it.episodeNumber }, { it.id }))
+                        }
+                    }
+                    async(Dispatchers.IO) {
+                        val updated = runCatching {
+                            repository.refreshSeriesEpisodesFast(baseItem)
+                        }.getOrDefault(baseItem)
+                        if (updated != baseItem && _selectedDetailItem.value?.id == baseItem.id) {
+                            _selectedDetailItem.value = updated
+                            _localizedDetail.value = withContext(Dispatchers.Default) {
+                                repository.translator.localizeMetadata(updated, isAr)
+                            }
+                        }
+                        updated
+                    }
+                } else {
+                    _episodes.value = emptyList()
+                    null
+                }
+
+                launch(Dispatchers.Default) {
+                    val localizedBase = repository.translator.localizeMetadata(baseItem, isAr)
+                    if (_selectedDetailItem.value?.id == baseItem.id && _localizedDetail.value == null) {
+                        _localizedDetail.value = localizedBase
+                    }
+                }
+
+                launch(Dispatchers.IO) {
+                    val versions = runCatching { repository.getServerVersionsFor(baseItem, isAr) }.getOrDefault(emptyList())
+                    if (_selectedDetailItem.value?.id == baseItem.id) {
+                        _serverVersions.value = versions
+                    }
+                }
+
+                launch(Dispatchers.Default) {
+                    val similarSource = when (baseItem.type) {
                         MediaType.MOVIE -> moviesCatalog.value
                         MediaType.SERIES -> seriesCatalog.value
                         MediaType.LIVE -> liveCatalog.value
                     }.ifEmpty { visibleCatalog.value.ifEmpty { catalog.value } }
-                }
-
-                val versions = withContext(Dispatchers.IO) {
-                    runCatching { repository.getServerVersionsFor(baseItem, isAr) }.getOrDefault(emptyList())
-                }
-                _serverVersions.value = versions
-
-                val localizedBase = withContext(Dispatchers.Default) {
-                    repository.translator.localizeMetadata(baseItem, isAr)
-                }
-                _localizedDetail.value = localizedBase
-
-                val similar = withContext(Dispatchers.Default) {
-                    runCatching { repository.findSimilarItems(baseItem, similarSource) }.getOrDefault(emptyList())
-                }
-                _similarItems.value = similar
-
-                val enriched = withContext(Dispatchers.IO) {
-                    runCatching { repository.enrichMediaDetailsIfNeeded(baseItem) }.getOrDefault(baseItem)
-                }
-                _selectedDetailItem.value = enriched
-                if (enriched != baseItem) {
-                    _localizedDetail.value = withContext(Dispatchers.Default) {
-                        repository.translator.localizeMetadata(enriched, isAr)
+                    val similar = runCatching { repository.findSimilarItems(baseItem, similarSource) }.getOrDefault(emptyList())
+                    if (_selectedDetailItem.value?.id == baseItem.id) {
+                        _similarItems.value = similar
                     }
                 }
 
-                if (enriched.type == MediaType.SERIES && enriched.seriesId.isNotBlank()) {
-                    val targetSeriesId = enriched.seriesId
-                    repository.observeEpisodes(enriched.serverId, targetSeriesId).collect { eps ->
-                        _episodes.value = eps
-                            .filter { it.seriesId == targetSeriesId }
-                            .distinctBy { it.id }
-                            .sortedWith(compareBy({ it.seasonNumber }, { it.episodeNumber }, { it.id }))
+                launch(Dispatchers.IO) {
+                    val latestBase = fastSeriesDeferred?.await() ?: baseItem
+                    val enriched = runCatching {
+                        repository.enrichMediaDetailsIfNeeded(
+                            item = latestBase,
+                            fetchImdbArabic = true,
+                            skipEpisodesFetch = isSeriesWithId,
+                        )
+                    }.getOrDefault(latestBase)
+                    if (_selectedDetailItem.value?.id == baseItem.id) {
+                        if (enriched != latestBase) {
+                            _selectedDetailItem.value = enriched
+                            _localizedDetail.value = withContext(Dispatchers.Default) {
+                                repository.translator.localizeMetadata(enriched, isAr)
+                            }
+                        }
                     }
-                } else {
-                    _episodes.value = emptyList()
                 }
             } catch (e: CancellationException) {
                 throw e

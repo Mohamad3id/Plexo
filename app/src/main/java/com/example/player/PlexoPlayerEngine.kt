@@ -176,29 +176,29 @@ object PlexoPlayerFactory {
             PlayerTuningSpec(
                 ultra4kMode = true,
                 minBufferMs = when {
-                    isHighRam -> 18_000
-                    isMidRam -> 14_000
-                    else -> 10_000
+                    isHighRam -> 10_000
+                    isMidRam -> 8_000
+                    else -> 6_000
                 },
                 maxBufferMs = when {
-                    isHighRam -> 95_000
-                    isMidRam -> 70_000
-                    else -> 45_000
+                    isHighRam -> 35_000
+                    isMidRam -> 26_000
+                    else -> 18_000
                 },
-                playbackBufferMs = 550,
-                rebufferBufferMs = 1_500,
-                backBufferMs = if (isLowRam) 6_000 else 12_000,
+                playbackBufferMs = 350,
+                rebufferBufferMs = 1_100,
+                backBufferMs = if (isLowRam) 3_000 else 6_000,
                 targetBufferBytes = when {
-                    isHighRam -> 48 * 1024 * 1024
-                    isMidRam -> 28 * 1024 * 1024
-                    else -> 16 * 1024 * 1024
+                    isHighRam -> 24 * 1024 * 1024
+                    isMidRam -> 16 * 1024 * 1024
+                    else -> 10 * 1024 * 1024
                 },
                 maxRetryCount = 8,
-                liveTargetOffsetMs = 2_400L,
-                connectTimeoutSec = 14L,
-                readTimeoutSec = 45L,
-                maxRequests = if (isHighRam) 32 else 20,
-                maxRequestsPerHost = if (isHighRam) 12 else 8,
+                liveTargetOffsetMs = 1_800L,
+                connectTimeoutSec = 12L,
+                readTimeoutSec = 35L,
+                maxRequests = if (isHighRam) 24 else 16,
+                maxRequestsPerHost = if (isHighRam) 10 else 6,
                 preferredVideoMimeTypes = listOf(
                     MimeTypes.VIDEO_H265,
                     MimeTypes.VIDEO_AV1,
@@ -209,24 +209,24 @@ object PlexoPlayerFactory {
         } else {
             PlayerTuningSpec(
                 ultra4kMode = false,
-                minBufferMs = if (isLowRam) 8_000 else 10_000,
+                minBufferMs = if (isLowRam) 6_000 else 8_000,
                 maxBufferMs = when {
-                    isHighRam -> 55_000
-                    isMidRam -> 42_000
-                    else -> 28_000
+                    isHighRam -> 32_000
+                    isMidRam -> 24_000
+                    else -> 18_000
                 },
-                playbackBufferMs = 600,
-                rebufferBufferMs = 1_600,
-                backBufferMs = 4_000,
+                playbackBufferMs = 380,
+                rebufferBufferMs = 1_200,
+                backBufferMs = 3_000,
                 targetBufferBytes = when {
-                    isHighRam -> 28 * 1024 * 1024
-                    isMidRam -> 18 * 1024 * 1024
-                    else -> 10 * 1024 * 1024
+                    isHighRam -> 20 * 1024 * 1024
+                    isMidRam -> 14 * 1024 * 1024
+                    else -> 8 * 1024 * 1024
                 },
                 maxRetryCount = 4,
-                liveTargetOffsetMs = 2_600L,
-                connectTimeoutSec = 12L,
-                readTimeoutSec = 30L,
+                liveTargetOffsetMs = 2_000L,
+                connectTimeoutSec = 10L,
+                readTimeoutSec = 28L,
                 maxRequests = 24,
                 maxRequestsPerHost = 10,
                 preferredVideoMimeTypes = listOf(
@@ -356,13 +356,14 @@ object PlexoPlayerFactory {
         val dataSourceFactory = DefaultDataSource.Factory(context, httpFactory)
 
         val renderersFactory = DefaultRenderersFactory(context)
-            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF)
             .setEnableDecoderFallback(true)
 
         val am = runCatching {
             context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
         }.getOrNull()
         val isLowRam = am?.isLowRamDevice == true
+        val memoryClassMb = am?.memoryClass ?: 256
 
         val trackSelector = DefaultTrackSelector(context).apply {
             val paramBuilder = buildUponParameters()
@@ -371,7 +372,7 @@ object PlexoPlayerFactory {
                 .setAllowVideoNonSeamlessAdaptiveness(true)
                 .setAllowAudioMixedMimeTypeAdaptiveness(true)
                 .setPreferredVideoMimeTypes(*spec.preferredVideoMimeTypes.toTypedArray())
-            if (isPreview) {
+            if (isPreview || isLowRam || memoryClassMb <= 192) {
                 paramBuilder.setMaxVideoSize(1920, 1080)
             } else {
                 paramBuilder.setMaxVideoBitrate(Int.MAX_VALUE)
@@ -457,8 +458,8 @@ object PlexoPlayerFactory {
                 builder.setLiveConfiguration(
                     MediaItem.LiveConfiguration.Builder()
                         .setTargetOffsetMs(spec.liveTargetOffsetMs)
-                        .setMinOffsetMs(1_500L)
-                        .setMaxOffsetMs(12_000L)
+                        .setMinOffsetMs(1_000L)
+                        .setMaxOffsetMs(10_000L)
                         .setMinPlaybackSpeed(0.97f)
                         .setMaxPlaybackSpeed(1.04f)
                         .build()

@@ -118,10 +118,10 @@ interface PlexoDao {
     @Query("DELETE FROM episodes WHERE serverId = :serverId")
     suspend fun clearEpisodesForServer(serverId: Long)
 
-    @Query("UPDATE media_items SET qualityLabel = :qualityLabel WHERE id = :mediaId")
+    @Query("UPDATE media_items SET qualityLabel = :qualityLabel WHERE id = :mediaId AND qualityLabel != :qualityLabel")
     suspend fun updateMediaQuality(mediaId: String, qualityLabel: String)
 
-    @Query("UPDATE episodes SET qualityLabel = :qualityLabel WHERE id = :episodeId")
+    @Query("UPDATE episodes SET qualityLabel = :qualityLabel WHERE id = :episodeId AND qualityLabel != :qualityLabel")
     suspend fun updateEpisodeQuality(episodeId: String, qualityLabel: String)
 
     @Query("SELECT id FROM media_items WHERE serverId = :serverId")
