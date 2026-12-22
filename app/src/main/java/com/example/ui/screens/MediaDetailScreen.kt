@@ -97,8 +97,14 @@ import com.example.model.EpisodeItem
 import com.example.model.MediaItem
 import com.example.model.MediaType
 import com.example.model.ServerVersion
+import com.example.ui.components.AquaActionPill
+import com.example.ui.components.AquaButton
+import com.example.ui.components.AquaIconButton
+import com.example.ui.components.AquaPalette
+import com.example.ui.components.AquaStyle
 import com.example.ui.components.MediaPosterCard
 import com.example.ui.components.SectionHeader
+import com.example.ui.components.aquaLiquidSurface
 import com.example.ui.components.tvFocusHighlight
 import com.example.ui.state.MediaDetailCursorEntry
 import com.example.ui.state.rememberOneShotFocusRestorer
@@ -354,15 +360,21 @@ fun MediaDetailScreen(
                         .padding(16.dp),
                     verticalAlignment = Alignment.Bottom,
                 ) {
-                    AsyncImage(
-                        model = item.posterUrl,
-                        contentDescription = item.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .width(105.dp)
-                            .height(150.dp)
-                            .clip(RoundedCornerShape(12.dp)),
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.8.dp, Color(0xFF5CE1E6).copy(alpha = 0.85f)),
+                        shadowElevation = 10.dp,
+                        color = ObsidianBlack,
+                    ) {
+                        AsyncImage(
+                            model = item.posterUrl.ifBlank { item.backdropUrl },
+                            contentDescription = item.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .width(110.dp)
+                                .height(158.dp),
+                        )
+                    }
                     Spacer(modifier = Modifier.width(14.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
@@ -475,7 +487,7 @@ fun MediaDetailScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Button(
+                    AquaButton(
                         onClick = {
                             onRememberFocusedKey("detail_play")
                             if (item.type == MediaType.SERIES && seriesScopedEpisodes.isNotEmpty()) {
@@ -489,12 +501,10 @@ fun MediaDetailScreen(
                                 launchMovieWithPromptCheck(item, null, item.qualityLabel, item.id)
                             }
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = PlexoCrimson),
+                        style = AquaStyle.CORAL,
                         modifier = Modifier
                             .let { if (restoreFocusKey == "detail_play") it.focusRequester(targetFocusRequester) else it }
                             .onFocusChanged { if (it.isFocused || it.hasFocus) onRememberFocusedKey("detail_play") }
-                            .height(48.dp)
-                            .tvFocusHighlight(RoundedCornerShape(12.dp), borderColor = LiveEmerald)
                             .testTag("detail_play_button"),
                     ) {
                         Icon(Icons.Default.PlayArrow, contentDescription = null)
@@ -507,44 +517,39 @@ fun MediaDetailScreen(
                         Text(
                             text = when {
                                 resumedEp != null && hasEpResumable ->
-                                    if (strings.isArabic) "▶️ استكمال S${resumedEp.seasonNumber}•E${resumedEp.episodeNumber}" else "▶️ Resume S${resumedEp.seasonNumber}•E${resumedEp.episodeNumber}"
+                                    if (strings.isArabic) "استكمال S${resumedEp.seasonNumber}•E${resumedEp.episodeNumber}" else "Resume S${resumedEp.seasonNumber}•E${resumedEp.episodeNumber}"
                                 hasMovieResumable ->
-                                    if (strings.isArabic) "▶️ استكمال المشاهدة" else "▶️ Resume Movie"
+                                    if (strings.isArabic) "استكمال المشاهدة" else "Resume Movie"
                                 else -> strings.watchNow
                             },
+                            fontWeight = FontWeight.ExtraBold,
                             maxLines = 1,
                         )
                     }
-                    OutlinedButton(
+                    AquaIconButton(
                         onClick = {
                             rememberDetailFocus("detail_fav")
                             onToggleFavorite(item.id)
                         },
-                        border = BorderStroke(1.dp, if (isFavorite) PlexoCrimson else BorderSubtle),
-                        modifier = Modifier
-                            .height(48.dp)
-                            .rememberPageFocus("detail_fav", restoreFocusKey, targetFocusRequester, rememberDetailFocus)
-                            .tvFocusHighlight(RoundedCornerShape(12.dp)),
-                    ) {
-                        Icon(
-                            imageVector = if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                            contentDescription = strings.addToFavorites,
-                            tint = if (isFavorite) PlexoCrimson else TextPrimary,
-                        )
-                    }
-                    OutlinedButton(
+                        icon = if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                        contentDescription = strings.addToFavorites,
+                        style = if (isFavorite) AquaStyle.CORAL else AquaStyle.FROST,
+                        visualSize = 48.dp,
+                        iconSize = 22.dp,
+                        modifier = Modifier.rememberPageFocus("detail_fav", restoreFocusKey, targetFocusRequester, rememberDetailFocus),
+                    )
+                    AquaIconButton(
                         onClick = {
                             rememberDetailFocus("detail_watchlist")
                             showWatchlistDialog = true
                         },
-                        border = BorderStroke(1.dp, BorderSubtle),
-                        modifier = Modifier
-                            .height(48.dp)
-                            .rememberPageFocus("detail_watchlist", restoreFocusKey, targetFocusRequester, rememberDetailFocus)
-                            .tvFocusHighlight(RoundedCornerShape(12.dp)),
-                    ) {
-                        Icon(Icons.Default.BookmarkAdd, contentDescription = strings.addToWatchlist, tint = RoyalGold)
-                    }
+                        icon = Icons.Default.BookmarkAdd,
+                        contentDescription = strings.addToWatchlist,
+                        style = AquaStyle.AMBER,
+                        visualSize = 48.dp,
+                        iconSize = 22.dp,
+                        modifier = Modifier.rememberPageFocus("detail_watchlist", restoreFocusKey, targetFocusRequester, rememberDetailFocus),
+                    )
                     if (item.type == MediaType.MOVIE && (item.streamUrl.isNotBlank() || versions.any { it.streamUrl.isNotBlank() })) {
                         val movieDl = downloadsByMediaId[item.id]
                         val movieDlStatus = movieDl?.let { dl ->
@@ -553,7 +558,7 @@ fun MediaDetailScreen(
                         val (targetUrl, targetQuality) = remember(item.id, item.streamUrl, item.qualityLabel, versions) {
                             pickCompactDownloadSource(item, versions)
                         }
-                        OutlinedButton(
+                        AquaButton(
                             onClick = {
                                 rememberDetailFocus("detail_download")
                                 when (movieDlStatus) {
@@ -568,22 +573,20 @@ fun MediaDetailScreen(
                                     }
                                 }
                             },
-                            border = BorderStroke(1.dp, BorderSubtle),
+                            style = if (movieDlStatus == DownloadStatus.FAILED) AquaStyle.AMBER else AquaStyle.LAGOON,
                             modifier = Modifier
-                                .height(48.dp)
                                 .rememberPageFocus("detail_download", restoreFocusKey, targetFocusRequester, rememberDetailFocus)
-                                .tvFocusHighlight(RoundedCornerShape(12.dp))
                                 .testTag("detail_download_button"),
                         ) {
                             when (movieDlStatus) {
                                 DownloadStatus.DOWNLOADING, DownloadStatus.QUEUED -> CircularProgressIndicator(
-                                    color = LiveEmerald,
+                                    color = Color.White,
                                     strokeWidth = 2.dp,
                                     modifier = Modifier.size(20.dp),
                                 )
-                                DownloadStatus.COMPLETED -> Icon(Icons.Default.OfflinePin, contentDescription = strings.downloadStatusCompleted, tint = LiveEmerald)
-                                DownloadStatus.FAILED -> Icon(Icons.Default.Refresh, contentDescription = strings.downloadRetryAction, tint = RoyalGold)
-                                else -> Icon(Icons.Default.Download, contentDescription = strings.downloadOffline, tint = LiveEmerald)
+                                DownloadStatus.COMPLETED -> Icon(Icons.Default.OfflinePin, contentDescription = strings.downloadStatusCompleted)
+                                DownloadStatus.FAILED -> Icon(Icons.Default.Refresh, contentDescription = strings.downloadRetryAction)
+                                else -> Icon(Icons.Default.Download, contentDescription = strings.downloadOffline)
                             }
                         }
                     }
@@ -602,7 +605,7 @@ fun MediaDetailScreen(
             }
         }
 
-        // Server Versions ("نسخ مشابهة في السيرفر")
+        // Server Versions ("نسخ مشابهة في السيرفر") — shows ALL duplicate/similar copies & posters for Movies and Series
         if (versions.isNotEmpty()) {
             item(key = "versions_header") {
                 Spacer(modifier = Modifier.height(14.dp))
@@ -610,12 +613,14 @@ fun MediaDetailScreen(
             }
             itemsIndexed(versions, key = { idx, ver -> "ver_${ver.mediaId}_$idx" }) { _, ver ->
                 var isVerFocused by remember { mutableStateOf(false) }
-                val isVerActive = isVerFocused || ver.mediaId == selectedVersionId
+                val isCurrentCopy = ver.mediaId == item.id
+                val isVerActive = isVerFocused || ver.mediaId == selectedVersionId || isCurrentCopy
                 val verKey = "ver_${ver.mediaId}"
+                val verPoster = ver.posterUrl.ifBlank { item.posterUrl }
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .padding(horizontal = 16.dp, vertical = 5.dp)
                         .let { if (restoreFocusKey == verKey) it.focusRequester(targetFocusRequester) else it }
                         .onFocusChanged { focusState ->
                             isVerFocused = focusState.isFocused || focusState.hasFocus
@@ -625,66 +630,146 @@ fun MediaDetailScreen(
                                 rememberDetailFocus(verKey)
                             }
                         }
-                        .tvFocusHighlight(RoundedCornerShape(14.dp), borderColor = LiveEmerald)
+                        .tvFocusHighlight(RoundedCornerShape(16.dp), borderColor = Color(0xFF3DF5FF))
                         .clickable {
                             selectedVersionId = ver.mediaId
                             cursorEntry?.selectedVersionId = ver.mediaId
                             rememberDetailFocus(verKey)
-                            launchMovieWithPromptCheck(
-                                item,
-                                ver.streamUrl,
-                                "${ver.categoryName} • ${ver.qualityBadge}",
-                                ver.mediaId,
-                            )
+                            if (item.type == MediaType.SERIES) {
+                                if (!isCurrentCopy) {
+                                    onSelectSimilar(ver.mediaId)
+                                }
+                            } else {
+                                launchMovieWithPromptCheck(
+                                    item,
+                                    ver.streamUrl,
+                                    "${ver.categoryName} • ${ver.qualityBadge}",
+                                    ver.mediaId,
+                                )
+                            }
                         }
                         .testTag("server_version_${ver.mediaId}"),
                     colors = CardDefaults.cardColors(
-                        containerColor = if (isVerActive) LiveEmerald.copy(alpha = 0.18f) else ElevatedSlate,
+                        containerColor = if (isVerActive) Color(0xFF0099CC).copy(alpha = 0.24f) else ElevatedSlate,
                     ),
                     border = BorderStroke(
-                        width = if (isVerActive) 2.5.dp else 1.dp,
-                        color = if (isVerActive) LiveEmerald else BorderSubtle,
+                        width = if (isVerActive) 2.2.dp else 1.dp,
+                        color = if (isVerActive) Color(0xFF3DF5FF) else BorderSubtle,
                     ),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(16.dp),
                 ) {
                     Row(
-                        modifier = Modifier.padding(12.dp),
+                        modifier = Modifier.padding(10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(Icons.Default.HighQuality, contentDescription = null, tint = RoyalGold)
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.2.dp, Color(0xFF5CE1E6).copy(alpha = 0.65f)),
+                            color = ObsidianBlack,
+                            modifier = Modifier
+                                .width(56.dp)
+                                .height(80.dp),
+                        ) {
+                            if (verPoster.isNotBlank()) {
+                                AsyncImage(
+                                    model = verPoster,
+                                    contentDescription = ver.title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            } else {
+                                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                                    Icon(Icons.Default.Movie, contentDescription = null, tint = TextSecondary)
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = ver.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = TextPrimary,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                                if (isCurrentCopy) {
+                                    Surface(
+                                        color = Color(0xFF00C99A),
+                                        shape = RoundedCornerShape(999.dp),
+                                    ) {
+                                        Text(
+                                            text = if (strings.isArabic) "الحالية" else "Current",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color(0xFF031914),
+                                            fontWeight = FontWeight.ExtraBold,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                        )
+                                    }
+                                }
+                            }
                             Text(
                                 text = LocalMetadataTranslator.translateLabel(ver.categoryName, strings.isArabic),
-                                style = MaterialTheme.typography.titleSmall,
-                                color = TextPrimary,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color(0xFF67E8F9),
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                             Text(
                                 text = "${ver.qualityBadge} • ${LocalMetadataTranslator.translateLabel(ver.audioLabel, strings.isArabic)} • ${ver.containerFormat}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        if (ver.streamUrl.isNotBlank()) {
-                            IconButton(
-                                onClick = {
-                                    requestDownloadWithStorageCheck(ver.mediaId, ver.title, item.posterUrl, ver.streamUrl, ver.qualityBadge)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        if (item.type == MediaType.SERIES) {
+                            AquaActionPill(
+                                text = if (isCurrentCopy) {
+                                    if (strings.isArabic) "مفتوحة" else "Open"
+                                } else {
+                                    if (strings.isArabic) "عرض" else "Switch"
                                 },
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .testTag("version_download_${ver.mediaId}"),
-                            ) {
-                                Icon(Icons.Default.Download, contentDescription = strings.downloadOffline, tint = LiveEmerald)
-                            }
-                            Surface(
-                                color = PlexoCrimson,
-                                shape = CircleShape,
-                                modifier = Modifier.size(36.dp),
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Default.PlayArrow, contentDescription = strings.watchNow, tint = Color.White, modifier = Modifier.size(20.dp))
-                                }
-                            }
+                                onClick = {
+                                    if (!isCurrentCopy) onSelectSimilar(ver.mediaId)
+                                },
+                                style = if (isCurrentCopy) AquaStyle.LAGOON else AquaStyle.AMETHYST,
+                            )
+                        } else if (ver.streamUrl.isNotBlank()) {
+                            AquaIconButton(
+                                onClick = {
+                                    requestDownloadWithStorageCheck(ver.mediaId, ver.title, verPoster, ver.streamUrl, ver.qualityBadge)
+                                },
+                                icon = Icons.Default.Download,
+                                contentDescription = strings.downloadOffline,
+                                style = AquaStyle.LAGOON,
+                                visualSize = 40.dp,
+                                iconSize = 18.dp,
+                                modifier = Modifier.testTag("version_download_${ver.mediaId}"),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            AquaIconButton(
+                                onClick = {
+                                    launchMovieWithPromptCheck(
+                                        item,
+                                        ver.streamUrl,
+                                        "${ver.categoryName} • ${ver.qualityBadge}",
+                                        ver.mediaId,
+                                    )
+                                },
+                                icon = Icons.Default.PlayArrow,
+                                contentDescription = strings.watchNow,
+                                style = AquaStyle.CORAL,
+                                visualSize = 40.dp,
+                                iconSize = 20.dp,
+                            )
                         }
                     }
                 }
@@ -802,23 +887,15 @@ fun MediaDetailScreen(
                 ) {
                     itemsIndexed(seasons, key = { idx, s -> "season_${item.id}_${s}_$idx" }) { _, s ->
                         val seasonKey = "season_$s"
-                        FilterChip(
-                            selected = selectedSeason == s,
+                        AquaActionPill(
+                            text = "${strings.seasonLabel} $s",
                             onClick = {
                                 selectedSeason = s
                                 cursorEntry?.selectedSeason = s
                                 rememberDetailFocus(seasonKey)
                             },
-                            label = { Text("${strings.seasonLabel} $s", fontWeight = if (selectedSeason == s) FontWeight.Bold else FontWeight.Medium) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = LiveEmerald,
-                                selectedLabelColor = ObsidianBlack,
-                                containerColor = ElevatedSlate,
-                                labelColor = TextSecondary,
-                            ),
-                            modifier = Modifier
-                                .rememberPageFocus(seasonKey, restoreFocusKey, targetFocusRequester, rememberDetailFocus)
-                                .tvFocusHighlight(RoundedCornerShape(10.dp), borderColor = LiveEmerald),
+                            style = if (selectedSeason == s) AquaStyle.LAGOON else AquaStyle.FROST,
+                            modifier = Modifier.rememberPageFocus(seasonKey, restoreFocusKey, targetFocusRequester, rememberDetailFocus),
                         )
                     }
                 }

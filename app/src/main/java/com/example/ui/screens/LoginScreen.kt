@@ -93,6 +93,10 @@ import com.example.data.local.ServerExpiryState
 import com.example.localization.PlexoStrings
 import com.example.model.AppLanguage
 import com.example.model.AuthMethod
+import androidx.compose.foundation.layout.PaddingValues
+import com.example.ui.components.AquaButton
+import com.example.ui.components.AquaPalette
+import com.example.ui.components.AquaStyle
 import com.example.ui.components.tvFocusHighlight
 import com.example.ui.theme.BorderSubtle
 import com.example.ui.theme.ElectricSky
@@ -210,72 +214,66 @@ fun LoginScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Surface(
+                AquaButton(
                     onClick = {
                         val next = if (strings.isArabic) AppLanguage.ENGLISH else AppLanguage.ARABIC
                         onToggleLanguage(next)
                     },
-                    color = ElevatedSlate.copy(alpha = 0.88f),
-                    border = BorderStroke(1.dp, BorderSubtle),
-                    shape = RoundedCornerShape(20.dp),
+                    style = AquaStyle.AMBER,
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                     modifier = Modifier
                         .heightIn(min = 48.dp)
-                        .tvFocusHighlight(RoundedCornerShape(20.dp))
                         .testTag("login_language_toggle"),
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(Icons.Default.Language, contentDescription = "Language", tint = RoyalGold, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = if (strings.isArabic) "English" else "العربية",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = TextPrimary,
-                        )
-                    }
+                    val c = AquaPalette.spec(AquaStyle.AMBER).contentColor
+                    Icon(Icons.Default.Language, contentDescription = "Language", tint = c, modifier = Modifier.size(17.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (strings.isArabic) "English" else "العربية",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = c,
+                    )
                 }
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Surface(
+                    AquaButton(
                         onClick = onOpenSpeedTest,
-                        color = ElevatedSlate.copy(alpha = 0.88f),
-                        border = BorderStroke(1.dp, ElectricSky.copy(alpha = 0.65f)),
-                        shape = RoundedCornerShape(20.dp),
+                        style = AquaStyle.OCEAN,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                         modifier = Modifier
                             .heightIn(min = 48.dp)
-                            .tvFocusHighlight(RoundedCornerShape(20.dp))
                             .testTag("login_speed_test_button"),
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(Icons.Default.NetworkCheck, contentDescription = strings.internetSpeedAction, tint = ElectricSky, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = strings.internetSpeedAction,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = ElectricSky,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
+                        Icon(Icons.Default.NetworkCheck, contentDescription = strings.internetSpeedAction, tint = Color.White, modifier = Modifier.size(17.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = strings.internetSpeedAction,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White,
+                            fontWeight = FontWeight.ExtraBold,
+                        )
                     }
 
-                    TextButton(
+                    AquaButton(
                         onClick = { showGuide = !showGuide },
+                        style = AquaStyle.AMETHYST,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                         modifier = Modifier
                             .heightIn(min = 48.dp)
-                            .tvFocusHighlight(RoundedCornerShape(12.dp))
                             .testTag("toggle_setup_guide"),
                     ) {
-                        Icon(Icons.Default.HelpOutline, contentDescription = strings.setupGuideTitle, tint = RoyalGold, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(strings.setupGuideAction, color = RoyalGold, style = MaterialTheme.typography.labelLarge)
+                        Icon(Icons.Default.HelpOutline, contentDescription = strings.setupGuideTitle, tint = Color.White, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = strings.setupGuideAction,
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.ExtraBold,
+                        )
                     }
                 }
             }
@@ -565,17 +563,17 @@ fun LoginScreen(
                                         }
                                     }
 
-                                    Button(
+                                    AquaButton(
                                         onClick = {
                                             onClearError()
                                             onActivateViaControlPanel()
                                         },
                                         enabled = !isConnecting,
-                                        colors = ButtonDefaults.buttonColors(containerColor = PlexoCrimson, contentColor = Color.White),
+                                        style = AquaStyle.CORAL,
+                                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .heightIn(min = 52.dp)
-                                            .tvFocusHighlight(RoundedCornerShape(14.dp))
                                             .testTag("login_panel_sync_button"),
                                     ) {
                                         if (isConnecting) {
@@ -585,11 +583,12 @@ fun LoginScreen(
                                                 strokeWidth = 2.dp,
                                             )
                                         } else {
-                                            Icon(Icons.Default.CloudSync, contentDescription = null, modifier = Modifier.size(20.dp))
+                                            Icon(Icons.Default.CloudSync, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
                                             Spacer(modifier = Modifier.width(8.dp))
                                             Text(
                                                 text = strings.syncFromControlPanelAction,
                                                 style = MaterialTheme.typography.labelLarge,
+                                                color = Color.White,
                                                 fontWeight = FontWeight.ExtraBold,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
@@ -597,22 +596,23 @@ fun LoginScreen(
                                         }
                                     }
 
-                                    OutlinedButton(
+                                    AquaButton(
                                         onClick = onOpenQrPairing,
                                         enabled = !isConnecting,
-                                        border = BorderStroke(1.dp, ElectricSky.copy(alpha = 0.75f)),
+                                        style = AquaStyle.SKY,
+                                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .heightIn(min = 48.dp)
-                                            .tvFocusHighlight(RoundedCornerShape(12.dp))
                                             .testTag("login_qr_pairing_button"),
                                     ) {
-                                        Icon(Icons.Default.QrCode2, contentDescription = null, tint = ElectricSky, modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Default.QrCode2, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
                                             text = strings.qrLoginButton,
-                                            color = ElectricSky,
+                                            color = Color.White,
                                             style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.ExtraBold,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
@@ -766,7 +766,7 @@ fun LoginScreen(
                                                         .testTag("manual_server_name_input"),
                                                 )
 
-                                                Button(
+                                                AquaButton(
                                                     onClick = {
                                                         onClearError()
                                                         onManualLoginAfterActivation(
@@ -777,25 +777,23 @@ fun LoginScreen(
                                                         )
                                                     },
                                                     enabled = !isConnecting && manualUsername.isNotBlank() && manualPassword.isNotBlank(),
-                                                    colors = ButtonDefaults.buttonColors(
-                                                        containerColor = LiveEmerald,
-                                                        contentColor = ObsidianBlack,
-                                                    ),
+                                                    style = AquaStyle.LAGOON,
+                                                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
                                                     modifier = Modifier
                                                         .fillMaxWidth()
                                                         .heightIn(min = 50.dp)
-                                                        .tvFocusHighlight(RoundedCornerShape(14.dp))
                                                         .testTag("manual_login_submit_button"),
                                                 ) {
                                                     if (isConnecting) {
                                                         CircularProgressIndicator(
-                                                            color = ObsidianBlack,
+                                                            color = Color.White,
                                                             modifier = Modifier.size(22.dp),
                                                             strokeWidth = 2.dp,
                                                         )
                                                     } else {
                                                         Text(
                                                             text = strings.connectButton,
+                                                            color = Color.White,
                                                             style = MaterialTheme.typography.labelLarge,
                                                             fontWeight = FontWeight.ExtraBold,
                                                         )
@@ -805,22 +803,23 @@ fun LoginScreen(
                                         }
                                     }
 
-                                    OutlinedButton(
+                                    AquaButton(
                                         onClick = onOpenQrPairing,
                                         enabled = !isConnecting,
-                                        border = BorderStroke(1.dp, ElectricSky.copy(alpha = 0.75f)),
+                                        style = AquaStyle.SKY,
+                                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .heightIn(min = 48.dp)
-                                            .tvFocusHighlight(RoundedCornerShape(12.dp))
                                             .testTag("login_qr_pairing_button_activated"),
                                     ) {
-                                        Icon(Icons.Default.QrCode2, contentDescription = null, tint = ElectricSky, modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Default.QrCode2, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
                                             text = strings.qrLoginButton,
-                                            color = ElectricSky,
+                                            color = Color.White,
                                             style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.ExtraBold,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )

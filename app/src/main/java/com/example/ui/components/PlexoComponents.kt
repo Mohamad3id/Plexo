@@ -322,61 +322,54 @@ private fun TopBarMenuActionPill(
     testTag: String,
     onClick: () -> Unit,
 ) {
-    val themeSpec = LocalPlexoPalette.current
-    val pillShape = MaterialTheme.shapes.medium
-    Surface(
-        onClick = onClick,
-        color = ElevatedSlate.copy(alpha = 0.92f),
-        border = BorderStroke(1.dp, tint.copy(alpha = 0.38f)),
-        shape = pillShape,
+    val pillShape = RoundedCornerShape(999.dp)
+    val aquaColors = remember(tint) { AquaPalette.fromAccent(tint, vibrant = true) }
+    Row(
         modifier = Modifier
             .heightIn(min = 48.dp)
-            .tvFocusHighlight(pillShape, borderColor = tint)
+            .aquaLiquidSurface(
+                colors = aquaColors,
+                shape = pillShape,
+                borderWidth = 1.2.dp,
+                shadowElevation = 5.dp,
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 7.dp)
             .testTag(testTag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (badgeCount > 0) {
-                BadgedBox(
-                    badge = {
-                        Badge(containerColor = PlexoCrimson) {
-                            Text(badgeCount.toString(), color = Color.White)
-                        }
-                    },
-                ) {
-                    ThemeArtworkBadge(
-                        icon = icon,
-                        contentDescription = label,
-                        tint = tint,
-                        iconStyle = iconStyle,
-                        secondaryTint = themeSpec.secondary,
-                        badgeSize = 32.dp,
-                        iconSize = 17.dp,
-                    )
-                }
-            } else {
-                ThemeArtworkBadge(
-                    icon = icon,
+        if (badgeCount > 0) {
+            BadgedBox(
+                badge = {
+                    Badge(containerColor = Color(0xFFFF246E)) {
+                        Text(badgeCount.toString(), color = Color.White)
+                    }
+                },
+            ) {
+                Icon(
+                    imageVector = icon,
                     contentDescription = label,
-                    tint = tint,
-                    iconStyle = iconStyle,
-                    secondaryTint = themeSpec.secondary,
-                    badgeSize = 32.dp,
-                    iconSize = 17.dp,
+                    tint = aquaColors.contentColor,
+                    modifier = Modifier.size(19.dp),
                 )
             }
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                color = TextPrimary,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+        } else {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = aquaColors.contentColor,
+                modifier = Modifier.size(19.dp),
             )
         }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = aquaColors.contentColor,
+            fontWeight = FontWeight.ExtraBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -428,43 +421,40 @@ private fun CenteredTopNavTabStrip(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 navTabs.forEach { tab ->
-                    val tabShape = when (themeSpec.iconStyle) {
-                        ThemeIconStyle.FILLED_CIRCLE -> CircleShape
-                        ThemeIconStyle.SHARP_TILE -> MaterialTheme.shapes.small
-                        else -> MaterialTheme.shapes.medium
+                    val tabShape = RoundedCornerShape(999.dp)
+                    val tabAqua = if (tab.selected) {
+                        AquaPalette.spec(AquaStyle.OCEAN)
+                    } else {
+                        AquaPalette.spec(AquaStyle.FROST)
                     }
-                    Surface(
-                        onClick = tab.onClick,
-                        color = if (tab.selected) themeSpec.primary else Color.Transparent,
-                        border = BorderStroke(
-                            width = if (tab.selected) 1.4.dp else 0.8.dp,
-                            color = if (tab.selected) themeSpec.secondary else Color.Transparent,
-                        ),
-                        shape = tabShape,
+                    Row(
                         modifier = Modifier
                             .heightIn(min = 48.dp)
-                            .tvFocusHighlight(tabShape, borderColor = themeSpec.secondary)
+                            .aquaLiquidSurface(
+                                colors = tabAqua,
+                                shape = tabShape,
+                                borderWidth = if (tab.selected) 1.5.dp else 0.9.dp,
+                                shadowElevation = if (tab.selected) 6.dp else 2.dp,
+                            )
+                            .clickable(onClick = tab.onClick)
+                            .padding(horizontal = tabHorizontalPad, vertical = 10.dp)
                             .testTag(tab.testTag),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = tabHorizontalPad, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                imageVector = tab.icon,
-                                contentDescription = tab.label,
-                                tint = if (tab.selected) Color.White else themeSpec.secondary,
-                                modifier = Modifier.size(iconDim),
-                            )
-                            Spacer(modifier = Modifier.width(if (isCompactStrip) 4.dp else 6.dp))
-                            Text(
-                                text = tab.label,
-                                style = labelStyle,
-                                color = if (tab.selected) Color.White else TextPrimary,
-                                fontWeight = if (tab.selected) FontWeight.Bold else FontWeight.Medium,
-                                maxLines = 1,
-                            )
-                        }
+                        Icon(
+                            imageVector = tab.icon,
+                            contentDescription = tab.label,
+                            tint = tabAqua.contentColor,
+                            modifier = Modifier.size(iconDim),
+                        )
+                        Spacer(modifier = Modifier.width(if (isCompactStrip) 4.dp else 6.dp))
+                        Text(
+                            text = tab.label,
+                            style = labelStyle,
+                            color = tabAqua.contentColor,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                        )
                     }
                 }
             }
@@ -589,61 +579,58 @@ fun PlexoTopBar(
                         )
                     }
 
-                    // Single open/close toggle button holding all top-bar utility actions
-                    val toggleShape = when (iconStyle) {
-                        ThemeIconStyle.FILLED_CIRCLE -> CircleShape
-                        ThemeIconStyle.SHARP_TILE -> RoundedCornerShape(6.dp)
-                        else -> RoundedCornerShape(14.dp)
+                    // Single open/close glossy aqua toggle button holding all top-bar utility actions
+                    val toggleShape = RoundedCornerShape(999.dp)
+                    val toggleAqua = if (actionsExpanded) {
+                        AquaPalette.spec(AquaStyle.CORAL)
+                    } else {
+                        AquaPalette.spec(AquaStyle.OCEAN)
                     }
-                    Surface(
-                        onClick = { actionsExpanded = !actionsExpanded },
-                        color = if (actionsExpanded) PlexoCrimson else ElevatedSlate.copy(alpha = 0.92f),
-                        border = BorderStroke(
-                            width = 1.2.dp,
-                            color = if (actionsExpanded) RoyalGold else themeSpec.secondary.copy(alpha = 0.65f),
-                        ),
-                        shape = toggleShape,
+                    Row(
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
                             .heightIn(min = 48.dp)
-                            .tvFocusHighlight(toggleShape, borderColor = RoyalGold)
+                            .aquaLiquidSurface(
+                                colors = toggleAqua,
+                                shape = toggleShape,
+                                borderWidth = 1.4.dp,
+                                shadowElevation = 6.dp,
+                            )
+                            .clickable { actionsExpanded = !actionsExpanded }
+                            .padding(horizontal = 12.dp, vertical = 7.dp)
                             .testTag("topbar_actions_toggle_button"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            if (unreadNotifications > 0 && !actionsExpanded) {
-                                BadgedBox(
-                                    badge = {
-                                        Badge(containerColor = PlexoCrimson) {
-                                            Text(unreadNotifications.toString(), color = Color.White)
-                                        }
-                                    },
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Apps,
-                                        contentDescription = strings.topBarMenuOpenDesc,
-                                        tint = RoyalGold,
-                                        modifier = Modifier.size(20.dp),
-                                    )
-                                }
-                            } else {
+                        if (unreadNotifications > 0 && !actionsExpanded) {
+                            BadgedBox(
+                                badge = {
+                                    Badge(containerColor = Color(0xFFFF246E)) {
+                                        Text(unreadNotifications.toString(), color = Color.White)
+                                    }
+                                },
+                            ) {
                                 Icon(
-                                    imageVector = if (actionsExpanded) Icons.Default.Close else Icons.Default.Apps,
-                                    contentDescription = if (actionsExpanded) strings.topBarMenuCloseDesc else strings.topBarMenuOpenDesc,
-                                    tint = if (actionsExpanded) Color.White else RoyalGold,
+                                    imageVector = Icons.Default.Apps,
+                                    contentDescription = strings.topBarMenuOpenDesc,
+                                    tint = toggleAqua.contentColor,
                                     modifier = Modifier.size(20.dp),
                                 )
                             }
+                        } else {
                             Icon(
-                                imageVector = if (actionsExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                                contentDescription = null,
-                                tint = if (actionsExpanded) Color.White else TextSecondary,
-                                modifier = Modifier.size(18.dp),
+                                imageVector = if (actionsExpanded) Icons.Default.Close else Icons.Default.Apps,
+                                contentDescription = if (actionsExpanded) strings.topBarMenuCloseDesc else strings.topBarMenuOpenDesc,
+                                tint = toggleAqua.contentColor,
+                                modifier = Modifier.size(20.dp),
                             )
                         }
+                        Icon(
+                            imageVector = if (actionsExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                            contentDescription = null,
+                            tint = toggleAqua.contentColor,
+                            modifier = Modifier.size(18.dp),
+                        )
                     }
                 }
 
@@ -1025,24 +1012,18 @@ fun MediaPosterCard(
                     )
                 }
 
-                // Favorite toggle top-end
-                IconButton(
+                // Favorite toggle top-end (Aqua droplet button)
+                AquaIconButton(
                     onClick = onToggleFavorite,
+                    icon = if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                    contentDescription = "Favorite",
+                    style = if (isFavorite) AquaStyle.CORAL else AquaStyle.FROST,
+                    visualSize = 34.dp,
+                    iconSize = 17.dp,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .size(34.dp)
-                        .padding(2.dp)
-                        .clip(CircleShape)
-                        .background(ObsidianBlack.copy(alpha = 0.55f))
-                        .tvFocusHighlight(CircleShape),
-                ) {
-                    Icon(
-                        imageVector = if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                        contentDescription = "Favorite",
-                        tint = if (isFavorite) themeSpec.errorRose else Color.White,
-                        modifier = Modifier.size(17.dp),
-                    )
-                }
+                        .padding(2.dp),
+                )
 
                 if (cardStyle != ThemeCardStyle.FRAMED_ARTBOOK) {
                     Surface(
@@ -1236,27 +1217,11 @@ fun SectionHeader(title: String, actionLabel: String? = null, onAction: (() -> U
             )
         }
         if (actionLabel != null && onAction != null) {
-            Surface(
+            AquaActionPill(
+                text = actionLabel,
                 onClick = onAction,
-                color = ElevatedSlate.copy(alpha = 0.84f),
-                border = BorderStroke(1.dp, themeSpec.secondary.copy(alpha = 0.55f)),
-                shape = MaterialTheme.shapes.small,
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .tvFocusHighlight(MaterialTheme.shapes.small, borderColor = themeSpec.secondary),
-            ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                ) {
-                    Text(
-                        text = actionLabel,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = themeSpec.secondary,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-            }
+                style = AquaStyle.OCEAN,
+            )
         }
     }
 }
@@ -1314,22 +1279,17 @@ fun PersonFilmographySheet(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                IconButton(
+                AquaIconButton(
                     onClick = onDismiss,
+                    icon = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = if (strings.isArabic) "رجوع" else "Back",
+                    style = AquaStyle.OCEAN,
+                    visualSize = 44.dp,
+                    iconSize = 22.dp,
                     modifier = Modifier
-                        .size(48.dp)
                         .focusRequester(closeFocusRequester)
-                        .clip(CircleShape)
-                        .background(ElevatedSlate)
-                        .tvFocusHighlight(CircleShape, borderColor = LiveEmerald)
                         .testTag("person_filmography_back_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = if (strings.isArabic) "رجوع" else "Back",
-                        tint = TextPrimary,
-                    )
-                }
+                )
 
                 Box(
                     modifier = Modifier
@@ -1370,21 +1330,15 @@ fun PersonFilmographySheet(
                     )
                 }
 
-                IconButton(
+                AquaIconButton(
                     onClick = onDismiss,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(ElevatedSlate)
-                        .tvFocusHighlight(CircleShape, borderColor = LiveEmerald)
-                        .testTag("person_filmography_close_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = if (strings.isArabic) "إغلاق" else "Close",
-                        tint = TextPrimary,
-                    )
-                }
+                    icon = Icons.Default.Close,
+                    contentDescription = if (strings.isArabic) "إغلاق" else "Close",
+                    style = AquaStyle.CORAL,
+                    visualSize = 44.dp,
+                    iconSize = 22.dp,
+                    modifier = Modifier.testTag("person_filmography_close_button"),
+                )
             }
 
             // Quick Filter Chips (All / Movies / Series) when multiple types exist

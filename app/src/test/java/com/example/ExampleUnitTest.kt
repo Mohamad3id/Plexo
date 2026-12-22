@@ -1208,6 +1208,43 @@ class ExampleUnitTest {
     }
 
     @Test
+    fun m3uParser_keepsLiveMovieChannelsOutOfVodAndClassifiesRealMoviesAndSeries() {
+        val m3uBody = buildString {
+            append("#EXTM3U\r\n")
+            append("#EXTINF:-1 group-title=\"AR: Movies Channels\",MBC Movies HD\r\n")
+            append("http://panel.example.invalid/demo/pass/1001.ts\r\n")
+            append("#EXTINF:-1 group-title=\"قنوات أفلام\",OSN Movies Action\r\n")
+            append("http://panel.example.invalid/demo/pass/1002.m3u8\r\n")
+            append("#EXTINF:-1 group-title=\"Series Channels\",MBC Drama Live\r\n")
+            append("http://panel.example.invalid/live/demo/pass/1003.ts\r\n")
+            append("#EXTINF:-1 group-title=\"Arabic Movies\",The Blue Elephant\r\n")
+            append("http://panel.example.invalid/movie/demo/pass/2001.mp4\r\n")
+            append("#EXTINF:-1 group-title=\"New Releases\",Desert Storm 2024\r\n")
+            append("http://panel.example.invalid/vod/2002.mkv\r\n")
+            append("#EXTINF:-1 group-title=\"Drama\",Al Hayba S01E03\r\n")
+            append("http://panel.example.invalid/series/demo/pass/3001.mkv\r\n")
+            append("#EXTINF:-1 group-title=\"VIP Channels\",beIN Sports 1\r\n")
+            append("http://panel.example.invalid/stream/999\r\n")
+        }
+
+        val items = mutableListOf<com.example.data.local.MediaItemEntity>()
+        val result = M3uParser.parseStream(m3uBody.reader().buffered(), serverId = 11L) { batch ->
+            items.addAll(batch)
+        }
+
+        val byTitle = items.associateBy { it.title }
+        assertEquals(MediaType.LIVE.name, byTitle["MBC Movies HD"]?.type)
+        assertEquals(MediaType.LIVE.name, byTitle["OSN Movies Action"]?.type)
+        assertEquals(MediaType.LIVE.name, byTitle["MBC Drama Live"]?.type)
+        assertEquals(MediaType.LIVE.name, byTitle["beIN Sports 1"]?.type)
+        assertEquals(MediaType.MOVIE.name, byTitle["The Blue Elephant"]?.type)
+        assertEquals(MediaType.MOVIE.name, byTitle["Desert Storm 2024"]?.type)
+        assertEquals(MediaType.SERIES.name, byTitle["Al Hayba"]?.type)
+        assertEquals(1, result.episodes.size)
+        assertEquals(3, result.episodes.first().episodeNumber)
+    }
+
+    @Test
     fun largeCatalogOptimization_andRamAwarePlayerTuning_behaveAccurately() {
         val highRamUltra = PlexoPlayerFactory.buildTuningSpecForRamTier(ultra4kMode = true, isLowRam = false, memoryClassMb = 512)
         val lowRamUltra = PlexoPlayerFactory.buildTuningSpecForRamTier(ultra4kMode = true, isLowRam = true, memoryClassMb = 128)

@@ -113,6 +113,7 @@ data class ServerVersion(
     val containerFormat: String,
     val streamUrl: String,
     val resolutionRank: Int,
+    val posterUrl: String = "",
 )
 
 data class EpisodeItem(

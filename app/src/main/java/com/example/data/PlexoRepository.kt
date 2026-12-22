@@ -1276,15 +1276,14 @@ class PlexoRepository(private val context: Context) {
 
     suspend fun getServerVersionsFor(item: MediaItem, isArabic: Boolean): List<ServerVersion> {
         val entities = dao.getVersionsByGroupKey(item.serverId, item.groupKey)
-        val targetCat = item.categoryName.trim()
-        val scoped = if (targetCat.isNotBlank()) {
-            entities.filter { it.categoryName.trim().equals(targetCat, ignoreCase = true) }
-                .ifEmpty { listOfNotNull(entities.firstOrNull { it.id == item.id }) }
+        val sameType = entities.filter { it.type == item.type.name }
+            .ifEmpty { listOfNotNull(entities.firstOrNull { it.id == item.id }) }
+        val deduped = if (item.type == MediaType.SERIES) {
+            sameType.distinctBy { it.id }
         } else {
-            entities
+            sameType.distinctBy { it.streamUrl.trim().ifBlank { it.id } }
         }
-        return scoped
-            .distinctBy { it.streamUrl.trim().ifBlank { it.id } }
+        return deduped
             .map { e ->
                 ServerVersion(
                     mediaId = e.id,
@@ -1295,9 +1294,14 @@ class PlexoRepository(private val context: Context) {
                     containerFormat = e.containerExtension.uppercase(),
                     streamUrl = e.streamUrl,
                     resolutionRank = MediaGroupingUtils.qualityRank(e.qualityLabel),
+                    posterUrl = e.posterUrl.ifBlank { e.backdropUrl.ifBlank { item.posterUrl } },
                 )
             }
-            .sortedByDescending { it.resolutionRank }
+            .sortedWith(
+                compareByDescending<ServerVersion> { it.mediaId == item.id }
+                    .thenByDescending { it.resolutionRank }
+                    .thenBy { it.categoryName.lowercase() }
+            )
     }
 
     fun findSimilarItems(target: MediaItem, allItems: List<MediaItem>): List<MediaItem> {

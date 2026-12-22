@@ -122,6 +122,9 @@ import com.example.model.TeamStatMetric
 import com.example.model.WeatherCondition
 import com.example.model.WeatherInfo
 import com.example.model.WorldSportsEvent
+import com.example.ui.components.AquaButton
+import com.example.ui.components.AquaPalette
+import com.example.ui.components.AquaStyle
 import com.example.ui.components.MediaPosterCard
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.ThemeArtworkBadge
@@ -413,79 +416,70 @@ fun HomeScreen(
 
             @Composable
             fun ToolsToggleChip(modifier: Modifier = Modifier) {
-                Surface(
+                val toggleStyle = if (topToolsExpanded) AquaStyle.AMETHYST else AquaStyle.OCEAN
+                val toggleColors = AquaPalette.spec(toggleStyle)
+                AquaButton(
                     onClick = {
                         rememberHomeFocus("home_top_tools_toggle")
                         topToolsExpanded = !topToolsExpanded
                     },
-                    color = MidnightSurface.copy(alpha = 0.88f),
-                    border = BorderStroke(
-                        1.dp,
-                        if (topToolsExpanded) RoyalGold.copy(alpha = 0.8f) else BorderSubtle.copy(alpha = 0.7f),
+                    colors = toggleColors,
+                    shape = RoundedCornerShape(999.dp),
+                    contentPadding = PaddingValues(
+                        horizontal = if (isCompactWidth) 12.dp else 16.dp,
+                        vertical = 8.dp,
                     ),
-                    shape = RoundedCornerShape(14.dp),
                     modifier = modifier
+                        .then(if (isCompactWidth) Modifier.fillMaxWidth() else Modifier)
                         .heightIn(min = buttonHeight)
                         .rememberPageFocus("home_top_tools_toggle", activeRestoreKey, restoreFocusRequester, rememberHomeFocus)
-                        .tvFocusHighlight(RoundedCornerShape(14.dp))
                         .testTag("home_top_tools_toggle"),
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .then(if (isCompactWidth) Modifier.fillMaxWidth() else Modifier)
-                            .padding(
-                                horizontal = if (isCompactWidth) 12.dp else 14.dp,
-                                vertical = 8.dp,
-                            ),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(
-                            space = 8.dp,
-                            alignment = if (isCompactWidth) Alignment.CenterHorizontally else Alignment.Start,
-                        ),
-                    ) {
-                        if (isRefreshingServer) {
-                            CircularProgressIndicator(
-                                color = LiveEmerald,
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp,
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Default.Tune,
-                                contentDescription = strings.topToolsToggleShowLabel,
-                                tint = RoyalGold,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                        Text(
-                            text = if (topToolsExpanded) strings.topToolsToggleHideLabel else strings.topToolsToggleShowLabel,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = TextPrimary,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                    if (isRefreshingServer) {
+                        CircularProgressIndicator(
+                            color = toggleColors.contentColor,
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
                         )
-                        if (appUpdateInfo?.isUpdateAvailable == true) {
-                            Surface(
-                                color = LiveEmerald,
-                                shape = RoundedCornerShape(999.dp),
-                            ) {
-                                Text(
-                                    text = "v${appUpdateInfo.latestVersionName}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = ObsidianBlack,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                                )
-                            }
-                        }
+                    } else {
                         Icon(
-                            imageVector = if (topToolsExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                            contentDescription = null,
-                            tint = RoyalGold,
-                            modifier = Modifier.size(20.dp),
+                            imageVector = Icons.Default.Tune,
+                            contentDescription = strings.topToolsToggleShowLabel,
+                            tint = toggleColors.contentColor,
+                            modifier = Modifier.size(18.dp),
                         )
                     }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (topToolsExpanded) strings.topToolsToggleHideLabel else strings.topToolsToggleShowLabel,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = toggleColors.contentColor,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (appUpdateInfo?.isUpdateAvailable == true) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Surface(
+                            color = LiveEmerald,
+                            shape = RoundedCornerShape(999.dp),
+                        ) {
+                            Text(
+                                text = "v${appUpdateInfo.latestVersionName}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ObsidianBlack,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Icon(
+                        imageVector = if (topToolsExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                        contentDescription = null,
+                        tint = toggleColors.contentColor,
+                        modifier = Modifier.size(20.dp),
+                    )
                 }
             }
 
@@ -691,43 +685,43 @@ fun HomeScreen(
                             else -> onOpenSmartSearch()
                         }
                     }
-                    Surface(
+                    val tileStyle = when (keyTag) {
+                        "qa_live" -> AquaStyle.LAGOON
+                        "qa_movies" -> AquaStyle.OCEAN
+                        "qa_series" -> AquaStyle.AMETHYST
+                        "qa_favorites" -> AquaStyle.CORAL
+                        "qa_offline" -> AquaStyle.AMBER
+                        else -> AquaStyle.SKY
+                    }
+                    val tileColors = AquaPalette.spec(tileStyle)
+                    AquaButton(
                         onClick = clickHandler,
-                        color = MidnightSurface.copy(alpha = 0.92f),
-                        border = BorderStroke(1.2.dp, tintColor.copy(alpha = 0.55f)),
-                        shape = MaterialTheme.shapes.medium,
+                        colors = tileColors,
+                        shape = RoundedCornerShape(999.dp),
+                        contentPadding = PaddingValues(
+                            horizontal = if (isCompactWidth) 8.dp else 14.dp,
+                            vertical = 8.dp,
+                        ),
                         modifier = modifier
                             .heightIn(min = buttonHeight)
                             .rememberPageFocus(keyTag, activeRestoreKey, restoreFocusRequester, rememberHomeFocus)
-                            .tvFocusHighlight(MaterialTheme.shapes.medium, borderColor = tintColor)
                             .testTag(keyTag),
                     ) {
-                        Row(
-                            modifier = Modifier.padding(
-                                horizontal = if (isCompactWidth) 8.dp else 12.dp,
-                                vertical = 8.dp,
-                            ),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(if (isCompactWidth) 6.dp else 8.dp, Alignment.CenterHorizontally),
-                        ) {
-                            ThemeArtworkBadge(
-                                icon = iconVec,
-                                contentDescription = label,
-                                tint = tintColor,
-                                iconStyle = themeSpec.iconStyle,
-                                secondaryTint = themeSpec.secondary,
-                                badgeSize = if (isCompactWidth) 30.dp else 34.dp,
-                                iconSize = if (isCompactWidth) 16.dp else 18.dp,
-                            )
-                            Text(
-                                text = label,
-                                style = if (isCompactWidth) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
-                                color = TextPrimary,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
+                        Icon(
+                            imageVector = iconVec,
+                            contentDescription = label,
+                            tint = tileColors.contentColor,
+                            modifier = Modifier.size(if (isCompactWidth) 17.dp else 20.dp),
+                        )
+                        Spacer(modifier = Modifier.width(if (isCompactWidth) 5.dp else 7.dp))
+                        Text(
+                            text = label,
+                            style = if (isCompactWidth) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
+                            color = tileColors.contentColor,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
 
@@ -784,24 +778,23 @@ fun HomeScreen(
                     onClick: () -> Unit,
                     modifier: Modifier = Modifier,
                 ) {
-                    Button(
+                    val jumpColors = remember(accent) { AquaPalette.fromAccent(accent, vibrant = true) }
+                    AquaButton(
                         onClick = {
                             rememberHomeFocus(keyTag)
                             onClick()
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = accent.copy(alpha = 0.2f), contentColor = TextPrimary),
-                        border = BorderStroke(1.dp, accent.copy(alpha = 0.7f)),
-                        shape = MaterialTheme.shapes.medium,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                        colors = jumpColors,
+                        shape = RoundedCornerShape(999.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                         modifier = modifier
                             .heightIn(min = buttonHeight)
                             .rememberPageFocus(keyTag, activeRestoreKey, restoreFocusRequester, rememberHomeFocus)
-                            .tvFocusHighlight(MaterialTheme.shapes.medium, borderColor = accent)
                             .testTag(keyTag),
                     ) {
-                        Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+                        Icon(icon, contentDescription = null, tint = jumpColors.contentColor, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(label, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(label, color = jumpColors.contentColor, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 val sportsOfflineLabel = if (completedDownloadsCount > 0) {
@@ -1979,53 +1972,48 @@ fun HomeScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Button(
+                        AquaButton(
                             onClick = {
                                 rememberHomeFocus("hero_watch_button")
                                 onPlayNow(hero)
                             },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = themeSpec.primary,
-                                contentColor = Color.White,
-                            ),
-                            shape = MaterialTheme.shapes.medium,
+                            style = AquaStyle.CORAL,
+                            shape = RoundedCornerShape(999.dp),
                             contentPadding = PaddingValues(
-                                horizontal = if (isCompactWidth) 12.dp else 18.dp,
+                                horizontal = if (isCompactWidth) 14.dp else 20.dp,
                                 vertical = 8.dp,
                             ),
                             modifier = Modifier
                                 .then(if (isCompactWidth) Modifier.weight(1f) else Modifier)
                                 .height(buttonHeight)
                                 .rememberPageFocus("hero_watch_button", activeRestoreKey, restoreFocusRequester, rememberHomeFocus)
-                                .tvFocusHighlight(MaterialTheme.shapes.medium, borderColor = themeSpec.secondary)
                                 .testTag("hero_watch_button"),
                         ) {
-                            Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
+                            Icon(Icons.Default.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(19.dp))
+                            Spacer(modifier = Modifier.width(5.dp))
                             Text(
                                 text = strings.watchNow,
                                 color = Color.White,
                                 style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.ExtraBold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        OutlinedButton(
+                        AquaButton(
                             onClick = {
                                 rememberHomeFocus("hero_info_button")
                                 onSelectMedia(hero.id)
                             },
-                            border = BorderStroke(1.2.dp, themeSpec.secondary.copy(alpha = 0.65f)),
-                            shape = MaterialTheme.shapes.medium,
-                            contentPadding = PaddingValues(horizontal = if (isCompactWidth) 10.dp else 14.dp, vertical = 8.dp),
+                            style = AquaStyle.OCEAN,
+                            shape = RoundedCornerShape(999.dp),
+                            contentPadding = PaddingValues(horizontal = if (isCompactWidth) 12.dp else 16.dp, vertical = 8.dp),
                             modifier = Modifier
                                 .height(buttonHeight)
                                 .rememberPageFocus("hero_info_button", activeRestoreKey, restoreFocusRequester, rememberHomeFocus)
-                                .tvFocusHighlight(MaterialTheme.shapes.medium, borderColor = themeSpec.secondary)
                                 .testTag("hero_info_button"),
                         ) {
-                            Icon(Icons.Default.Info, contentDescription = strings.moreInfoLabel, tint = TextPrimary, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.Info, contentDescription = strings.moreInfoLabel, tint = Color.White, modifier = Modifier.size(19.dp))
                         }
                     }
                 }

@@ -357,17 +357,64 @@ object M3uParser {
         )
     }
 
+    private val vodExtensions = listOf(".mp4", ".mkv", ".avi", ".m4v", ".mov", ".flv", ".wmv", ".webm")
+    private val liveExtensions = listOf(".ts", ".m3u8", ".mpd")
+    private val liveSchemes = listOf("rtmp://", "rtmps://", "rtsp://", "udp://", "rtp://", "mms://", "mmsh://")
+    private val strongLiveTokens = listOf(
+        "قنوات", "قناة", "بث مباشر", "مباشر", "راديو",
+        "channel", "channels", "live tv", "radio", "bein", "mbc", "osn", "ssc", "rotana", "al jazeera", "sky sports", "fox sports"
+    )
+
     private fun inferType(url: String, category: String, title: String): MediaType {
-        val c = "$category $title".lowercase(Locale.ROOT)
+        val cat = category.lowercase(Locale.ROOT)
+        val tit = title.lowercase(Locale.ROOT)
         val u = url.lowercase(Locale.ROOT).substringBefore('?').substringBefore('#')
-        return when {
-            u.contains("/series/") || c.contains("series") || c.contains("مسلسل") ||
-                seasonEpisodeRegex.containsMatchIn(title) -> MediaType.SERIES
-            u.contains("/movie/") || c.contains("movie") || c.contains("vod") ||
-                c.contains("أفلام") || c.contains("افلام") ||
-                u.endsWith(".mp4") || u.endsWith(".mkv") || u.endsWith(".avi") || u.endsWith(".m4v") -> MediaType.MOVIE
-            else -> MediaType.LIVE
+
+        // 1. Definitive Xtream / server URL paths never lie
+        if (u.contains("/series/")) return MediaType.SERIES
+        if (u.contains("/movie/")) return MediaType.MOVIE
+        if (u.contains("/live/")) return MediaType.LIVE
+
+        // 2. Definitive VOD container extensions (.mp4, .mkv, .avi, etc.)
+        if (vodExtensions.any { u.endsWith(it) }) {
+            return if (seasonEpisodeRegex.containsMatchIn(title) ||
+                cat.contains("series") || cat.contains("مسلسل") ||
+                episodeOnlyRegex.containsMatchIn(title)
+            ) {
+                MediaType.SERIES
+            } else {
+                MediaType.MOVIE
+            }
         }
+
+        // 3. Definitive live broadcast extensions/protocols (.ts, .m3u8, rtmp, rtsp, udp, etc.)
+        // Ensures live channels like "MBC Movies", "OSN Movies", "Fox Movies", "قنوات أفلام" stay in LIVE!
+        if (liveExtensions.any { u.endsWith(it) } || liveSchemes.any { u.startsWith(it) }) {
+            return MediaType.LIVE
+        }
+
+        // 4. Ambiguous/extensionless URLs: strong live-channel markers override movie/series words
+        if (strongLiveTokens.any { cat.contains(it) || tit.contains(it) }) {
+            return MediaType.LIVE
+        }
+
+        // 5. Category-driven classification only for clean VOD/Series folders
+        if (cat.contains("series") || cat.contains("مسلسلات") || cat.contains("مسلسل") || cat.contains("tv show")) {
+            return MediaType.SERIES
+        }
+        if (cat.contains("vod") || cat.contains("movie") || cat.contains("film") ||
+            cat.contains("cinema") || cat.contains("أفلام") || cat.contains("افلام") ||
+            cat.contains("فيلم") || cat.contains("فلم") || cat.contains("سينما")
+        ) {
+            return MediaType.MOVIE
+        }
+
+        // 6. Explicit S01E02 numbering in title indicates an episode
+        if (seasonEpisodeRegex.containsMatchIn(title)) {
+            return MediaType.SERIES
+        }
+
+        return MediaType.LIVE
     }
 
     private fun inferGenresFromCategory(category: String): List<String> {

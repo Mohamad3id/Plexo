@@ -128,6 +128,7 @@ import com.example.model.PlayerEngineMode
 import com.example.model.PlexoProfileMode
 import com.example.model.RemoteColorAction
 import com.example.model.RemoteColorButton
+import com.example.ui.components.AquaPalette
 import com.example.ui.components.NotificationsSheet
 import com.example.ui.components.ParentalPinDialog
 import com.example.ui.components.PersonFilmographySheet
@@ -1447,10 +1448,19 @@ fun PlexoRootApp(
                     bottomBar = {
                         if (showBottomFloatNav) {
                             Surface(
-                                color = MidnightSurface.copy(alpha = 0.96f),
-                                border = BorderStroke(1.2.dp, RoyalGold.copy(alpha = 0.55f)),
+                                color = Color(0xEE071F31),
+                                border = BorderStroke(
+                                    1.4.dp,
+                                    Brush.horizontalGradient(
+                                        listOf(
+                                            AquaPalette.ocean.topGloss.copy(alpha = 0.72f),
+                                            AquaPalette.amethyst.topGloss.copy(alpha = 0.62f),
+                                            AquaPalette.lagoon.topGloss.copy(alpha = 0.72f),
+                                        )
+                                    ),
+                                ),
                                 shape = MaterialTheme.shapes.extraLarge,
-                                shadowElevation = 10.dp,
+                                shadowElevation = 12.dp,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .navigationBarsPadding()
@@ -1468,13 +1478,13 @@ fun PlexoRootApp(
                                             label = { Text(tabLabels[tab].orEmpty(), maxLines = 1) },
                                             colors = NavigationBarItemDefaults.colors(
                                                 selectedIconColor = Color.White,
-                                                selectedTextColor = TextPrimary,
-                                                indicatorColor = PlexoCrimson,
+                                                selectedTextColor = AquaPalette.ocean.topGloss,
+                                                indicatorColor = AquaPalette.ocean.midFill,
                                                 unselectedIconColor = TextSecondary,
                                                 unselectedTextColor = TextSecondary,
                                             ),
                                             modifier = Modifier
-                                                .tvFocusHighlight(MaterialTheme.shapes.medium)
+                                                .tvFocusHighlight(MaterialTheme.shapes.medium, borderColor = AquaPalette.ocean.topGloss)
                                                 .testTag(tab.testTag),
                                         )
                                     }
@@ -1565,13 +1575,13 @@ fun PlexoRootApp(
                                             alwaysShowLabel = !iconOnlyRail,
                                             colors = NavigationRailItemDefaults.colors(
                                                 selectedIconColor = Color.White,
-                                                selectedTextColor = RoyalGold,
-                                                indicatorColor = if (iconOnlyRail) activeThemeSpec.primary.copy(alpha = 0.25f) else PlexoCrimson,
+                                                selectedTextColor = AquaPalette.ocean.topGloss,
+                                                indicatorColor = if (iconOnlyRail) AquaPalette.ocean.midFill.copy(alpha = 0.35f) else AquaPalette.ocean.midFill,
                                                 unselectedIconColor = TextSecondary,
                                                 unselectedTextColor = TextSecondary,
                                             ),
                                             modifier = Modifier
-                                                .tvFocusHighlight(MaterialTheme.shapes.medium)
+                                                .tvFocusHighlight(MaterialTheme.shapes.medium, borderColor = AquaPalette.ocean.topGloss)
                                                 .testTag(tab.testTag),
                                         )
                                     }
