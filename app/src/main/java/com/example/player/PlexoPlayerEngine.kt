@@ -193,27 +193,27 @@ object PlexoPlayerFactory {
                 minBufferMs = when {
                     isHighRam -> 10_000
                     isMidRam -> 8_000
-                    else -> 6_000
+                    else -> 4_000
                 },
                 maxBufferMs = when {
                     isHighRam -> 35_000
                     isMidRam -> 26_000
-                    else -> 18_000
+                    else -> 14_000
                 },
                 playbackBufferMs = 250,
                 rebufferBufferMs = 950,
-                backBufferMs = if (isLowRam) 3_000 else 6_000,
+                backBufferMs = if (isLowRam) 2_000 else 6_000,
                 targetBufferBytes = when {
                     isHighRam -> 24 * 1024 * 1024
                     isMidRam -> 16 * 1024 * 1024
-                    else -> 10 * 1024 * 1024
+                    else -> 7 * 1024 * 1024
                 },
                 maxRetryCount = 8,
                 liveTargetOffsetMs = 1_600L,
                 connectTimeoutSec = 9L,
                 readTimeoutSec = 32L,
-                maxRequests = if (isHighRam) 28 else 18,
-                maxRequestsPerHost = if (isHighRam) 12 else 8,
+                maxRequests = if (isHighRam) 28 else if (isMidRam) 16 else 8,
+                maxRequestsPerHost = if (isHighRam) 12 else if (isMidRam) 6 else 4,
                 preferredVideoMimeTypes = listOf(
                     MimeTypes.VIDEO_H265,
                     MimeTypes.VIDEO_AV1,
@@ -224,26 +224,26 @@ object PlexoPlayerFactory {
         } else {
             PlayerTuningSpec(
                 ultra4kMode = false,
-                minBufferMs = if (isLowRam) 6_000 else 8_000,
+                minBufferMs = if (isLowRam) 3_500 else 8_000,
                 maxBufferMs = when {
                     isHighRam -> 32_000
                     isMidRam -> 24_000
-                    else -> 18_000
+                    else -> 12_000
                 },
                 playbackBufferMs = 280,
                 rebufferBufferMs = 900,
-                backBufferMs = 3_000,
+                backBufferMs = if (isLowRam) 1_500 else 3_000,
                 targetBufferBytes = when {
                     isHighRam -> 20 * 1024 * 1024
                     isMidRam -> 14 * 1024 * 1024
-                    else -> 8 * 1024 * 1024
+                    else -> 5 * 1024 * 1024
                 },
                 maxRetryCount = 4,
                 liveTargetOffsetMs = 1_600L,
                 connectTimeoutSec = 8L,
                 readTimeoutSec = 25L,
-                maxRequests = 28,
-                maxRequestsPerHost = 12,
+                maxRequests = if (isLowRam) 8 else 28,
+                maxRequestsPerHost = if (isLowRam) 4 else 12,
                 preferredVideoMimeTypes = listOf(
                     MimeTypes.VIDEO_H264,
                     MimeTypes.VIDEO_H265,
@@ -330,18 +330,22 @@ object PlexoPlayerFactory {
     ): PlexoPlayerController {
         val activeUserAgent = AtomicReference(UA_IPTV_SMARTERS)
         val rawSpec = buildTuningSpec(context, ultra4kMode && !isPreview)
+        val amPreview = runCatching {
+            context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        }.getOrNull()
+        val isLowRamPreview = amPreview?.isLowRamDevice == true || (amPreview?.memoryClass ?: 256) <= 192
         val spec = if (isPreview) {
             rawSpec.copy(
                 ultra4kMode = false,
-                minBufferMs = 4_000,
-                maxBufferMs = 14_000,
+                minBufferMs = if (isLowRamPreview) 2_500 else 3_500,
+                maxBufferMs = if (isLowRamPreview) 8_000 else 12_000,
                 playbackBufferMs = 450,
                 rebufferBufferMs = 1_100,
-                backBufferMs = 2_000,
-                targetBufferBytes = 10 * 1024 * 1024,
+                backBufferMs = if (isLowRamPreview) 1_000 else 1_500,
+                targetBufferBytes = if (isLowRamPreview) 4 * 1024 * 1024 else 8 * 1024 * 1024,
                 maxRetryCount = 3,
-                maxRequests = 12,
-                maxRequestsPerHost = 4,
+                maxRequests = if (isLowRamPreview) 6 else 12,
+                maxRequestsPerHost = if (isLowRamPreview) 2 else 4,
             )
         } else {
             rawSpec
@@ -387,7 +391,9 @@ object PlexoPlayerFactory {
                 .setAllowVideoNonSeamlessAdaptiveness(true)
                 .setAllowAudioMixedMimeTypeAdaptiveness(true)
                 .setPreferredVideoMimeTypes(*spec.preferredVideoMimeTypes.toTypedArray())
-            if (isPreview || isLowRam || memoryClassMb <= 192) {
+            if (isPreview && (isLowRam || memoryClassMb <= 192)) {
+                paramBuilder.setMaxVideoSize(1280, 720)
+            } else if (isPreview || isLowRam || memoryClassMb <= 192) {
                 paramBuilder.setMaxVideoSize(1920, 1080)
             } else {
                 paramBuilder.setMaxVideoBitrate(Int.MAX_VALUE)

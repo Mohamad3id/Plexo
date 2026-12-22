@@ -109,7 +109,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.size.Precision
 import com.example.R
+import com.example.util.DeviceMemoryProfile
 import com.example.data.local.ReleaseNotificationEntity
 import com.example.data.local.UserProfileEntity
 import com.example.localization.PlexoStrings
@@ -991,8 +994,19 @@ fun MediaPosterCard(
                     )
                     .background(MidnightSurface),
             ) {
+                val cardContext = LocalContext.current
+                val memCfg = remember(cardContext) { DeviceMemoryProfile.of(cardContext) }
+                val posterRequest = remember(imageUrl, memCfg) {
+                    ImageRequest.Builder(cardContext)
+                        .data(imageUrl)
+                        .size(memCfg.posterDecodeWidthPx, memCfg.posterDecodeHeightPx)
+                        .precision(if (memCfg.preferInexactPrecision) Precision.INEXACT else Precision.AUTOMATIC)
+                        .allowRgb565(memCfg.preferRgb565)
+                        .crossfade(false)
+                        .build()
+                }
                 AsyncImage(
-                    model = imageUrl,
+                    model = posterRequest,
                     contentDescription = item.title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),

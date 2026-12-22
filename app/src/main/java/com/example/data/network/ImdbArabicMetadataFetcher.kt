@@ -736,4 +736,16 @@ object ImdbArabicMetadataFetcher {
         .replace("&lt;", "<")
         .replace("&gt;", ">")
         .trim()
+
+    fun trimCaches(aggressive: Boolean) {
+        if (aggressive) {
+            cache.clear()
+            plotTranslationCache.clear()
+            smartSearchCache.clear()
+        } else {
+            if (cache.size > 120) cache.clear()
+            if (plotTranslationCache.size > 120) plotTranslationCache.clear()
+            if (smartSearchCache.size > 60) smartSearchCache.clear()
+        }
+    }
 }

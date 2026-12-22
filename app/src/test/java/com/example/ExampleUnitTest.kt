@@ -2790,4 +2790,28 @@ class ExampleUnitTest {
         assertEquals("480p SD", MediaGroupingUtils.formatVerifiedPosterResolution(854, 480))
         assertEquals("", MediaGroupingUtils.formatVerifiedPosterResolution(0, 0))
     }
+
+    @Test
+    fun deviceMemoryProfile_andLowRamPlayerTuning_scaleMemoryFootprintDown() {
+        val low = com.example.util.DeviceMemoryProfile.configFor(isLowRamDevice = true, memoryClassMb = 128)
+        val mid = com.example.util.DeviceMemoryProfile.configFor(isLowRamDevice = false, memoryClassMb = 256)
+        val high = com.example.util.DeviceMemoryProfile.configFor(isLowRamDevice = false, memoryClassMb = 512)
+
+        assertEquals(com.example.util.MemoryTier.LOW, low.tier)
+        assertEquals(com.example.util.MemoryTier.MID, mid.tier)
+        assertEquals(com.example.util.MemoryTier.HIGH, high.tier)
+        assertTrue(low.coilMemoryPercent < mid.coilMemoryPercent)
+        assertTrue(low.coilDiskCacheBytes < high.coilDiskCacheBytes)
+        assertTrue(low.posterDecodeWidthPx < high.posterDecodeWidthPx)
+        assertEquals(1, low.maxModeCatalogCacheEntries)
+
+        val lowUltra = PlexoPlayerFactory.buildTuningSpecForRamTier(ultra4kMode = true, isLowRam = true, memoryClassMb = 128)
+        val lowStd = PlexoPlayerFactory.buildTuningSpecForRamTier(ultra4kMode = false, isLowRam = true, memoryClassMb = 128)
+        val highUltra = PlexoPlayerFactory.buildTuningSpecForRamTier(ultra4kMode = true, isLowRam = false, memoryClassMb = 512)
+
+        assertTrue(lowUltra.targetBufferBytes < highUltra.targetBufferBytes)
+        assertTrue(lowStd.targetBufferBytes < lowUltra.targetBufferBytes)
+        assertTrue(lowStd.maxBufferMs < highUltra.maxBufferMs)
+        assertTrue(lowStd.maxRequests < highUltra.maxRequests)
+    }
 }

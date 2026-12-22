@@ -1430,4 +1430,18 @@ class XtreamClient {
             if (resp.isSuccessful) resp.body?.string() else null
         }
     }
+
+    fun trimCaches(aggressive: Boolean) {
+        val now = System.currentTimeMillis()
+        if (aggressive) {
+            recentAuthCache.clear()
+            recentVodDetailsCache.clear()
+            runCatching { httpClient.connectionPool.evictAll() }
+            runCatching { m3uHttpClient.connectionPool.evictAll() }
+            runCatching { probeClient.connectionPool.evictAll() }
+        } else {
+            recentAuthCache.entries.removeIf { now - it.value.first > 120_000L }
+            recentVodDetailsCache.entries.removeIf { now - it.value.first > 120_000L }
+        }
+    }
 }

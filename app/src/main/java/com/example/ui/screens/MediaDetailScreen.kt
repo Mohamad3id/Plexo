@@ -85,6 +85,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.size.Precision
+import com.example.util.DeviceMemoryProfile
 import com.example.data.local.OfflineDownloadEntity
 import com.example.data.local.WatchHistoryEntity
 import com.example.data.local.WatchlistEntity
@@ -321,8 +324,20 @@ fun MediaDetailScreen(
                     .fillMaxWidth()
                     .height(310.dp),
             ) {
+                val detailContext = LocalContext.current
+                val memCfg = remember(detailContext) { DeviceMemoryProfile.of(detailContext) }
+                val heroBackdropUrl = item.backdropUrl.ifBlank { item.posterUrl }
+                val heroBackdropRequest = remember(heroBackdropUrl, memCfg) {
+                    ImageRequest.Builder(detailContext)
+                        .data(heroBackdropUrl)
+                        .size(memCfg.heroDecodeWidthPx, memCfg.heroDecodeHeightPx)
+                        .precision(if (memCfg.preferInexactPrecision) Precision.INEXACT else Precision.AUTOMATIC)
+                        .allowRgb565(memCfg.preferRgb565)
+                        .crossfade(false)
+                        .build()
+                }
                 AsyncImage(
-                    model = item.backdropUrl.ifBlank { item.posterUrl },
+                    model = heroBackdropRequest,
                     contentDescription = item.title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
@@ -367,8 +382,18 @@ fun MediaDetailScreen(
                         shadowElevation = 10.dp,
                         color = ObsidianBlack,
                     ) {
+                        val heroPosterUrl = item.posterUrl.ifBlank { item.backdropUrl }
+                        val heroPosterRequest = remember(heroPosterUrl, memCfg) {
+                            ImageRequest.Builder(detailContext)
+                                .data(heroPosterUrl)
+                                .size(memCfg.posterDecodeWidthPx, memCfg.posterDecodeHeightPx)
+                                .precision(if (memCfg.preferInexactPrecision) Precision.INEXACT else Precision.AUTOMATIC)
+                                .allowRgb565(memCfg.preferRgb565)
+                                .crossfade(false)
+                                .build()
+                        }
                         AsyncImage(
-                            model = item.posterUrl.ifBlank { item.backdropUrl },
+                            model = heroPosterRequest,
                             contentDescription = item.title,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier

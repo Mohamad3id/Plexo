@@ -316,7 +316,8 @@ class PlexoViewModel @JvmOverloads constructor(
             visible = ordered,
             partitions = buildPartitions(ordered),
         )
-        if (modeCatalogCache.size > 24) {
+        val maxCache = com.example.util.DeviceMemoryProfile.of(getApplication()).maxModeCatalogCacheEntries
+        if (modeCatalogCache.size >= maxCache) {
             modeCatalogCache.clear()
         }
         modeCatalogCache[key] = snapshot
@@ -2729,8 +2730,23 @@ class PlexoViewModel @JvmOverloads constructor(
         _aiSearchChatState.value = AiSearchChatUiState()
     }
 
+    fun trimMemoryCaches(aggressive: Boolean) {
+        modeCatalogCache.clear()
+        if (aggressive) {
+            epgCacheTimestamps.clear()
+            promoEnrichedIds.clear()
+            if (_aiSearchChatState.value.messages.size > 6) {
+                _aiSearchChatState.value = _aiSearchChatState.value.copy(
+                    messages = _aiSearchChatState.value.messages.takeLast(6),
+                )
+            }
+        }
+        repository.trimMemoryCaches(aggressive)
+    }
+
     override fun onCleared() {
         super.onCleared()
+        modeCatalogCache.clear()
         QrSyncManager.stopLanPairingServer()
         QrSyncManager.stopAppShareServer()
     }

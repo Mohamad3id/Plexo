@@ -2031,11 +2031,18 @@ fun HomeScreen(
                             .testTag("hero_clear_poster"),
                     ) {
                         if (clearPosterUrl.isNotBlank()) {
-                            AsyncImage(
-                                model = ImageRequest.Builder(LocalContext.current)
+                            val homeCtx = LocalContext.current
+                            val memCfg = remember(homeCtx) { com.example.util.DeviceMemoryProfile.of(homeCtx) }
+                            val clearReq = remember(clearPosterUrl, memCfg) {
+                                ImageRequest.Builder(homeCtx)
                                     .data(clearPosterUrl)
-                                    .crossfade(true)
-                                    .build(),
+                                    .size(memCfg.posterDecodeWidthPx, memCfg.posterDecodeHeightPx)
+                                    .allowRgb565(memCfg.preferRgb565)
+                                    .crossfade(false)
+                                    .build()
+                            }
+                            AsyncImage(
+                                model = clearReq,
                                 contentDescription = hero.title,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize(),
@@ -2075,8 +2082,18 @@ fun HomeScreen(
                                     .heightIn(min = 270.dp),
                             ) {
                                 if (ambientBackdropUrl.isNotBlank()) {
+                                    val homeCtx = LocalContext.current
+                                    val memCfg = remember(homeCtx) { com.example.util.DeviceMemoryProfile.of(homeCtx) }
+                                    val bgReq = remember(ambientBackdropUrl, memCfg) {
+                                        ImageRequest.Builder(homeCtx)
+                                            .data(ambientBackdropUrl)
+                                            .size(memCfg.heroDecodeWidthPx, memCfg.heroDecodeHeightPx)
+                                            .allowRgb565(memCfg.preferRgb565)
+                                            .crossfade(false)
+                                            .build()
+                                    }
                                     AsyncImage(
-                                        model = ambientBackdropUrl,
+                                        model = bgReq,
                                         contentDescription = null,
                                         contentScale = ContentScale.Crop,
                                         alpha = 0.48f,
@@ -2206,8 +2223,18 @@ fun HomeScreen(
                         ThemeHeroStyle.COMPACT_GRID_HEADER -> {
                             Box(modifier = Modifier.fillMaxWidth()) {
                                 if (ambientBackdropUrl.isNotBlank()) {
+                                    val homeCtx = LocalContext.current
+                                    val memCfg = remember(homeCtx) { com.example.util.DeviceMemoryProfile.of(homeCtx) }
+                                    val bgReq = remember(ambientBackdropUrl, memCfg) {
+                                        ImageRequest.Builder(homeCtx)
+                                            .data(ambientBackdropUrl)
+                                            .size(memCfg.heroDecodeWidthPx, memCfg.heroDecodeHeightPx)
+                                            .allowRgb565(memCfg.preferRgb565)
+                                            .crossfade(false)
+                                            .build()
+                                    }
                                     AsyncImage(
-                                        model = ambientBackdropUrl,
+                                        model = bgReq,
                                         contentDescription = null,
                                         contentScale = ContentScale.Crop,
                                         alpha = 0.14f,
@@ -2266,8 +2293,18 @@ fun HomeScreen(
                                     .heightIn(min = 246.dp),
                             ) {
                                 if (ambientBackdropUrl.isNotBlank()) {
+                                    val homeCtx = LocalContext.current
+                                    val memCfg = remember(homeCtx) { com.example.util.DeviceMemoryProfile.of(homeCtx) }
+                                    val bgReq = remember(ambientBackdropUrl, memCfg) {
+                                        ImageRequest.Builder(homeCtx)
+                                            .data(ambientBackdropUrl)
+                                            .size(memCfg.heroDecodeWidthPx, memCfg.heroDecodeHeightPx)
+                                            .allowRgb565(memCfg.preferRgb565)
+                                            .crossfade(false)
+                                            .build()
+                                    }
                                     AsyncImage(
-                                        model = ambientBackdropUrl,
+                                        model = bgReq,
                                         contentDescription = null,
                                         contentScale = ContentScale.Crop,
                                         alpha = 0.16f,
@@ -2383,8 +2420,18 @@ fun HomeScreen(
                                         .fillMaxWidth()
                                         .height(110.dp),
                                 ) {
+                                    val histCtx = LocalContext.current
+                                    val memCfg = remember(histCtx) { com.example.util.DeviceMemoryProfile.of(histCtx) }
+                                    val histReq = remember(h.posterUrl, memCfg) {
+                                        ImageRequest.Builder(histCtx)
+                                            .data(h.posterUrl)
+                                            .size(memCfg.posterDecodeWidthPx, memCfg.posterDecodeHeightPx)
+                                            .allowRgb565(memCfg.preferRgb565)
+                                            .crossfade(false)
+                                            .build()
+                                    }
                                     AsyncImage(
-                                        model = h.posterUrl,
+                                        model = histReq,
                                         contentDescription = h.title,
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier.fillMaxSize(),

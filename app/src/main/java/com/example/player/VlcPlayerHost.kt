@@ -139,8 +139,23 @@ fun VlcVideoSurface(
     val pendingResumeMs = remember { AtomicLong(0L) }
 
     val libVlc = remember {
-        LibVLC(
-            context,
+        val lowRam = com.example.util.DeviceMemoryProfile.isLowRam(context)
+        val options = if (lowRam) {
+            arrayListOf(
+                "--avcodec-hw=any",
+                "--avcodec-fast",
+                "--drop-late-frames",
+                "--skip-frames",
+                "--clock-jitter=0",
+                "--network-caching=1100",
+                "--live-caching=700",
+                "--file-caching=800",
+                "--http-reconnect",
+                "--no-snapshot-preview",
+                "--no-video-title-show",
+                "--no-stats",
+            )
+        } else {
             arrayListOf(
                 "--avcodec-hw=any",
                 "--drop-late-frames",
@@ -152,7 +167,8 @@ fun VlcVideoSurface(
                 "--http-reconnect",
                 "--no-stats",
             )
-        )
+        }
+        LibVLC(context, options)
     }
     val mediaPlayer = remember(libVlc) { MediaPlayer(libVlc) }
     val handle = remember(mediaPlayer) { VlcPlaybackHandle(mediaPlayer, isDisposed, vlcLock, pendingResumeMs) }

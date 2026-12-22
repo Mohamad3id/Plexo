@@ -1475,6 +1475,16 @@ class PlexoRepository(private val context: Context) {
         dao.updateEpisodeQuality(mediaId, qualityLabel)
     }
 
+    fun trimMemoryCaches(aggressive: Boolean) {
+        xtreamClient.trimCaches(aggressive)
+        com.example.data.network.ImdbArabicMetadataFetcher.trimCaches(aggressive)
+        com.example.data.network.WorldSportsService.trimCaches(aggressive)
+        if (aggressive) {
+            lastSeriesEpisodesFetchMs.clear()
+            lastMeasuredQualityById.clear()
+        }
+    }
+
     private suspend fun emitNewAdditionNotifications(
         serverId: Long,
         previousIds: Set<String>,

@@ -3,6 +3,7 @@ package com.example
 import android.Manifest
 import android.app.Activity
 import android.app.PictureInPictureParams
+import android.content.ComponentCallbacks2
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
@@ -21,6 +22,8 @@ import coil.Coil
 import coil.ImageLoader
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
+import coil.size.Precision
+import com.example.util.DeviceMemoryProfile
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.animateFloatAsState
@@ -192,24 +195,26 @@ class MainActivity : ComponentActivity() {
     private var incomingSyncLink by mutableStateOf<String?>(null)
     private var isInPipMode by mutableStateOf(false)
     private var isPlayerActiveFlag by mutableStateOf(false)
+    private var activeViewModelRef: java.lang.ref.WeakReference<PlexoViewModel>? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        val memCfg = DeviceMemoryProfile.of(applicationContext)
         Coil.setImageLoader {
             ImageLoader.Builder(applicationContext)
                 .memoryCache {
                     MemoryCache.Builder(applicationContext)
-                        .maxSizePercent(0.12)
+                        .maxSizePercent(memCfg.coilMemoryPercent)
                         .build()
                 }
                 .diskCache {
                     DiskCache.Builder()
                         .directory(applicationContext.cacheDir.resolve("plexo_image_cache"))
-                        .maxSizeBytes(64L * 1024L * 1024L)
+                        .maxSizeBytes(memCfg.coilDiskCacheBytes)
                         .build()
                 }
-                .allowRgb565(true)
+                .allowRgb565(memCfg.preferRgb565)
                 .crossfade(false)
                 .respectCacheHeaders(false)
                 .build()
@@ -221,9 +226,28 @@ class MainActivity : ComponentActivity() {
                 onConsumeSyncUri = { incomingSyncLink = null },
                 isInPipMode = isInPipMode,
                 onPlayerActiveChanged = { active -> isPlayerActiveFlag = active },
+                onViewModelReady = { vm -> activeViewModelRef = java.lang.ref.WeakReference(vm) },
                 onEnterPipRequest = { enterPipSafely() },
             )
         }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        val aggressive = level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
+            level >= ComponentCallbacks2.TRIM_MEMORY_MODERATE
+        runCatching {
+            val cache = Coil.imageLoader(applicationContext).memoryCache
+            if (aggressive) cache?.clear() else cache?.trimMemory(level)
+        }
+        activeViewModelRef?.get()?.trimMemoryCaches(aggressive = aggressive)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onLowMemory() {
+        super.onLowMemory()
+        runCatching { Coil.imageLoader(applicationContext).memoryCache?.clear() }
+        activeViewModelRef?.get()?.trimMemoryCaches(aggressive = true)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -271,8 +295,12 @@ fun PlexoRootApp(
     onConsumeSyncUri: () -> Unit = {},
     isInPipMode: Boolean = false,
     onPlayerActiveChanged: (Boolean) -> Unit = {},
+    onViewModelReady: (PlexoViewModel) -> Unit = {},
     onEnterPipRequest: () -> Unit = {},
 ) {
+    LaunchedEffect(viewModel) {
+        onViewModelReady(viewModel)
+    }
     val context = LocalContext.current
     val isTvDevice = rememberIsTvDevice()
     val strings by viewModel.strings.collectAsStateWithLifecycle()

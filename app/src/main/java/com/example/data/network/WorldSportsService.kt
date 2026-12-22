@@ -2284,4 +2284,16 @@ object WorldSportsService {
             .distinctBy { it.id }
             .take(maxResults)
     }
+
+    fun trimCaches(aggressive: Boolean) {
+        if (aggressive) {
+            dynamicArabicCache.clear()
+            dynamicLogoCache.clear()
+            fetchedLeagueTeamsDirs.clear()
+            cachedSportsEvents = null
+        } else if (dynamicLogoCache.size > 120 || dynamicArabicCache.size > 120) {
+            dynamicLogoCache.clear()
+            dynamicArabicCache.clear()
+        }
+    }
 }
