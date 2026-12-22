@@ -65,6 +65,8 @@ import androidx.compose.ui.unit.dp
 import com.example.data.network.InternetSpeedReport
 import com.example.data.network.InternetSpeedService
 import com.example.localization.PlexoStrings
+import com.example.ui.components.AquaButton
+import com.example.ui.components.AquaStyle
 import com.example.ui.components.tvFocusHighlight
 import com.example.ui.theme.BorderSubtle
 import com.example.ui.theme.ElectricSky
@@ -268,24 +270,19 @@ fun InternetSpeedScreen(
 
                         Spacer(modifier = Modifier.height(4.dp))
 
-                        Button(
+                        AquaButton(
                             onClick = triggerTest,
                             enabled = !isTesting,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = PlexoCrimson,
-                                contentColor = Color.White,
-                            ),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .tvFocusHighlight(RoundedCornerShape(14.dp))
-                                .testTag("retest_speed_button"),
+                            style = AquaStyle.OCEAN,
+                            modifier = Modifier.testTag("retest_speed_button"),
                         ) {
-                            Icon(Icons.Default.Refresh, contentDescription = null)
+                            Icon(Icons.Default.Refresh, contentDescription = null, tint = Color.White)
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = strings.retestSpeedAction,
+                                color = Color.White,
                                 style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.ExtraBold,
                             )
                         }
                     }

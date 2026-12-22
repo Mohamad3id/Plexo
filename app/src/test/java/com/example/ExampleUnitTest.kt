@@ -527,8 +527,8 @@ class ExampleUnitTest {
         val shapesSet = PlexoThemeCatalog.allThemes.map { it.shapes.medium }.toSet()
         assertTrue(primaries.size >= 9)
         assertTrue(shapesSet.size >= 4)
-        assertEquals("IMAX 4K", PlexoThemeCatalog.modernCinema.badgeLabel)
-        assertEquals("N • 4K", PlexoThemeCatalog.netflixCinema.badgeLabel)
+        assertEquals("AQUA 4K", PlexoThemeCatalog.modernCinema.badgeLabel)
+        assertEquals("AQUA 4K", PlexoThemeCatalog.netflixCinema.badgeLabel)
         assertEquals("PRIME", PlexoThemeCatalog.primeVideo.badgeLabel)
         assertEquals("VIP", PlexoThemeCatalog.shahidVip.badgeLabel)
         assertEquals("D+ 4K", PlexoThemeCatalog.disneyPlus.badgeLabel)
@@ -2776,5 +2776,18 @@ class ExampleUnitTest {
         assertEquals("srv_2", binding.servers[1].id)
         assertTrue(binding.servers[1].isConnected)
         assertEquals("M3U_PLAYLIST", binding.servers[1].authMethod)
+    }
+
+    @Test
+    fun mediaGroupingUtils_extractQualityDoesNotGuessAndFormatsVerifiedResolution() {
+        assertEquals("", MediaGroupingUtils.extractQuality("فيلم تجريبي", "أفلام عربية"))
+        assertEquals("", MediaGroupingUtils.extractQuality("Mystery Drama 2024", "Movies"))
+        assertEquals("4K UHD", MediaGroupingUtils.extractQuality("Dune 4K", "Movies"))
+        assertEquals("FHD 1080p", MediaGroupingUtils.extractQuality("Inception 1080p", "Movies"))
+        assertEquals("4K • 2160p", MediaGroupingUtils.formatVerifiedPosterResolution(3840, 2160))
+        assertEquals("1080p FHD", MediaGroupingUtils.formatVerifiedPosterResolution(1920, 1080))
+        assertEquals("720p HD", MediaGroupingUtils.formatVerifiedPosterResolution(1280, 720))
+        assertEquals("480p SD", MediaGroupingUtils.formatVerifiedPosterResolution(854, 480))
+        assertEquals("", MediaGroupingUtils.formatVerifiedPosterResolution(0, 0))
     }
 }

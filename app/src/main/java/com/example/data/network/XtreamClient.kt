@@ -149,9 +149,11 @@ class XtreamClient {
     }
 
     private val sharedDispatcher = Dispatcher().apply {
-        maxRequests = 40
-        maxRequestsPerHost = 16
+        maxRequests = 48
+        maxRequestsPerHost = 20
     }
+
+    private val sharedConnectionPool = okhttp3.ConnectionPool(16, 4, TimeUnit.MINUTES)
 
     private val inMemoryCookieJar = object : okhttp3.CookieJar {
         private val store = ConcurrentHashMap<String, List<okhttp3.Cookie>>()
@@ -172,9 +174,9 @@ class XtreamClient {
 
     val httpClient: OkHttpClient = OkHttpClient.Builder()
         .dispatcher(sharedDispatcher)
-        .connectionPool(okhttp3.ConnectionPool(12, 60, TimeUnit.SECONDS))
-        .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(45, TimeUnit.SECONDS)
+        .connectionPool(sharedConnectionPool)
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(40, TimeUnit.SECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
         .retryOnConnectionFailure(true)
@@ -183,9 +185,9 @@ class XtreamClient {
     private val m3uHttpClient: OkHttpClient = OkHttpClient.Builder()
         .cookieJar(inMemoryCookieJar)
         .dispatcher(sharedDispatcher)
-        .connectionPool(okhttp3.ConnectionPool(6, 60, TimeUnit.SECONDS))
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(90, TimeUnit.SECONDS)
+        .connectionPool(sharedConnectionPool)
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(85, TimeUnit.SECONDS)
         .callTimeout(180, TimeUnit.SECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
@@ -203,8 +205,9 @@ class XtreamClient {
         .followSslRedirects(true)
         .build()
 
-    // Short-lived auth JSON cache avoids repeating player_api.php auth handshake right after mirror resolution
+    // Short-lived auth & VOD detail caches avoid repeating redundant server calls
     private val recentAuthCache = ConcurrentHashMap<String, Pair<Long, JSONObject>>()
+    private val recentVodDetailsCache = ConcurrentHashMap<String, Pair<Long, XtreamVodRichDetails>>()
 
     private fun authCacheKey(baseUrl: String, username: String, password: String): String =
         "${normalizeBaseUrl(baseUrl)}|${username.trim()}|${password.trim()}"
@@ -704,7 +707,7 @@ class XtreamClient {
                             )
                         )
                         totalCount++
-                        val threshold = if (!emittedInitial) 250 else 7000
+                        val threshold = if (!emittedInitial) 120 else 7000
                         if (chunk.size >= threshold) {
                             emittedInitial = true
                             pendingFlushChannel.trySend(MediaType.LIVE to chunk.toList()).isSuccess || run {
@@ -797,7 +800,7 @@ class XtreamClient {
                             )
                         )
                         totalCount++
-                        val threshold = if (!emittedInitial) 250 else 7000
+                        val threshold = if (!emittedInitial) 120 else 7000
                         if (chunk.size >= threshold) {
                             emittedInitial = true
                             val batch = chunk.toList()
@@ -877,7 +880,7 @@ class XtreamClient {
                             )
                         )
                         totalCount++
-                        val threshold = if (!emittedInitial) 250 else 7000
+                        val threshold = if (!emittedInitial) 120 else 7000
                         if (chunk.size >= threshold) {
                             emittedInitial = true
                             val batch = chunk.toList()
@@ -1009,6 +1012,11 @@ class XtreamClient {
     ): XtreamVodRichDetails? = withContext(Dispatchers.IO) {
         try {
             val baseUrl = normalizeBaseUrl(rawServerUrl)
+            val cacheKey = "$baseUrl|$vodId"
+            val cachedVod = recentVodDetailsCache[cacheKey]
+            if (cachedVod != null && System.currentTimeMillis() - cachedVod.first <= 300_000L) {
+                return@withContext cachedVod.second
+            }
             val encUser = encodeParam(username)
             val encPass = encodeParam(password)
             val root = getJsonObject("$baseUrl/player_api.php?username=$encUser&password=$encPass&action=get_vod_info&vod_id=$vodId")
@@ -1034,7 +1042,7 @@ class XtreamClient {
                 rawTrailer.startsWith("http://") || rawTrailer.startsWith("https://") -> rawTrailer
                 else -> "https://www.youtube.com/watch?v=$rawTrailer"
             }
-            XtreamVodRichDetails(
+            val parsed = XtreamVodRichDetails(
                 overview = info.optCleanString("plot"),
                 cast = cast,
                 director = info.optCleanString("director"),
@@ -1045,6 +1053,8 @@ class XtreamClient {
                 backdropUrl = backdrop,
                 trailerUrl = normalizedTrailer,
             )
+            recentVodDetailsCache[cacheKey] = System.currentTimeMillis() to parsed
+            parsed
         } catch (_: Exception) {
             null
         }

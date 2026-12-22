@@ -2,6 +2,9 @@ package com.example.ui.screens
 
 import android.app.Activity
 import android.content.pm.ActivityInfo
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.RenderEffect
 import android.graphics.Typeface
 import android.os.Build
 import android.os.SystemClock
@@ -54,6 +57,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.FastForward
@@ -65,18 +69,22 @@ import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -163,6 +171,13 @@ import com.example.model.MediaItem
 import com.example.model.PicturePreset
 import com.example.model.PlaybackConfig
 import com.example.model.PlayerEngineMode
+import com.example.ui.components.AquaActionPill
+import com.example.ui.components.AquaButton
+import com.example.ui.components.AquaIconButton
+import com.example.ui.components.AquaPalette
+import com.example.ui.components.AquaStyle
+import com.example.ui.components.aquaGlassBorder
+import com.example.ui.components.aquaLiquidSurface
 import com.example.model.RemoteColorAction
 import com.example.model.RemoteColorButton
 import com.example.model.RemoteColorShortcutsConfig
@@ -174,6 +189,7 @@ import com.example.player.QualityCap
 import com.example.player.SystemPlaybackHandle
 import com.example.player.SystemVideoSurface
 import com.example.player.TrackOption
+import com.example.player.VideoTrackInfo
 import com.example.player.VlcPlaybackHandle
 import com.example.player.VlcVideoSurface
 import com.example.ui.components.rememberIsTvDevice
@@ -304,6 +320,8 @@ fun PlayerScreen(
 
     var audioTracks by remember(config.mediaId, config.streamUrl) { mutableStateOf<List<TrackOption>>(emptyList()) }
     var subtitleTracks by remember(config.mediaId, config.streamUrl) { mutableStateOf<List<TrackOption>>(emptyList()) }
+    var videoTracks by remember(config.mediaId, config.streamUrl) { mutableStateOf<List<VideoTrackInfo>>(emptyList()) }
+    var selectedVideoTrackKey by remember(config.mediaId, config.streamUrl) { mutableStateOf<String?>(null) }
     var telemetry by remember(config.mediaId, config.streamUrl) { mutableStateOf(PlayerTelemetry()) }
 
     var qualityCap by remember { mutableStateOf(QualityCap.AUTO) }
@@ -314,6 +332,7 @@ fun PlayerScreen(
     var brightnessBoost by remember { mutableFloatStateOf(initialPreset.brightness) }
     var contrastBoost by remember { mutableFloatStateOf(initialPreset.contrast) }
     var saturationBoost by remember { mutableFloatStateOf(initialPreset.saturation) }
+    var sharpnessBoost by remember { mutableFloatStateOf(initialPreset.sharpnessBoost) }
 
     // Default to True Fullscreen Picture Mode + Auto-Landscape for Movies & Series
     var isImmersiveFullscreen by remember { mutableStateOf(true) }
@@ -750,6 +769,7 @@ fun PlayerScreen(
                 if (latestEngine.usesMedia3()) {
                     audioTracks = PlexoPlayerFactory.extractAudioTracks(tracks)
                     subtitleTracks = PlexoPlayerFactory.extractSubtitleTracks(tracks)
+                    videoTracks = PlexoPlayerFactory.extractVideoTracks(tracks)
                     telemetry = PlexoPlayerFactory.readTelemetry(player)
                 }
             }
@@ -1116,17 +1136,25 @@ fun PlayerScreen(
             },
     ) {
         val currentEpgSummary = epgMap[config.mediaId]
+        val activeLiveChannel = remember(config.isLive, config.mediaId, liveChannels) {
+            if (config.isLive) liveChannels.firstOrNull { it.id == config.mediaId } else null
+        }
+        val activeBouquetLabel = remember(activeLiveChannel?.categoryName, config.subtitle, config.isLive, strings.isArabic) {
+            val raw = activeLiveChannel?.categoryName?.takeIf { it.isNotBlank() } ?: config.subtitle
+            if (config.isLive && raw.isNotBlank()) LocalMetadataTranslator.translateLabel(raw, strings.isArabic) else raw
+        }
 
         val isHdrActive = picturePreset == PicturePreset.ULTRA_HDR || picturePreset == PicturePreset.VIVID_CINEMA
-        val effectiveContrast = if (picturePreset == PicturePreset.ULTRA_HDR) {
-            (contrastBoost * 1.12f).coerceIn(0.6f, 1.85f)
-        } else contrastBoost
-        val effectiveSaturation = if (picturePreset == PicturePreset.ULTRA_HDR) {
-            (saturationBoost * 1.15f).coerceIn(0.5f, 1.95f)
-        } else saturationBoost
-        val effectiveBrightness = if (picturePreset == PicturePreset.ULTRA_HDR) {
-            (brightnessBoost + 0.04f).coerceIn(-0.4f, 0.35f)
-        } else brightnessBoost
+        val effectiveSharpness = sharpnessBoost.coerceIn(0f, 1f)
+        val effectiveContrast = (contrastBoost + effectiveSharpness * 0.14f +
+            if (picturePreset == PicturePreset.ULTRA_HDR) 0.10f else 0f).coerceIn(0.65f, 1.85f)
+        val effectiveSaturation = (saturationBoost +
+            if (picturePreset == PicturePreset.ULTRA_HDR) 0.12f else 0f).coerceIn(0.5f, 1.95f)
+        val effectiveBrightness = (brightnessBoost +
+            if (picturePreset == PicturePreset.ULTRA_HDR) 0.03f else 0f).coerceIn(-0.45f, 0.45f)
+        val pictureFilterKey = remember(effectiveBrightness, effectiveContrast, effectiveSaturation, effectiveSharpness) {
+            "${(effectiveBrightness * 100).toInt()}|${(effectiveContrast * 100).toInt()}|${(effectiveSaturation * 100).toInt()}|${(effectiveSharpness * 100).toInt()}"
+        }
 
         val cachedCaptionStyle = remember(subtitleStyle) {
             CaptionStyleCompat(
@@ -1172,6 +1200,32 @@ fun PlayerScreen(
                             setFixedTextSize(TypedValue.COMPLEX_UNIT_SP, subtitleStyle.fontSizeSp)
                             setBottomPaddingFraction(subtitleBottomFraction)
                             setStyle(cachedCaptionStyle)
+                        }
+                    }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        runCatching {
+                            val isNeutral = kotlin.math.abs(effectiveBrightness) < 0.01f &&
+                                kotlin.math.abs(effectiveContrast - 1f) < 0.01f &&
+                                kotlin.math.abs(effectiveSaturation - 1f) < 0.01f
+                            if (isNeutral) {
+                                pv.setRenderEffect(null)
+                            } else {
+                                val cm = ColorMatrix()
+                                cm.setSaturation(effectiveSaturation)
+                                val t = (0.5f - 0.5f * effectiveContrast) * 255f + effectiveBrightness * 180f
+                                val contrastMatrix = ColorMatrix(
+                                    floatArrayOf(
+                                        effectiveContrast, 0f, 0f, 0f, t,
+                                        0f, effectiveContrast, 0f, 0f, t,
+                                        0f, 0f, effectiveContrast, 0f, t,
+                                        0f, 0f, 0f, 1f, 0f,
+                                    )
+                                )
+                                cm.postConcat(contrastMatrix)
+                                pv.setRenderEffect(
+                                    RenderEffect.createColorFilterEffect(ColorMatrixColorFilter(cm))
+                                )
+                            }
                         }
                     }
                     playerViewRef = pv
@@ -1254,19 +1308,21 @@ fun PlayerScreen(
             )
         }
 
-        // Dual-stage HDR / contrast / brightness / saturation enhancement overlay (works on all Android versions & engines)
-        if (effectiveBrightness != 0f || effectiveContrast > 1.03f || effectiveSaturation != 1.0f || isHdrActive) {
-            val warmOverlay = if (effectiveSaturation > 1.05f) {
-                RoyalGold.copy(alpha = ((effectiveSaturation - 1.0f) * 0.16f).coerceIn(0f, 0.10f))
-            } else Color.Transparent
+        // Universal HDR / clarity / brightness / saturation enhancement overlay (fallback for SurfaceView, VLC & System engines)
+        if (effectiveBrightness != 0f || effectiveContrast > 1.03f || effectiveSaturation != 1.0f || effectiveSharpness > 0.1f || isHdrActive) {
+            val warmOverlay = when {
+                effectiveSaturation > 1.08f -> AquaPalette.amber.topGloss.copy(alpha = ((effectiveSaturation - 1.0f) * 0.10f).coerceIn(0f, 0.08f))
+                effectiveSharpness > 0.35f -> AquaPalette.ocean.topGloss.copy(alpha = (effectiveSharpness * 0.045f).coerceIn(0f, 0.045f))
+                else -> Color.Transparent
+            }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
                         when {
-                            effectiveBrightness > 0f -> Color.White.copy(alpha = (effectiveBrightness * 0.28f).coerceIn(0f, 0.18f))
-                            effectiveBrightness < 0f -> Color.Black.copy(alpha = ((-effectiveBrightness) * 0.50f).coerceIn(0f, 0.50f))
-                            effectiveContrast > 1.03f -> Color.Black.copy(alpha = ((effectiveContrast - 1.0f) * 0.16f).coerceIn(0f, 0.12f))
+                            effectiveBrightness > 0.01f -> Color.White.copy(alpha = (effectiveBrightness * 0.24f).coerceIn(0f, 0.16f))
+                            effectiveBrightness < -0.01f -> Color.Black.copy(alpha = ((-effectiveBrightness) * 0.48f).coerceIn(0f, 0.48f))
+                            effectiveContrast > 1.05f -> Color.Black.copy(alpha = ((effectiveContrast - 1.0f) * 0.12f).coerceIn(0f, 0.10f))
                             else -> Color.Transparent
                         }
                     )
@@ -1283,9 +1339,9 @@ fun PlayerScreen(
 
         if (playerError != null) {
             Surface(
-                color = MidnightSurface.copy(alpha = 0.94f),
-                border = BorderStroke(1.dp, BorderSubtle),
-                shape = RoundedCornerShape(16.dp),
+                color = Color(0xEC061C30),
+                border = aquaGlassBorder(AquaPalette.coral.topGloss, width = 1.5.dp),
+                shape = RoundedCornerShape(22.dp),
                 modifier = Modifier
                     .align(Alignment.Center)
                     .padding(24.dp),
@@ -1296,25 +1352,29 @@ fun PlayerScreen(
                 ) {
                     Text(
                         text = playerError.orEmpty(),
-                        color = TextPrimary,
+                        color = Color.White,
                         style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
                     )
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        FilterChip(
-                            selected = true,
+                        AquaButton(
                             onClick = {
                                 playerError = null
                                 attemptIndex = 0
                                 liveReconnectCount = 0
                                 retryNonce++
                             },
-                            label = { Text(if (strings.isArabic) "إعادة المحاولة" else "Retry") },
-                            modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
-                        )
+                            style = AquaStyle.OCEAN,
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(if (strings.isArabic) "إعادة المحاولة" else "Retry", fontWeight = FontWeight.Bold)
+                        }
                         val fallbackEngines = listOf(
                             PlayerEngineMode.ULTRA_4K,
                             PlayerEngineMode.EXOPLAYER,
@@ -1322,41 +1382,43 @@ fun PlayerScreen(
                             PlayerEngineMode.VLC,
                         ).filter { it != effectiveEngine }
                         fallbackEngines.forEach { altEngine ->
-                            FilterChip(
-                                selected = false,
+                            AquaButton(
                                 onClick = {
                                     playerError = null
                                     liveReconnectCount = 0
                                     onSwitchPlayerEngine(altEngine)
                                 },
-                                label = {
-                                    Text(
-                                        when (altEngine) {
-                                            PlayerEngineMode.AUTO -> strings.autoPlayerLabel
-                                            PlayerEngineMode.ULTRA_4K -> strings.ultra4kPlayerLabel
-                                            PlayerEngineMode.EXOPLAYER -> if (strings.isArabic) "تشغيل عبر ExoPlayer" else "Try ExoPlayer"
-                                            PlayerEngineMode.SYSTEM -> strings.systemPlayerLabel
-                                            PlayerEngineMode.VLC -> if (strings.isArabic) "تشغيل عبر VLC" else "Try VLC Player"
-                                        }
-                                    )
-                                },
-                                modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
-                            )
+                                style = AquaStyle.FROST,
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) {
+                                Text(
+                                    text = when (altEngine) {
+                                        PlayerEngineMode.AUTO -> strings.autoPlayerLabel
+                                        PlayerEngineMode.ULTRA_4K -> strings.ultra4kPlayerLabel
+                                        PlayerEngineMode.EXOPLAYER -> if (strings.isArabic) "تشغيل عبر ExoPlayer" else "Try ExoPlayer"
+                                        PlayerEngineMode.SYSTEM -> strings.systemPlayerLabel
+                                        PlayerEngineMode.VLC -> if (strings.isArabic) "تشغيل عبر VLC" else "Try VLC Player"
+                                    },
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
                         }
                         if (onRefreshServer != null && (lastHttpCode == 401 || lastHttpCode == 403)) {
-                            FilterChip(
-                                selected = false,
+                            AquaButton(
                                 onClick = {
                                     onRefreshServer()
                                     playerError = null
                                     attemptIndex = 0
                                     retryNonce++
                                 },
-                                label = {
-                                    Text(if (strings.isArabic) "تحديث السيرفر" else "Refresh Server")
-                                },
-                                modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
-                            )
+                                style = AquaStyle.AMBER,
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) {
+                                Text(
+                                    if (strings.isArabic) "تحديث السيرفر" else "Refresh Server",
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
                         }
                     }
                 }
@@ -1398,63 +1460,110 @@ fun PlayerScreen(
                 .padding(top = 18.dp, start = 16.dp, end = 16.dp),
         ) {
             Surface(
-                color = MidnightSurface.copy(alpha = 0.90f),
-                border = BorderStroke(1.2.dp, RoyalGold.copy(alpha = 0.65f)),
-                shape = RoundedCornerShape(16.dp),
+                color = Color(0xDC051A2C),
+                border = aquaGlassBorder(AquaPalette.ocean.topGloss, width = 1.4.dp),
+                shape = RoundedCornerShape(18.dp),
                 modifier = Modifier
-                    .widthIn(max = 520.dp)
+                    .widthIn(max = 580.dp)
                     .testTag("player_compact_channel_hud"),
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     if (currentChannelIdx >= 0) {
-                        Surface(color = PlexoCrimson, shape = RoundedCornerShape(8.dp)) {
+                        Box(
+                            modifier = Modifier.aquaLiquidSurface(
+                                colors = AquaPalette.coral,
+                                shape = RoundedCornerShape(12.dp),
+                                borderWidth = 1.dp,
+                                shadowElevation = 3.dp,
+                                focusedScale = 1f,
+                            ),
+                        ) {
                             Text(
                                 text = String.format("%02d", currentChannelIdx + 1),
                                 style = MaterialTheme.typography.titleMedium,
                                 color = Color.White,
                                 fontWeight = FontWeight.ExtraBold,
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
                             )
                         }
                     }
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
                         Text(
                             text = config.title,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = TextPrimary,
-                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = Color.White,
+                            fontWeight = FontWeight.ExtraBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        val hudSub = buildString {
-                            if (config.subtitle.isNotBlank()) append(config.subtitle)
-                            val nowProg = currentEpgSummary?.current?.title
-                            if (!nowProg.isNullOrBlank()) {
-                                if (isNotEmpty()) append(" • ")
-                                append("${strings.epgNowLabel}: $nowProg")
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            if (activeBouquetLabel.isNotBlank()) {
+                                Box(
+                                    modifier = Modifier.aquaLiquidSurface(
+                                        colors = AquaPalette.ocean,
+                                        shape = RoundedCornerShape(999.dp),
+                                        borderWidth = 1.dp,
+                                        shadowElevation = 2.dp,
+                                        focusedScale = 1f,
+                                    ),
+                                ) {
+                                    Text(
+                                        text = activeBouquetLabel,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                                    )
+                                }
+                            }
+                            if (telemetry.resolutionLabel.isNotBlank()) {
+                                val resSpec = if (telemetry.resolutionLabel.contains("4K", true) || telemetry.resolutionLabel.contains("8K", true)) {
+                                    AquaPalette.amber
+                                } else {
+                                    AquaPalette.lagoon
+                                }
+                                Box(
+                                    modifier = Modifier.aquaLiquidSurface(
+                                        colors = resSpec,
+                                        shape = RoundedCornerShape(999.dp),
+                                        borderWidth = 1.dp,
+                                        shadowElevation = 2.dp,
+                                        focusedScale = 1f,
+                                    ),
+                                ) {
+                                    Text(
+                                        text = buildString {
+                                            append(telemetry.resolutionLabel)
+                                            if (telemetry.codecLabel.isNotBlank()) append(" • ${telemetry.codecLabel}")
+                                        },
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = resSpec.contentColor,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                                    )
+                                }
                             }
                         }
-                        if (hudSub.isNotBlank()) {
+                        val nowProg = currentEpgSummary?.current?.title
+                        if (!nowProg.isNullOrBlank()) {
                             Text(
-                                text = hudSub,
+                                text = "${strings.epgNowLabel}: $nowProg",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = RoyalGold,
+                                color = AquaPalette.ocean.rimLight,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                    if (telemetry.resolutionLabel.isNotBlank()) {
-                        Surface(color = LiveEmerald.copy(alpha = 0.2f), shape = RoundedCornerShape(6.dp)) {
-                            Text(
-                                text = telemetry.resolutionLabel,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = LiveEmerald,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                             )
                         }
                     }
@@ -1485,27 +1594,94 @@ fun PlayerScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                        IconButton(
+                        AquaIconButton(
                             onClick = requestExitPlayback,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .tvFocusHighlight(CircleShape)
-                                .testTag("player_close_button"),
-                        ) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.backLabel, tint = Color.White)
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Column {
-                            Text(config.title, style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            icon = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = strings.backLabel,
+                            style = AquaStyle.FROST,
+                            visualSize = 44.dp,
+                            iconSize = 21.dp,
+                            modifier = Modifier.testTag("player_close_button"),
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = config.title,
+                                style = if (config.isLive) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleLarge,
+                                color = Color.White,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
                                 if (config.isLive) {
-                                    Surface(color = LiveEmerald, shape = RoundedCornerShape(4.dp)) {
+                                    Box(
+                                        modifier = Modifier.aquaLiquidSurface(
+                                            colors = AquaPalette.coral,
+                                            shape = RoundedCornerShape(999.dp),
+                                            borderWidth = 1.dp,
+                                            shadowElevation = 2.dp,
+                                            focusedScale = 1f,
+                                        ),
+                                    ) {
                                         Text(
                                             text = if (currentChannelIdx >= 0) "${strings.currentChannelLabel} #${currentChannelIdx + 1}" else "LIVE",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = ObsidianBlack,
-                                            fontWeight = FontWeight.Bold,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                            color = Color.White,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                        )
+                                    }
+                                    if (activeBouquetLabel.isNotBlank()) {
+                                        Box(
+                                            modifier = Modifier.aquaLiquidSurface(
+                                                colors = AquaPalette.ocean,
+                                                shape = RoundedCornerShape(999.dp),
+                                                borderWidth = 1.dp,
+                                                shadowElevation = 2.dp,
+                                                focusedScale = 1f,
+                                            ),
+                                        ) {
+                                            Text(
+                                                text = activeBouquetLabel,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Color.White,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 2.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                                if (telemetry.resolutionLabel.isNotBlank()) {
+                                    val resSpec = if (telemetry.resolutionLabel.contains("4K", true) || telemetry.resolutionLabel.contains("8K", true)) {
+                                        AquaPalette.amber
+                                    } else {
+                                        AquaPalette.lagoon
+                                    }
+                                    Box(
+                                        modifier = Modifier.aquaLiquidSurface(
+                                            colors = resSpec,
+                                            shape = RoundedCornerShape(999.dp),
+                                            borderWidth = 1.dp,
+                                            shadowElevation = 2.dp,
+                                            focusedScale = 1f,
+                                        ),
+                                    ) {
+                                        Text(
+                                            text = buildString {
+                                                append(telemetry.resolutionLabel)
+                                                if (telemetry.bitrateMbps.isNotBlank()) append(" • ${telemetry.bitrateMbps}")
+                                                if (telemetry.codecLabel.isNotBlank()) append(" • ${telemetry.codecLabel}")
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = resSpec.contentColor,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 2.dp),
                                         )
                                     }
                                 }
@@ -1513,16 +1689,10 @@ fun PlayerScreen(
                                     Text(
                                         text = currentEpgSummary.current.title,
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = TextPrimary,
+                                        color = AquaPalette.ocean.rimLight,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                if (telemetry.resolutionLabel.isNotBlank()) {
-                                    Text(
-                                        text = "${telemetry.resolutionLabel} ${telemetry.bitrateMbps} ${telemetry.codecLabel}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = RoyalGold,
+                                        modifier = Modifier.align(Alignment.CenterVertically),
                                     )
                                 }
                             }
@@ -2029,32 +2199,30 @@ fun PlayerScreen(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Button(
+                        AquaButton(
                             onClick = { onPlayNextEpisode?.invoke(config) },
-                            colors = ButtonDefaults.buttonColors(containerColor = PlexoCrimson),
+                            style = AquaStyle.CORAL,
                             modifier = Modifier
                                 .weight(1f)
                                 .heightIn(min = 48.dp)
                                 .focusRequester(nextEpisodePlayFocusRequester)
-                                .tvFocusHighlight(RoundedCornerShape(10.dp), borderColor = RoyalGold)
                                 .testTag("next_episode_play_now"),
                         ) {
                             Icon(Icons.Default.SkipNext, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(strings.playNextNowLabel, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(strings.playNextNowLabel, color = Color.White, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        OutlinedButton(
+                        AquaButton(
                             onClick = {
                                 nextEpisodeDismissed = true
                                 runCatching { rootFocusRequester.requestFocus() }
                             },
-                            border = BorderStroke(1.dp, BorderSubtle),
+                            style = AquaStyle.FROST,
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
-                                .tvFocusHighlight(RoundedCornerShape(10.dp), borderColor = RoyalGold)
                                 .testTag("next_episode_cancel"),
                         ) {
-                            Text(strings.cancelLabel, color = TextSecondary, maxLines = 1)
+                            Text(strings.cancelLabel, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1)
                         }
                     }
                 }
@@ -2389,16 +2557,16 @@ fun PlayerScreen(
                             }
                         }
                     } else {
-                        // Full-Screen Transparent Player Settings Overlay (for Channels, Movies, and Series)
+                        // Aqua Crystal Full-Screen Player Settings Overlay (Channels, Movies, and Series)
                         Surface(
-                            color = ObsidianBlack.copy(alpha = 0.46f),
-                            border = BorderStroke(1.dp, BorderSubtle.copy(alpha = 0.48f)),
-                            shape = RoundedCornerShape(16.dp),
+                            color = Color(0xDA061C30),
+                            border = aquaGlassBorder(AquaPalette.ocean.topGloss, width = 1.4.dp),
+                            shape = RoundedCornerShape(20.dp),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Column(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -2408,91 +2576,88 @@ fun PlayerScreen(
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             text = strings.playerSettingsLabel,
-                                            style = MaterialTheme.typography.titleMedium,
-                                            color = LiveEmerald,
+                                            style = MaterialTheme.typography.titleLarge,
+                                            color = AquaPalette.ocean.topGloss,
                                             fontWeight = FontWeight.ExtraBold,
                                         )
                                         Text(
                                             text = config.title,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = TextPrimary,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = Color.White,
+                                            fontWeight = FontWeight.SemiBold,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                     }
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                         if (config.isLive && liveChannels.isNotEmpty()) {
-                                            OutlinedButton(
+                                            AquaButton(
                                                 onClick = { activeSheet = PlayerSheetType.CHANNELS },
-                                                border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.7f)),
-                                                modifier = Modifier
-                                                    .height(44.dp)
-                                                    .tvFocusHighlight(RoundedCornerShape(10.dp), borderColor = LiveEmerald),
+                                                style = AquaStyle.AMBER,
+                                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                                                modifier = Modifier.heightIn(min = 48.dp),
                                             ) {
-                                                Icon(Icons.Default.List, contentDescription = null, tint = RoyalGold, modifier = Modifier.size(16.dp))
+                                                Icon(Icons.Default.List, contentDescription = null, modifier = Modifier.size(17.dp))
                                                 Spacer(modifier = Modifier.width(6.dp))
-                                                Text(strings.channelListTitle, color = RoyalGold, style = MaterialTheme.typography.labelMedium)
+                                                Text(strings.channelListTitle, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.ExtraBold)
                                             }
                                         }
-                                        IconButton(
+                                        AquaIconButton(
                                             onClick = { activeSheet = null },
+                                            icon = Icons.Default.Close,
+                                            contentDescription = strings.cancelLabel,
+                                            style = AquaStyle.CORAL,
+                                            visualSize = 44.dp,
+                                            iconSize = 20.dp,
                                             modifier = Modifier
-                                                .size(48.dp)
                                                 .focusRequester(overlayCloseFocusRequester)
-                                                .clip(CircleShape)
-                                                .background(MidnightSurface.copy(alpha = 0.6f))
-                                                .tvFocusHighlight(CircleShape, borderColor = LiveEmerald)
                                                 .testTag("player_overlay_close"),
-                                        ) {
-                                            Icon(Icons.Default.Close, contentDescription = strings.cancelLabel, tint = TextPrimary)
-                                        }
+                                        )
                                     }
                                 }
 
-                                // Quick Settings Category Tabs across Channels / Movies / Series
+                                // Glossy Aqua Settings Tabs
                                 val settingsTabs = buildList {
                                     if (config.isLive) {
-                                        add(PlayerSheetType.LIVE_CONTROLS to (if (strings.isArabic) "تحكم القناة" else "Channel Controls"))
+                                        add(Triple(PlayerSheetType.LIVE_CONTROLS, if (strings.isArabic) "تحكم القناة" else "Channel", Icons.Default.LiveTv))
                                     }
-                                    add(PlayerSheetType.QUALITY to strings.qualityLabel)
-                                    add(PlayerSheetType.AUDIO to strings.audioDubbingLabel)
-                                    add(PlayerSheetType.SUBTITLES to strings.subtitlesLabel)
-                                    add(PlayerSheetType.SPEED to strings.playbackSpeedLabel)
-                                    add(PlayerSheetType.PICTURE to strings.pictureEnhanceLabel)
-                                    add(PlayerSheetType.ENGINE to strings.playerEngineLabel)
+                                    add(Triple(PlayerSheetType.QUALITY, strings.qualityLabel, Icons.Default.HighQuality))
+                                    add(Triple(PlayerSheetType.PICTURE, strings.pictureEnhanceLabel, Icons.Default.AutoAwesome))
+                                    add(Triple(PlayerSheetType.ENGINE, strings.playerEngineLabel, Icons.Default.Memory))
+                                    add(Triple(PlayerSheetType.AUDIO, strings.audioDubbingLabel, Icons.Default.Audiotrack))
+                                    add(Triple(PlayerSheetType.SUBTITLES, strings.subtitlesLabel, Icons.Default.ClosedCaption))
+                                    add(Triple(PlayerSheetType.SPEED, strings.playbackSpeedLabel, Icons.Default.Speed))
                                 }
                                 LazyRow(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    items(settingsTabs, key = { "pset_${it.first.name}" }) { (tabType, label) ->
+                                    items(settingsTabs, key = { "pset_${it.first.name}" }) { (tabType, label, tabIcon) ->
                                         val selected = currentSheet == tabType
-                                        FilterChip(
-                                            selected = selected,
+                                        AquaButton(
                                             onClick = { activeSheet = tabType },
-                                            label = {
-                                                Text(
-                                                    text = label,
-                                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                                )
-                                            },
-                                            colors = FilterChipDefaults.filterChipColors(
-                                                selectedContainerColor = LiveEmerald,
-                                                selectedLabelColor = ObsidianBlack,
-                                                containerColor = MidnightSurface.copy(alpha = 0.55f),
-                                                labelColor = TextPrimary,
-                                            ),
-                                            modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp), borderColor = LiveEmerald),
-                                        )
+                                            style = if (selected) AquaStyle.OCEAN else AquaStyle.FROST,
+                                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp),
+                                            modifier = Modifier.heightIn(min = 48.dp),
+                                        ) {
+                                            Icon(tabIcon, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = label,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium,
+                                                maxLines = 1,
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
 
-                        // Transparent Full-Height Content Panel for Selected Player Setting
+                        // Aqua Crystal Full-Height Content Panel for Selected Player Setting
                         Surface(
-                            color = ObsidianBlack.copy(alpha = 0.46f),
-                            border = BorderStroke(1.dp, BorderSubtle.copy(alpha = 0.45f)),
-                            shape = RoundedCornerShape(18.dp),
+                            color = Color(0xD4061C30),
+                            border = aquaGlassBorder(AquaPalette.ocean.topGloss, width = 1.3.dp),
+                            shape = RoundedCornerShape(22.dp),
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxWidth(),
@@ -2501,33 +2666,163 @@ fun PlayerScreen(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .verticalScroll(rememberScrollState())
-                                    .padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                                    .padding(18.dp),
+                                verticalArrangement = Arrangement.spacedBy(14.dp),
                             ) {
                                 when (currentSheet) {
                                     PlayerSheetType.QUALITY -> {
-                                        Text(strings.qualityLabel, style = MaterialTheme.typography.titleLarge, color = TextPrimary, fontWeight = FontWeight.Bold)
-                                        QualityCap.entries.forEach { cap ->
-                                            val isSelected = qualityCap == cap
-                                            FilterChip(
-                                                selected = isSelected,
-                                                onClick = {
-                                                    qualityCap = cap
-                                                    PlexoPlayerFactory.applyQualityCap(player, cap)
-                                                    onPersistPreferences(picturePreset, playbackSpeed, cap.label)
-                                                    activeSheet = null
-                                                },
-                                                label = { Text(cap.label, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal) },
-                                                colors = FilterChipDefaults.filterChipColors(
-                                                    selectedContainerColor = LiveEmerald,
-                                                    selectedLabelColor = ObsidianBlack,
-                                                    containerColor = MidnightSurface.copy(alpha = 0.52f),
-                                                    labelColor = TextPrimary,
-                                                ),
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .tvFocusHighlight(RoundedCornerShape(10.dp), borderColor = LiveEmerald),
+                                        Text(
+                                            text = if (strings.isArabic) "التحكم بدقة الصورة وجودة البث" else "Stream Quality & Resolution",
+                                            style = MaterialTheme.typography.titleLarge,
+                                            color = Color.White,
+                                            fontWeight = FontWeight.ExtraBold,
+                                        )
+                                        // Live Stream Diagnostics Card
+                                        Surface(
+                                            color = Color(0x990A2D49),
+                                            border = aquaGlassBorder(AquaPalette.lagoon.topGloss, width = 1.2.dp),
+                                            shape = RoundedCornerShape(16.dp),
+                                            modifier = Modifier.fillMaxWidth(),
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.padding(14.dp),
+                                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                Text(
+                                                    text = if (strings.isArabic) "الدقة المعروضة فعلياً الآن" else "Actual Measured Stream",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = AquaPalette.lagoon.topGloss,
+                                                    fontWeight = FontWeight.Bold,
+                                                )
+                                                FlowRow(
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                                ) {
+                                                    val resDisplay = telemetry.resolutionLabel.ifBlank {
+                                                        if (strings.isArabic) "جاري القياس..." else "Detecting..."
+                                                    }
+                                                    Box(
+                                                        modifier = Modifier.aquaLiquidSurface(
+                                                            colors = if (resDisplay.contains("4K", true) || resDisplay.contains("8K", true)) AquaPalette.amber else AquaPalette.ocean,
+                                                            shape = RoundedCornerShape(999.dp),
+                                                            borderWidth = 1.dp,
+                                                            focusedScale = 1f,
+                                                        ),
+                                                    ) {
+                                                        Text(
+                                                            text = resDisplay,
+                                                            style = MaterialTheme.typography.labelLarge,
+                                                            color = if (resDisplay.contains("4K", true) || resDisplay.contains("8K", true)) AquaPalette.amber.contentColor else Color.White,
+                                                            fontWeight = FontWeight.ExtraBold,
+                                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                                                        )
+                                                    }
+                                                    if (telemetry.bitrateMbps.isNotBlank()) {
+                                                        AquaActionPill(
+                                                            text = telemetry.bitrateMbps,
+                                                            onClick = {},
+                                                            style = AquaStyle.FROST,
+                                                        )
+                                                    }
+                                                    if (telemetry.codecLabel.isNotBlank()) {
+                                                        AquaActionPill(
+                                                            text = telemetry.codecLabel,
+                                                            onClick = {},
+                                                            style = AquaStyle.AMETHYST,
+                                                        )
+                                                    }
+                                                    if (telemetry.fps >= 1f) {
+                                                        AquaActionPill(
+                                                            text = "${telemetry.fps.toInt()} FPS",
+                                                            onClick = {},
+                                                            style = AquaStyle.SKY,
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        // Exact real stream video tracks (when multi-bitrate/HLS/DASH exposes them)
+                                        if (effectiveEngine.usesMedia3() && videoTracks.size > 1) {
+                                            Text(
+                                                text = if (strings.isArabic) "مسارات الدقة المتاحة من المصدر" else "Source Video Tracks",
+                                                style = MaterialTheme.typography.titleMedium,
+                                                color = AquaPalette.ocean.topGloss,
+                                                fontWeight = FontWeight.Bold,
                                             )
+                                            FlowRow(
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                videoTracks.forEach { track ->
+                                                    val trackKey = "${track.groupIndex}_${track.trackIndex}"
+                                                    val isSel = selectedVideoTrackKey == trackKey || (selectedVideoTrackKey == null && track.isSelected)
+                                                    AquaButton(
+                                                        onClick = {
+                                                            selectedVideoTrackKey = trackKey
+                                                            PlexoPlayerFactory.selectVideoTrack(player, track)
+                                                            activeSheet = null
+                                                        },
+                                                        style = if (isSel) AquaStyle.LAGOON else AquaStyle.FROST,
+                                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                                                        modifier = Modifier.heightIn(min = 48.dp),
+                                                    ) {
+                                                        if (isSel) {
+                                                            Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                            Spacer(modifier = Modifier.width(6.dp))
+                                                        }
+                                                        Text(track.label, fontWeight = if (isSel) FontWeight.ExtraBold else FontWeight.Medium)
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        Text(
+                                            text = if (strings.isArabic) "الحد الأقصى للدقة (توفير الإنترنت أو أعلى جودة)" else "Maximum Resolution Cap",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = AquaPalette.ocean.topGloss,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                                        ) {
+                                            QualityCap.entries.forEach { cap ->
+                                                val isSelected = selectedVideoTrackKey == null && qualityCap == cap
+                                                val capSubtitle = when (cap) {
+                                                    QualityCap.AUTO -> if (strings.isArabic) "تلقائي" else "Adaptive"
+                                                    QualityCap.UHD_8K -> "4320p"
+                                                    QualityCap.UHD_4K -> "2160p"
+                                                    QualityCap.FHD_1080 -> "1080p"
+                                                    QualityCap.HD_720 -> "720p"
+                                                    QualityCap.SD_480 -> "480p"
+                                                }
+                                                AquaButton(
+                                                    onClick = {
+                                                        selectedVideoTrackKey = null
+                                                        qualityCap = cap
+                                                        PlexoPlayerFactory.applyQualityCap(player, cap)
+                                                        onPersistPreferences(picturePreset, playbackSpeed, cap.label)
+                                                        activeSheet = null
+                                                    },
+                                                    style = when {
+                                                        isSelected && (cap == QualityCap.UHD_4K || cap == QualityCap.UHD_8K) -> AquaStyle.AMBER
+                                                        isSelected -> AquaStyle.LAGOON
+                                                        else -> AquaStyle.FROST
+                                                    },
+                                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                                                    modifier = Modifier.heightIn(min = 50.dp),
+                                                ) {
+                                                    if (isSelected) {
+                                                        Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                        Spacer(modifier = Modifier.width(6.dp))
+                                                    }
+                                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                                        Text(cap.label, fontWeight = FontWeight.ExtraBold)
+                                                        Text(capSubtitle, style = MaterialTheme.typography.labelSmall)
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
 
@@ -2783,7 +3078,12 @@ fun PlayerScreen(
                                     }
 
                                     PlayerSheetType.ENGINE -> {
-                                        Text(strings.playerEngineLabel, style = MaterialTheme.typography.titleLarge, color = TextPrimary, fontWeight = FontWeight.Bold)
+                                        Text(
+                                            text = if (strings.isArabic) "اختيار مشغل الفيديو" else "Video Player Engine",
+                                            style = MaterialTheme.typography.titleLarge,
+                                            color = Color.White,
+                                            fontWeight = FontWeight.ExtraBold,
+                                        )
                                         val resolvedName = when (effectiveEngine) {
                                             PlayerEngineMode.ULTRA_4K -> "Ultra 4K"
                                             PlayerEngineMode.EXOPLAYER -> "ExoPlayer"
@@ -2792,142 +3092,236 @@ fun PlayerScreen(
                                             PlayerEngineMode.AUTO -> "Auto"
                                         }
                                         if (playerEngine == PlayerEngineMode.AUTO) {
-                                            Text(
-                                                text = if (strings.isArabic) {
-                                                    "تم اختيار المشغل الأنسب والأسرع تلقائياً: $resolvedName"
-                                                } else {
-                                                    "Active auto-selected engine: $resolvedName"
-                                                },
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = RoyalGold,
-                                            )
+                                            Surface(
+                                                color = Color(0x880B324E),
+                                                border = aquaGlassBorder(AquaPalette.amber.topGloss, width = 1.dp),
+                                                shape = RoundedCornerShape(12.dp),
+                                                modifier = Modifier.fillMaxWidth(),
+                                            ) {
+                                                Text(
+                                                    text = if (strings.isArabic) {
+                                                        "المشغل النشط تلقائياً الآن: $resolvedName"
+                                                    } else {
+                                                        "Active auto-selected engine: $resolvedName"
+                                                    },
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    color = AquaPalette.amber.topGloss,
+                                                    fontWeight = FontWeight.Bold,
+                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                                )
+                                            }
                                         }
                                         listOf(
-                                            PlayerEngineMode.AUTO to strings.autoPlayerLabel,
-                                            PlayerEngineMode.ULTRA_4K to strings.ultra4kPlayerLabel,
-                                            PlayerEngineMode.EXOPLAYER to strings.exoPlayerLabel,
-                                            PlayerEngineMode.SYSTEM to strings.systemPlayerLabel,
-                                            PlayerEngineMode.VLC to strings.vlcPlayerLabel,
-                                        ).forEach { (mode, label) ->
+                                            Triple(
+                                                PlayerEngineMode.AUTO,
+                                                strings.autoPlayerLabel,
+                                                if (strings.isArabic) "يختار أسرع وأفضل مشغل تلقائياً حسب الدقة ونوع البث" else "Picks the fastest & best engine automatically",
+                                            ),
+                                            Triple(
+                                                PlayerEngineMode.ULTRA_4K,
+                                                strings.ultra4kPlayerLabel,
+                                                if (strings.isArabic) "مخصص لدقة 4K و HEVC و HDR مع حماية ضد التجميد" else "Tuned for 4K/HEVC/HDR with anti-freeze buffering",
+                                            ),
+                                            Triple(
+                                                PlayerEngineMode.EXOPLAYER,
+                                                strings.exoPlayerLabel,
+                                                if (strings.isArabic) "أسرع فتح للقنوات المباشرة والتنقل الفوري" else "Fastest live channel startup & zapping",
+                                            ),
+                                            Triple(
+                                                PlayerEngineMode.VLC,
+                                                strings.vlcPlayerLabel,
+                                                if (strings.isArabic) "يفك تشفير الصيغ الصعبة وملفات TS و MKV" else "Handles legacy codecs, TS & MKV streams",
+                                            ),
+                                            Triple(
+                                                PlayerEngineMode.SYSTEM,
+                                                strings.systemPlayerLabel,
+                                                if (strings.isArabic) "مشغل أندرويد المدمج للأجهزة الضعيفة" else "Lightweight Android built-in MediaPlayer",
+                                            ),
+                                        ).forEach { (mode, label, desc) ->
                                             val selected = playerEngine == mode
-                                            FilterChip(
-                                                selected = selected,
+                                            val style = when {
+                                                selected && mode == PlayerEngineMode.ULTRA_4K -> AquaStyle.AMBER
+                                                selected -> AquaStyle.LAGOON
+                                                else -> AquaStyle.FROST
+                                            }
+                                            AquaButton(
                                                 onClick = {
                                                     autoSwitchedToVlc = false
                                                     onSwitchPlayerEngine(mode)
                                                     activeSheet = null
                                                 },
-                                                label = {
-                                                    Text(
-                                                        text = label,
-                                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                                    )
-                                                },
-                                                colors = FilterChipDefaults.filterChipColors(
-                                                    selectedContainerColor = LiveEmerald,
-                                                    selectedLabelColor = ObsidianBlack,
-                                                    containerColor = MidnightSurface.copy(alpha = 0.52f),
-                                                    labelColor = TextPrimary,
-                                                ),
+                                                style = style,
+                                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .tvFocusHighlight(RoundedCornerShape(10.dp), borderColor = LiveEmerald)
+                                                    .heightIn(min = 58.dp)
                                                     .testTag("engine_option_${mode.name}"),
-                                            )
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier.weight(1f),
+                                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                                ) {
+                                                    Text(
+                                                        text = label,
+                                                        style = MaterialTheme.typography.titleSmall,
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                    )
+                                                    Text(
+                                                        text = desc,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = AquaPalette.spec(style).contentColor.copy(alpha = 0.85f),
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                }
+                                                if (selected) {
+                                                    Spacer(modifier = Modifier.width(8.dp))
+                                                    Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(20.dp))
+                                                }
+                                            }
                                         }
                                     }
 
                                     PlayerSheetType.PICTURE -> {
-                                        Text(strings.pictureEnhanceLabel, style = MaterialTheme.typography.titleLarge, color = TextPrimary, fontWeight = FontWeight.Bold)
-                                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                text = if (strings.isArabic) "تحسين الصورة والألوان" else "Picture Enhancement",
+                                                style = MaterialTheme.typography.titleLarge,
+                                                color = Color.White,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            AquaButton(
+                                                onClick = {
+                                                    picturePreset = PicturePreset.STANDARD
+                                                    brightnessBoost = PicturePreset.STANDARD.brightness
+                                                    contrastBoost = PicturePreset.STANDARD.contrast
+                                                    saturationBoost = PicturePreset.STANDARD.saturation
+                                                    sharpnessBoost = PicturePreset.STANDARD.sharpnessBoost
+                                                    onPersistPreferences(PicturePreset.STANDARD, playbackSpeed, qualityCap.label)
+                                                },
+                                                style = AquaStyle.CORAL,
+                                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                                modifier = Modifier.heightIn(min = 48.dp),
+                                            ) {
+                                                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text(if (strings.isArabic) "إعادة ضبط" else "Reset", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                            }
+                                        }
+
+                                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                             PicturePreset.entries.forEach { preset ->
                                                 val isSelected = picturePreset == preset
                                                 val presetLabel = when (preset) {
                                                     PicturePreset.ULTRA_HDR -> strings.ultraHdrPresetLabel
                                                     PicturePreset.ULTRA_SHARP_LIVE -> if (strings.isArabic) "فائق الوضوح" else "Ultra Crisp"
-                                                    PicturePreset.VIVID_CINEMA -> if (strings.isArabic) "سينمائي HDR" else "Vivid Cinema"
-                                                    PicturePreset.SPORT_MOTION -> if (strings.isArabic) "رياضي حيوي" else "Sport Motion"
+                                                    PicturePreset.VIVID_CINEMA -> if (strings.isArabic) "سينمائي حيوي" else "Vivid Cinema"
+                                                    PicturePreset.SPORT_MOTION -> if (strings.isArabic) "رياضي" else "Sport"
                                                     PicturePreset.STANDARD -> if (strings.isArabic) "قياسي" else "Standard"
                                                 }
-                                                FilterChip(
-                                                    selected = isSelected,
+                                                AquaButton(
                                                     onClick = {
                                                         picturePreset = preset
                                                         brightnessBoost = preset.brightness
                                                         contrastBoost = preset.contrast
                                                         saturationBoost = preset.saturation
+                                                        sharpnessBoost = preset.sharpnessBoost
                                                         onPersistPreferences(preset, playbackSpeed, qualityCap.label)
                                                     },
-                                                    label = { Text(presetLabel, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium) },
-                                                    colors = FilterChipDefaults.filterChipColors(
-                                                        selectedContainerColor = LiveEmerald,
-                                                        selectedLabelColor = ObsidianBlack,
-                                                        containerColor = MidnightSurface.copy(alpha = 0.52f),
-                                                        labelColor = TextPrimary,
-                                                    ),
-                                                    modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp), borderColor = LiveEmerald),
-                                                )
+                                                    style = when {
+                                                        isSelected && preset == PicturePreset.ULTRA_HDR -> AquaStyle.AMBER
+                                                        isSelected -> AquaStyle.LAGOON
+                                                        else -> AquaStyle.FROST
+                                                    },
+                                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                                                    modifier = Modifier.heightIn(min = 48.dp),
+                                                ) {
+                                                    if (isSelected) {
+                                                        Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(15.dp))
+                                                        Spacer(modifier = Modifier.width(5.dp))
+                                                    }
+                                                    Text(presetLabel, fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium)
+                                                }
                                             }
                                         }
 
                                         Text(
                                             text = if (strings.isArabic) "أبعاد الشاشة" else "Aspect Ratio",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = RoyalGold,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = AquaPalette.ocean.topGloss,
+                                            fontWeight = FontWeight.Bold,
                                         )
-                                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                             listOf(
                                                 AspectRatioFrameLayout.RESIZE_MODE_FILL to (if (strings.isArabic) "ملء الشاشة" else "Fill"),
                                                 AspectRatioFrameLayout.RESIZE_MODE_ZOOM to (if (strings.isArabic) "تكبير سينمائي" else "Zoom"),
                                                 AspectRatioFrameLayout.RESIZE_MODE_FIT to (if (strings.isArabic) "أصلي" else "Original"),
                                             ).forEach { (mode, label) ->
                                                 val isSelected = resizeMode == mode
-                                                FilterChip(
-                                                    selected = isSelected,
+                                                AquaButton(
                                                     onClick = { resizeMode = mode },
-                                                    label = { Text(label) },
-                                                    colors = FilterChipDefaults.filterChipColors(
-                                                        selectedContainerColor = LiveEmerald,
-                                                        selectedLabelColor = ObsidianBlack,
-                                                        containerColor = MidnightSurface.copy(alpha = 0.52f),
-                                                        labelColor = TextPrimary,
-                                                    ),
-                                                    modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp), borderColor = LiveEmerald),
-                                                )
+                                                    style = if (isSelected) AquaStyle.OCEAN else AquaStyle.FROST,
+                                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                                                    modifier = Modifier.heightIn(min = 48.dp),
+                                                ) {
+                                                    Text(label, fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium)
+                                                }
                                             }
                                         }
 
+                                        HorizontalDivider(color = AquaPalette.ocean.topGloss.copy(alpha = 0.25f))
+
                                         Text(
                                             text = if (strings.isArabic) "السطوع: ${(brightnessBoost * 100).toInt()}%" else "Brightness: ${(brightnessBoost * 100).toInt()}%",
-                                            color = TextSecondary,
+                                            color = Color.White,
+                                            fontWeight = FontWeight.SemiBold,
                                         )
                                         TvStepSliderControl(
                                             value = brightnessBoost,
-                                            valueRange = -0.5f..0.5f,
+                                            valueRange = -0.45f..0.45f,
                                             step = 0.05f,
-                                            onValueChange = { brightnessBoost = it.coerceIn(-0.5f, 0.5f) },
+                                            onValueChange = { brightnessBoost = it.coerceIn(-0.45f, 0.45f) },
                                         )
 
                                         Text(
-                                            text = if (strings.isArabic) "التباين والوضوح: ${String.format("%.2f", contrastBoost)}x" else "Contrast & Sharpness: ${String.format("%.2f", contrastBoost)}x",
-                                            color = TextSecondary,
+                                            text = if (strings.isArabic) "التباين: ${String.format("%.2f", contrastBoost)}x" else "Contrast: ${String.format("%.2f", contrastBoost)}x",
+                                            color = Color.White,
+                                            fontWeight = FontWeight.SemiBold,
                                         )
                                         TvStepSliderControl(
                                             value = contrastBoost,
-                                            valueRange = 0.8f..1.4f,
+                                            valueRange = 0.75f..1.55f,
                                             step = 0.05f,
-                                            onValueChange = { contrastBoost = it.coerceIn(0.8f, 1.4f) },
+                                            onValueChange = { contrastBoost = it.coerceIn(0.75f, 1.55f) },
                                         )
 
                                         Text(
                                             text = if (strings.isArabic) "تشبع الألوان: ${String.format("%.2f", saturationBoost)}x" else "Color Saturation: ${String.format("%.2f", saturationBoost)}x",
-                                            color = TextSecondary,
+                                            color = Color.White,
+                                            fontWeight = FontWeight.SemiBold,
                                         )
                                         TvStepSliderControl(
                                             value = saturationBoost,
-                                            valueRange = 0.7f..1.5f,
+                                            valueRange = 0.6f..1.65f,
                                             step = 0.05f,
-                                            onValueChange = { saturationBoost = it.coerceIn(0.7f, 1.5f) },
+                                            onValueChange = { saturationBoost = it.coerceIn(0.6f, 1.65f) },
+                                        )
+
+                                        Text(
+                                            text = if (strings.isArabic) "الحدة والوضوح: ${(sharpnessBoost * 100).toInt()}%" else "Sharpness & Clarity: ${(sharpnessBoost * 100).toInt()}%",
+                                            color = Color.White,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                        TvStepSliderControl(
+                                            value = sharpnessBoost,
+                                            valueRange = 0f..1f,
+                                            step = 0.1f,
+                                            onValueChange = { sharpnessBoost = it.coerceIn(0f, 1f) },
                                         )
                                     }
 
@@ -3174,35 +3568,33 @@ private fun TvStepSliderControl(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        IconButton(
+        AquaIconButton(
             onClick = { onValueChange((value - step).coerceIn(valueRange.start, valueRange.endInclusive)) },
-            modifier = Modifier
-                .size(44.dp)
-                .background(ElevatedSlate, CircleShape)
-                .tvFocusHighlight(CircleShape),
-        ) {
-            Icon(Icons.Default.Remove, contentDescription = "Decrease", tint = RoyalGold)
-        }
+            icon = Icons.Default.Remove,
+            contentDescription = "Decrease",
+            style = AquaStyle.OCEAN,
+            visualSize = 42.dp,
+            iconSize = 20.dp,
+        )
         Slider(
             value = value,
             onValueChange = onValueChange,
             valueRange = valueRange,
             colors = SliderDefaults.colors(
-                thumbColor = PlexoCrimson,
-                activeTrackColor = PlexoCrimson,
-                inactiveTrackColor = BorderSubtle,
+                thumbColor = AquaPalette.ocean.topGloss,
+                activeTrackColor = AquaPalette.lagoon.midFill,
+                inactiveTrackColor = Color(0x553DF5FF),
             ),
             modifier = Modifier.weight(1f),
         )
-        IconButton(
+        AquaIconButton(
             onClick = { onValueChange((value + step).coerceIn(valueRange.start, valueRange.endInclusive)) },
-            modifier = Modifier
-                .size(44.dp)
-                .background(ElevatedSlate, CircleShape)
-                .tvFocusHighlight(CircleShape),
-        ) {
-            Icon(Icons.Default.Add, contentDescription = "Increase", tint = RoyalGold)
-        }
+            icon = Icons.Default.Add,
+            contentDescription = "Increase",
+            style = AquaStyle.OCEAN,
+            visualSize = 42.dp,
+            iconSize = 20.dp,
+        )
     }
 }
 
@@ -3213,23 +3605,17 @@ private fun PlayerControlChip(
     testTag: String = "",
     onClick: () -> Unit,
 ) {
-    Surface(
+    AquaButton(
         onClick = onClick,
-        color = ElevatedSlate.copy(alpha = 0.90f),
-        border = BorderStroke(1.dp, BorderSubtle.copy(alpha = 0.7f)),
-        shape = RoundedCornerShape(20.dp),
+        style = AquaStyle.FROST,
+        contentPadding = PaddingValues(horizontal = 13.dp, vertical = 9.dp),
         modifier = Modifier
-            .tvFocusHighlight(RoundedCornerShape(20.dp))
+            .heightIn(min = 48.dp)
             .then(if (testTag.isNotBlank()) Modifier.testTag(testTag) else Modifier),
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(icon, contentDescription = label, tint = RoyalGold, modifier = Modifier.size(16.dp))
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(label, style = MaterialTheme.typography.labelMedium, color = Color.White)
-        }
+        Icon(icon, contentDescription = label, tint = AquaPalette.ocean.topGloss, modifier = Modifier.size(16.dp))
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(label, style = MaterialTheme.typography.labelMedium, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }
 

@@ -129,6 +129,7 @@ import com.example.model.PlexoProfileMode
 import com.example.model.RemoteColorAction
 import com.example.model.RemoteColorButton
 import com.example.ui.components.AquaPalette
+import com.example.ui.components.LocalMeasuredResolutions
 import com.example.ui.components.NotificationsSheet
 import com.example.ui.components.ParentalPinDialog
 import com.example.ui.components.PersonFilmographySheet
@@ -277,6 +278,7 @@ fun PlexoRootApp(
     val strings by viewModel.strings.collectAsStateWithLifecycle()
     val appLanguage by viewModel.appLanguage.collectAsStateWithLifecycle()
     val appTheme by viewModel.appTheme.collectAsStateWithLifecycle()
+    val measuredResolutions by viewModel.measuredResolutions.collectAsStateWithLifecycle()
     val isAppStartupReady by viewModel.isAppStartupReady.collectAsStateWithLifecycle()
     val startupProgress by viewModel.startupProgress.collectAsStateWithLifecycle()
     val startupStage by viewModel.startupStage.collectAsStateWithLifecycle()
@@ -810,7 +812,10 @@ fun PlexoRootApp(
     val canEnterPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !isTvDevice
 
     PlexoTheme(appTheme = appTheme) {
-    CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
+    CompositionLocalProvider(
+        LocalLayoutDirection provides layoutDirection,
+        LocalMeasuredResolutions provides measuredResolutions,
+    ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -1300,6 +1305,7 @@ fun PlexoRootApp(
                             pendingUnlockCategory = cat
                         },
                         onPlayChannel = { ch -> viewModel.startPlayback(ch) },
+                        onResolutionMeasured = viewModel::updateMeasuredMediaResolution,
                         onToggleFavorite = viewModel::toggleFavorite,
                     )
                 }

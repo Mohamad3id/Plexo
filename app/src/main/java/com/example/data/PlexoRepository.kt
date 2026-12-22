@@ -84,6 +84,13 @@ class PlexoRepository(private val context: Context) {
     val isBackgroundSyncing: StateFlow<Boolean> = _isBackgroundSyncing.asStateFlow()
     private val lastSeriesEpisodesFetchMs = ConcurrentHashMap<String, Long>()
     private val lastMeasuredQualityById = ConcurrentHashMap<String, String>()
+    private val measuredPrefs = context.getSharedPreferences("plexo_measured_res", Context.MODE_PRIVATE)
+    private val _measuredResolutions = MutableStateFlow<Map<String, String>>(
+        measuredPrefs.all.entries
+            .mapNotNull { (k, v) -> (v as? String)?.takeIf { it.isNotBlank() }?.let { k to it } }
+            .toMap()
+    )
+    val measuredResolutions: StateFlow<Map<String, String>> = _measuredResolutions.asStateFlow()
 
     fun observeServers(): Flow<List<ServerConnectionEntity>> = dao.observeServers()
 
@@ -1437,9 +1444,32 @@ class PlexoRepository(private val context: Context) {
     suspend fun deleteHistoryItem(profileId: Long, mediaId: String) =
         dao.deleteHistoryItem(profileId, mediaId)
 
-    suspend fun updateMeasuredQuality(mediaId: String, qualityLabel: String) = withContext(Dispatchers.IO) {
+    suspend fun updateMeasuredQuality(
+        mediaId: String,
+        qualityLabel: String,
+        verifiedPosterLabel: String = "",
+        seriesId: String = "",
+    ) = withContext(Dispatchers.IO) {
         if (mediaId.isBlank() || qualityLabel.isBlank()) return@withContext
         val previous = lastMeasuredQualityById.put(mediaId, qualityLabel)
+        val badgeToSave = verifiedPosterLabel.ifBlank { qualityLabel }
+        val existingMap = _measuredResolutions.value
+        val needsMediaMapUpdate = existingMap[mediaId] != badgeToSave
+        val needsSeriesMapUpdate = seriesId.isNotBlank() && existingMap[seriesId] != badgeToSave
+        if (needsMediaMapUpdate || needsSeriesMapUpdate) {
+            val updated = existingMap.toMutableMap()
+            val editor = measuredPrefs.edit()
+            if (needsMediaMapUpdate) {
+                updated[mediaId] = badgeToSave
+                editor.putString(mediaId, badgeToSave)
+            }
+            if (needsSeriesMapUpdate) {
+                updated[seriesId] = badgeToSave
+                editor.putString(seriesId, badgeToSave)
+            }
+            editor.apply()
+            _measuredResolutions.value = updated
+        }
         if (previous == qualityLabel) return@withContext
         dao.updateMediaQuality(mediaId, qualityLabel)
         dao.updateEpisodeQuality(mediaId, qualityLabel)

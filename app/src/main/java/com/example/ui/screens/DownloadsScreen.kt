@@ -52,6 +52,8 @@ import com.example.R
 import com.example.data.local.OfflineDownloadEntity
 import com.example.localization.PlexoStrings
 import com.example.model.DownloadStatus
+import com.example.ui.components.AquaIconButton
+import com.example.ui.components.AquaStyle
 import com.example.ui.components.tvFocusHighlight
 import com.example.ui.state.SimpleListCursorState
 import com.example.ui.state.rememberOneShotFocusRestorer
@@ -108,17 +110,18 @@ fun DownloadsScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (onBack != null) {
-                IconButton(
+                AquaIconButton(
                     onClick = onBack,
+                    icon = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Back",
+                    style = AquaStyle.OCEAN,
+                    visualSize = 40.dp,
+                    iconSize = 20.dp,
                     modifier = Modifier
-                        .size(48.dp)
                         .rememberPageFocus("downloads_back_button", restoreFocusKey, targetFocusRequester, rememberDlFocus)
-                        .tvFocusHighlight(CircleShape)
                         .testTag("downloads_back_button"),
-                ) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = TextPrimary)
-                }
-                Spacer(modifier = Modifier.width(6.dp))
+                )
+                Spacer(modifier = Modifier.width(8.dp))
             }
             Text(
                 text = strings.downloadsTitle,

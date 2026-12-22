@@ -429,3 +429,84 @@ fun AquaIconButton(
         )
     }
 }
+
+/**
+ * Crisp crystalline Aqua frame/card surface for containers, panels, channel rows, and modals.
+ */
+fun Modifier.aquaGlassFrame(
+    shape: Shape = RoundedCornerShape(18.dp),
+    accent: Color = Color(0xFF3DF5FF),
+    containerColor: Color = Color(0xCC061C2E),
+    borderWidth: Dp = 1.2.dp,
+    focusedScale: Float = 1.0f,
+): Modifier = composed {
+    var isFocused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (isFocused && focusedScale > 1f) focusedScale else 1f,
+        animationSpec = spring(
+            dampingRatio = 0.72f,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "aqua_frame_scale",
+    )
+    this
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
+        .onFocusChanged { isFocused = it.isFocused || it.hasFocus }
+        .clip(shape)
+        .background(
+            brush = Brush.verticalGradient(
+                listOf(
+                    lerp(containerColor, accent, 0.14f),
+                    containerColor,
+                    lerp(containerColor, Color(0xFF020C16), 0.35f),
+                )
+            ),
+            shape = shape,
+        )
+        .drawBehind {
+            val h = size.height
+            val sheenH = (h * 0.30f).coerceIn(8f, 38f)
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.12f),
+                        Color.Transparent,
+                    ),
+                    startY = 0f,
+                    endY = sheenH,
+                ),
+            )
+        }
+        .border(
+            border = BorderStroke(
+                width = if (isFocused) 2.2.dp else borderWidth,
+                brush = Brush.linearGradient(
+                    listOf(
+                        if (isFocused) Color.White else lerp(accent, Color.White, 0.45f).copy(alpha = 0.72f),
+                        accent.copy(alpha = if (isFocused) 0.95f else 0.42f),
+                        lerp(accent, Color(0xFF8C42FF), 0.35f).copy(alpha = if (isFocused) 0.85f else 0.36f),
+                    )
+                ),
+            ),
+            shape = shape,
+        )
+}
+
+fun aquaGlassBorder(
+    accent: Color = Color(0xFF3DF5FF),
+    width: Dp = 1.2.dp,
+    alpha: Float = 0.68f,
+): BorderStroke = BorderStroke(
+    width = width,
+    brush = Brush.linearGradient(
+        listOf(
+            lerp(accent, Color.White, 0.48f).copy(alpha = alpha),
+            accent.copy(alpha = alpha * 0.62f),
+            Color(0xFF56FFD9).copy(alpha = alpha * 0.55f),
+        )
+    ),
+)
+

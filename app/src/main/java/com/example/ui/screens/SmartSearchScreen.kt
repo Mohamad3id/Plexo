@@ -100,6 +100,8 @@ import com.example.model.CategoryOrderHelper
 import com.example.model.MediaItem
 import com.example.model.MediaType
 import com.example.model.OriginRegion
+import com.example.ui.components.AquaButton
+import com.example.ui.components.AquaStyle
 import com.example.ui.components.MediaPosterCard
 import com.example.ui.components.OpenVirtualKeyboardPanel
 import com.example.ui.components.TvOkTextField
@@ -699,36 +701,29 @@ fun SmartSearchScreen(
             Spacer(modifier = Modifier.weight(1f))
 
             if (isAiModeActive && aiChatState.messages.isNotEmpty()) {
-                OutlinedButton(
+                AquaButton(
                     onClick = onResetAiChat,
-                    border = BorderStroke(1.dp, BorderSubtle),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    style = AquaStyle.AMBER,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                     modifier = Modifier
                         .heightIn(min = 48.dp)
-                        .tvFocusHighlight(RoundedCornerShape(12.dp))
                         .testTag("ai_search_reset_button"),
                 ) {
-                    Icon(Icons.Default.Refresh, contentDescription = strings.aiSearchResetChat, tint = RoyalGold, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Default.Refresh, contentDescription = strings.aiSearchResetChat, tint = Color(0xFF1A1002), modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(strings.aiSearchResetChat, color = TextPrimary, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                    Text(strings.aiSearchResetChat, color = Color(0xFF1A1002), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.ExtraBold, maxLines = 1)
                 }
             } else if (!isChannelsOnly && !isAiModeActive && !searchByPeople) {
-                Button(
+                AquaButton(
                     onClick = { showUnifiedFilterModal = true },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (activeFilterCount > 0) PlexoCrimson else ElevatedSlate,
-                        contentColor = Color.White,
-                    ),
-                    border = BorderStroke(1.dp, if (activeFilterCount > 0) RoyalGold else BorderSubtle),
-                    shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                    style = if (activeFilterCount > 0) AquaStyle.CORAL else AquaStyle.LAGOON,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                     modifier = Modifier
-                        .height(48.dp)
+                        .heightIn(min = 48.dp)
                         .rememberPageFocus("search_filter_btn", restoreFocusKey, targetFocusRequester, rememberSearchFocus)
-                        .tvFocusHighlight(RoundedCornerShape(12.dp))
                         .testTag("search_unified_filter_button"),
                 ) {
-                    Icon(Icons.Default.FilterList, contentDescription = strings.filterButtonLabel, tint = RoyalGold, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Default.FilterList, contentDescription = strings.filterButtonLabel, tint = Color.White, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = if (activeFilterCount > 0) "${strings.filterButtonLabel} ($activeFilterCount)" else strings.filterButtonLabel,

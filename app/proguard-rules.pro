@@ -26,17 +26,24 @@
 -keep class * extends androidx.room.RoomDatabase
 -keep class com.example.data.local.** { *; }
 
-# Keep Media3 reflective HLS/DASH/SmoothStreaming factories & CameraX/ZXing
--keep class androidx.media3.** { *; }
+# Keep only reflective Media3 source factories instead of all Media3 classes
+-keep class androidx.media3.exoplayer.hls.HlsMediaSource$Factory { <init>(...); }
+-keep class androidx.media3.exoplayer.dash.DashMediaSource$Factory { <init>(...); }
+-keep class androidx.media3.exoplayer.smoothstreaming.SsMediaSource$Factory { <init>(...); }
+-keep class androidx.media3.exoplayer.rtsp.RtspMediaSource$Factory { <init>(...); }
 -dontwarn androidx.media3.**
--keep class androidx.camera.** { *; }
--keep class com.google.zxing.** { *; }
+
+# Keep CameraX reflective providers & ZXing decoders without blocking shrinking
+-keep class * implements androidx.camera.core.CameraXConfig$Provider { *; }
+-keep class androidx.camera.camera2.Camera2Config$DefaultProvider { *; }
+-dontwarn androidx.camera.**
+-dontwarn com.google.zxing.**
+
+# Keep OkHttp platform checks quiet while allowing shrinking
+-dontwarn okhttp3.internal.platform.**
+-dontwarn okio.**
+
+# Keep app update/notification/model reflection-safe classes
 -keep class com.example.update.** { *; }
 -keep class com.example.notifications.** { *; }
--keep class okhttp3.** { *; }
--keep class okio.** { *; }
--keep class org.json.** { *; }
 -keep class com.example.model.** { *; }
--keep class com.example.player.** { *; }
--keep class com.example.data.network.** { *; }
-

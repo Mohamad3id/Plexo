@@ -86,6 +86,9 @@ import com.example.model.MediaItem
 import com.example.model.MediaType
 import com.example.model.OriginRegion
 import com.example.model.PlexoProfileMode
+import com.example.ui.components.AquaButton
+import com.example.ui.components.AquaIconButton
+import com.example.ui.components.AquaStyle
 import com.example.ui.components.MediaPosterCard
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.UnifiedFilterModal
@@ -475,94 +478,69 @@ fun CatalogGridScreen(
                 } else {
                     LocalMetadataTranslator.translateLabel(selectedCategory, strings.isArabic)
                 }
-                Button(
+                AquaButton(
                     onClick = {
                         rememberCatalogFocus("top_bouquets")
                         setShowSideCategories(!showSideCategories)
                     },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (showSideCategories || selectedCategory != strings.allLabel) accentColor.copy(alpha = 0.85f) else ElevatedSlate,
-                        contentColor = Color.White,
-                    ),
-                    border = BorderStroke(1.dp, if (showSideCategories || selectedCategory != strings.allLabel) RoyalGold else BorderSubtle),
-                    shape = MaterialTheme.shapes.medium,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    style = if (showSideCategories || selectedCategory != strings.allLabel) AquaStyle.AMETHYST else AquaStyle.OCEAN,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                     modifier = Modifier
                         .heightIn(min = 48.dp)
                         .let { if (effectiveRestoreKey == "top_bouquets") it.focusRequester(restoreFocusRequester) else it }
                         .onFocusChanged { if (it.isFocused || it.hasFocus) rememberCatalogFocus("top_bouquets") }
-                        .tvFocusHighlight(MaterialTheme.shapes.medium)
                         .testTag(if (isSeries) "series_bouquets_toggle_button" else "movies_bouquets_toggle_button"),
                 ) {
-                    Icon(Icons.Default.List, contentDescription = strings.allBouquetsToggleLabel, tint = RoyalGold, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
+                    Icon(Icons.Default.List, contentDescription = strings.allBouquetsToggleLabel, tint = Color.White, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(5.dp))
                     Text(
                         text = activeCatDisplay,
                         style = MaterialTheme.typography.labelMedium,
                         color = Color.White,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.ExtraBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
 
-                // Compact small circular Search icon only (reclaiming full-screen space)
-                IconButton(
+                // Glossy circular Aqua Search icon
+                AquaIconButton(
                     onClick = {
                         rememberCatalogFocus("top_search")
                         onOpenSmartSearch(mediaType)
                     },
+                    icon = Icons.Default.Search,
+                    contentDescription = strings.smartSearchActionLabel,
+                    style = AquaStyle.SKY,
+                    visualSize = 40.dp,
+                    iconSize = 20.dp,
                     modifier = Modifier
-                        .size(48.dp)
                         .let { if (effectiveRestoreKey == "top_search") it.focusRequester(restoreFocusRequester) else it }
                         .onFocusChanged { if (it.isFocused || it.hasFocus) rememberCatalogFocus("top_search") }
-                        .tvFocusHighlight(CircleShape, borderColor = LiveEmerald)
                         .testTag(if (isMovies) "movies_smart_search_button" else "series_smart_search_button"),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(CircleShape)
-                            .background(ElevatedSlate)
-                            .border(1.dp, ElectricSky.copy(alpha = 0.72f), CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Search,
-                            contentDescription = strings.smartSearchActionLabel,
-                            tint = ElectricSky,
-                            modifier = Modifier.size(19.dp),
-                        )
-                    }
-                }
+                )
 
-                // SINGLE UNIFIED FILTER & SORT BUTTON
-                Button(
+                // SINGLE UNIFIED FILTER & SORT AQUA BUTTON
+                AquaButton(
                     onClick = {
                         rememberCatalogFocus("top_filter")
                         showUnifiedFilterModal = true
                     },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (activeFilterCount > 0) PlexoCrimson else ElevatedSlate,
-                        contentColor = Color.White,
-                    ),
-                    border = BorderStroke(1.dp, if (activeFilterCount > 0) RoyalGold else BorderSubtle),
-                    shape = MaterialTheme.shapes.medium,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    style = if (activeFilterCount > 0) AquaStyle.CORAL else AquaStyle.LAGOON,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                     modifier = Modifier
                         .heightIn(min = 48.dp)
                         .let { if (effectiveRestoreKey == "top_filter") it.focusRequester(restoreFocusRequester) else it }
                         .onFocusChanged { if (it.isFocused || it.hasFocus) rememberCatalogFocus("top_filter") }
-                        .tvFocusHighlight(MaterialTheme.shapes.medium)
                         .testTag("catalog_unified_filter_button"),
                 ) {
-                    Icon(Icons.Default.FilterList, contentDescription = strings.filterButtonLabel, tint = RoyalGold, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
+                    Icon(Icons.Default.FilterList, contentDescription = strings.filterButtonLabel, tint = Color.White, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(5.dp))
                     Text(
                         text = if (activeFilterCount > 0) "${strings.filterButtonLabel} ($activeFilterCount)" else strings.filterButtonLabel,
                         style = MaterialTheme.typography.labelMedium,
-                        color = TextPrimary,
-                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        fontWeight = FontWeight.ExtraBold,
                         maxLines = 1,
                     )
                 }

@@ -30,12 +30,12 @@ object MediaGroupingUtils {
         if (!lower.contains('k') && !lower.contains("hd") && !lower.contains("sd") &&
             !lower.contains("p") && !lower.contains("hevc") && !lower.contains("265")
         ) {
-            return "HD 720p"
+            return ""
         }
         for ((regex, label) in qualityPatterns) {
             if (regex.containsMatchIn(combined)) return label
         }
-        return "HD 720p"
+        return ""
     }
 
     fun formatResolutionLabel(width: Int, height: Int): String {
@@ -50,6 +50,21 @@ object MediaGroupingUtils {
             minor >= 480 || major >= 854 -> "480p SD"
             minor > 0 -> "${minor}p SD"
             else -> "HD 720p"
+        }
+    }
+
+    fun formatVerifiedPosterResolution(width: Int, height: Int): String {
+        val major = maxOf(width, height)
+        val minor = minOf(width, height)
+        return when {
+            minor >= 4320 || major >= 7680 -> "8K • 4320p"
+            minor >= 2160 || major >= 3840 -> "4K • 2160p"
+            minor >= 1440 || major >= 2560 -> "2K • 1440p"
+            minor >= 1080 || major >= 1920 -> "1080p FHD"
+            minor >= 720 || major >= 1280 -> "720p HD"
+            minor >= 480 || major >= 854 -> "480p SD"
+            minor > 0 -> "${minor}p"
+            else -> ""
         }
     }
 

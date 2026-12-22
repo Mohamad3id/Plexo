@@ -47,10 +47,25 @@ data class TrackOption(
     val isSelected: Boolean,
 )
 
+data class VideoTrackInfo(
+    val groupIndex: Int,
+    val trackIndex: Int,
+    val width: Int,
+    val height: Int,
+    val bitrateBps: Int,
+    val codec: String,
+    val fps: Float,
+    val label: String,
+    val isSelected: Boolean,
+)
+
 data class PlayerTelemetry(
     val resolutionLabel: String = "",
     val bitrateMbps: String = "",
     val codecLabel: String = "",
+    val width: Int = 0,
+    val height: Int = 0,
+    val fps: Float = 0f,
 )
 
 data class PlayerTuningSpec(
@@ -185,8 +200,8 @@ object PlexoPlayerFactory {
                     isMidRam -> 26_000
                     else -> 18_000
                 },
-                playbackBufferMs = 350,
-                rebufferBufferMs = 1_100,
+                playbackBufferMs = 250,
+                rebufferBufferMs = 950,
                 backBufferMs = if (isLowRam) 3_000 else 6_000,
                 targetBufferBytes = when {
                     isHighRam -> 24 * 1024 * 1024
@@ -194,11 +209,11 @@ object PlexoPlayerFactory {
                     else -> 10 * 1024 * 1024
                 },
                 maxRetryCount = 8,
-                liveTargetOffsetMs = 1_800L,
-                connectTimeoutSec = 12L,
-                readTimeoutSec = 35L,
-                maxRequests = if (isHighRam) 24 else 16,
-                maxRequestsPerHost = if (isHighRam) 10 else 6,
+                liveTargetOffsetMs = 1_600L,
+                connectTimeoutSec = 9L,
+                readTimeoutSec = 32L,
+                maxRequests = if (isHighRam) 28 else 18,
+                maxRequestsPerHost = if (isHighRam) 12 else 8,
                 preferredVideoMimeTypes = listOf(
                     MimeTypes.VIDEO_H265,
                     MimeTypes.VIDEO_AV1,
@@ -215,8 +230,8 @@ object PlexoPlayerFactory {
                     isMidRam -> 24_000
                     else -> 18_000
                 },
-                playbackBufferMs = 380,
-                rebufferBufferMs = 1_200,
+                playbackBufferMs = 280,
+                rebufferBufferMs = 900,
                 backBufferMs = 3_000,
                 targetBufferBytes = when {
                     isHighRam -> 20 * 1024 * 1024
@@ -224,11 +239,11 @@ object PlexoPlayerFactory {
                     else -> 8 * 1024 * 1024
                 },
                 maxRetryCount = 4,
-                liveTargetOffsetMs = 2_000L,
-                connectTimeoutSec = 10L,
-                readTimeoutSec = 28L,
-                maxRequests = 24,
-                maxRequestsPerHost = 10,
+                liveTargetOffsetMs = 1_600L,
+                connectTimeoutSec = 8L,
+                readTimeoutSec = 25L,
+                maxRequests = 28,
+                maxRequestsPerHost = 12,
                 preferredVideoMimeTypes = listOf(
                     MimeTypes.VIDEO_H264,
                     MimeTypes.VIDEO_H265,
@@ -287,12 +302,12 @@ object PlexoPlayerFactory {
     // Shared HTTP pool keeps DNS/TCP/TLS connections warm across preview -> fullscreen and channel zapping
     private val sharedDispatcher: Dispatcher by lazy {
         Dispatcher().apply {
-            maxRequests = 32
-            maxRequestsPerHost = 12
+            maxRequests = 40
+            maxRequestsPerHost = 16
         }
     }
     private val sharedConnectionPool: ConnectionPool by lazy {
-        ConnectionPool(10, 4, TimeUnit.MINUTES)
+        ConnectionPool(16, 5, TimeUnit.MINUTES)
     }
     private val sharedCookieJar: InMemoryCookieJar by lazy { InMemoryCookieJar() }
     private val baseOkHttpClient: OkHttpClient by lazy {
@@ -664,8 +679,56 @@ object PlexoPlayerFactory {
         player.trackSelectionParameters = builder.build()
     }
 
+    fun extractVideoTracks(tracks: Tracks): List<VideoTrackInfo> {
+        val options = mutableListOf<VideoTrackInfo>()
+        tracks.groups.forEachIndexed { gIdx, group ->
+            if (group.type == C.TRACK_TYPE_VIDEO) {
+                for (tIdx in 0 until group.length) {
+                    val format = group.getTrackFormat(tIdx)
+                    if (format.width > 0 && format.height > 0 && group.isTrackSupported(tIdx)) {
+                        val badge = MediaGroupingUtils.formatVerifiedPosterResolution(format.width, format.height)
+                        val codec = format.sampleMimeType?.substringAfter('/')?.uppercase(Locale.US).orEmpty()
+                        val fps = format.frameRate.takeIf { it > 0f && it.isFinite() } ?: 0f
+                        val label = buildString {
+                            append(badge.ifBlank { "${format.height}p" })
+                            if (fps >= 1f) append(" • ${fps.toInt()}fps")
+                            if (codec.isNotBlank()) append(" • $codec")
+                        }
+                        options.add(
+                            VideoTrackInfo(
+                                groupIndex = gIdx,
+                                trackIndex = tIdx,
+                                width = format.width,
+                                height = format.height,
+                                bitrateBps = format.bitrate.coerceAtLeast(0),
+                                codec = codec,
+                                fps = fps,
+                                label = label,
+                                isSelected = group.isTrackSelected(tIdx),
+                            )
+                        )
+                    }
+                }
+            }
+        }
+        return options
+            .sortedWith(compareByDescending<VideoTrackInfo> { it.height * it.width }.thenByDescending { it.bitrateBps })
+            .distinctBy { "${it.width}x${it.height}_${it.fps.toInt()}" }
+    }
+
+    fun selectVideoTrack(player: ExoPlayer, option: VideoTrackInfo) {
+        val group = player.currentTracks.groups.getOrNull(option.groupIndex)?.mediaTrackGroup ?: return
+        val builder = player.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false)
+            .clearVideoSizeConstraints()
+            .setOverrideForType(TrackSelectionOverride(group, option.trackIndex))
+        player.trackSelectionParameters = builder.build()
+    }
+
     fun applyQualityCap(player: ExoPlayer, cap: QualityCap) {
         val builder = player.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false)
+            .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
         if (cap == QualityCap.AUTO) {
             builder.clearVideoSizeConstraints()
                 .setForceHighestSupportedBitrate(false)
@@ -682,11 +745,21 @@ object PlexoPlayerFactory {
 
     fun readTelemetry(player: Player): PlayerTelemetry {
         val format = (player as? ExoPlayer)?.videoFormat ?: return PlayerTelemetry()
-        val res = if (format.width > 0 && format.height > 0) {
-            "${format.width}x${format.height} • ${MediaGroupingUtils.formatResolutionLabel(format.width, format.height)}"
+        val width = format.width.coerceAtLeast(0)
+        val height = format.height.coerceAtLeast(0)
+        val res = if (width > 0 && height > 0) {
+            "${width}x${height} • ${MediaGroupingUtils.formatResolutionLabel(width, height)}"
         } else ""
         val bitrate = if (format.bitrate > 0) String.format(Locale.US, "%.1f Mbps", format.bitrate / 1_000_000f) else ""
         val codec = format.sampleMimeType?.substringAfter('/')?.uppercase(Locale.US).orEmpty()
-        return PlayerTelemetry(res, bitrate, codec)
+        val fps = format.frameRate.takeIf { it > 0f && it.isFinite() } ?: 0f
+        return PlayerTelemetry(
+            resolutionLabel = res,
+            bitrateMbps = bitrate,
+            codecLabel = codec,
+            width = width,
+            height = height,
+            fps = fps,
+        )
     }
 }

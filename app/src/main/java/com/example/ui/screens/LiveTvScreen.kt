@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -39,6 +41,7 @@ import androidx.compose.material.icons.filled.ChildCare
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.List
@@ -89,6 +92,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
+import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
@@ -103,7 +108,15 @@ import com.example.model.EpgProgram
 import com.example.model.MediaItem
 import com.example.model.MediaType
 import com.example.model.PlayerEngineMode
+import com.example.ui.components.AquaButton
+import com.example.ui.components.AquaIconButton
+import com.example.ui.components.AquaPalette
+import com.example.ui.components.AquaStyle
+import com.example.ui.components.LocalMeasuredResolutions
+import com.example.ui.components.aquaGlassBorder
+import com.example.ui.components.aquaLiquidSurface
 import com.example.model.PlexoProfileMode
+import com.example.player.PlayerTelemetry
 import com.example.player.PlexoPlayerFactory
 import com.example.ui.components.tvFocusHighlight
 import com.example.ui.state.LiveTvCursorState
@@ -127,6 +140,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @OptIn(UnstableApi::class)
+@kotlin.OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LiveTvScreen(
     strings: PlexoStrings,
@@ -152,6 +166,7 @@ fun LiveTvScreen(
     onToggleReminder: (MediaItem, EpgProgram) -> Unit = { _, _ -> },
     onRequestUnlockCategory: (String) -> Unit = {},
     onPlayChannel: (MediaItem) -> Unit,
+    onResolutionMeasured: (mediaId: String, width: Int, height: Int) -> Unit = { _, _, _ -> },
     onToggleFavorite: (String) -> Unit,
 ) {
     val context = LocalContext.current
@@ -351,6 +366,10 @@ fun LiveTvScreen(
         }.getOrNull()
     }
     var previewError by remember { mutableStateOf(false) }
+    var previewTelemetry by remember(currentChannel?.id) { mutableStateOf(PlayerTelemetry()) }
+    var lastPreviewReportedKey by remember { mutableStateOf("") }
+    val latestCurrentChannel by rememberUpdatedState(currentChannel)
+    val latestOnResolutionMeasured by rememberUpdatedState(onResolutionMeasured)
     val previewAttempts = remember(currentChannel?.id, currentChannel?.streamUrl) {
         val url = currentChannel?.streamUrl.orEmpty()
         if (url.isBlank()) emptyList()
@@ -362,6 +381,21 @@ fun LiveTvScreen(
 
     DisposableEffect(previewController) {
         val player = previewController?.player
+        val reportSize: (Int, Int) -> Unit = { w, h ->
+            val ch = latestCurrentChannel
+            if (ch != null && w > 0 && h > 0) {
+                val read = player?.let { PlexoPlayerFactory.readTelemetry(it) } ?: PlayerTelemetry()
+                val resText = read.resolutionLabel.ifBlank {
+                    "${w}x${h} • ${com.example.data.network.MediaGroupingUtils.formatResolutionLabel(w, h)}"
+                }
+                previewTelemetry = read.copy(resolutionLabel = resText, width = w, height = h)
+                val key = "${ch.id}|${w}x${h}"
+                if (lastPreviewReportedKey != key) {
+                    lastPreviewReportedKey = key
+                    latestOnResolutionMeasured(ch.id, w, h)
+                }
+            }
+        }
         val listener = object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
                 if (latestPreviewAttemptIndex + 1 < latestPreviewAttempts.size) {
@@ -372,9 +406,26 @@ fun LiveTvScreen(
                 }
             }
 
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                if (videoSize.width > 0 && videoSize.height > 0) {
+                    reportSize(videoSize.width, videoSize.height)
+                }
+            }
+
+            override fun onTracksChanged(tracks: Tracks) {
+                val read = player?.let { PlexoPlayerFactory.readTelemetry(it) } ?: return
+                if (read.resolutionLabel.isNotBlank()) {
+                    previewTelemetry = read
+                }
+            }
+
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_READY) {
                     previewError = false
+                    val vf = player?.videoFormat
+                    if (vf != null && vf.width > 0 && vf.height > 0) {
+                        reportSize(vf.width, vf.height)
+                    }
                 }
             }
         }
@@ -950,107 +1001,183 @@ fun LiveTvScreen(
                             .padding(10.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        // Compact Floating Preview Controls Bar
+                        // Aqua Crystal Live Channel Info Card: Big Channel Name + Bouquet & Real Displayed Resolution Underneath
+                        val measuredMap = LocalMeasuredResolutions.current
+                        val displayedResText = remember(previewTelemetry, currentChannel?.id, measuredMap) {
+                            previewTelemetry.resolutionLabel.ifBlank {
+                                currentChannel?.id?.let { measuredMap[it] }.orEmpty()
+                            }
+                        }
+                        val bouquetDisplayName = remember(currentChannel?.categoryName, strings.isArabic) {
+                            currentChannel?.categoryName?.takeIf { it.isNotBlank() }?.let {
+                                LocalMetadataTranslator.translateLabel(it, strings.isArabic)
+                            }.orEmpty()
+                        }
                         Surface(
-                            color = ObsidianBlack.copy(alpha = 0.48f),
-                            border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.5f)),
-                            shape = RoundedCornerShape(14.dp),
+                            color = Color(0xCC061C30),
+                            border = aquaGlassBorder(AquaPalette.ocean.topGloss, width = 1.3.dp),
+                            shape = RoundedCornerShape(18.dp),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Column(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
+                                // Top mini strip: LIVE badge + quick action droplets
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
-                                    Surface(
-                                        color = PlexoCrimson.copy(alpha = 0.9f),
-                                        shape = RoundedCornerShape(6.dp),
+                                    Box(
+                                        modifier = Modifier.aquaLiquidSurface(
+                                            colors = AquaPalette.coral,
+                                            shape = RoundedCornerShape(999.dp),
+                                            borderWidth = 1.dp,
+                                            shadowElevation = 3.dp,
+                                            focusedScale = 1f,
+                                        ),
                                     ) {
                                         Text(
                                             text = strings.livePreviewBadge,
                                             style = MaterialTheme.typography.labelSmall,
                                             color = Color.White,
-                                            fontWeight = FontWeight.Bold,
-                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                            fontWeight = FontWeight.ExtraBold,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
                                         )
                                     }
-                                    if (currentChannel != null) {
-                                        Text(
-                                            text = currentChannel.title,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = TextPrimary,
-                                            fontWeight = FontWeight.Bold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                    } else {
-                                        Spacer(modifier = Modifier.weight(1f))
-                                    }
+                                    Spacer(modifier = Modifier.weight(1f))
 
-                                    IconButton(
+                                    AquaIconButton(
                                         onClick = { isPreviewMuted = !isPreviewMuted },
-                                        modifier = Modifier
-                                            .size(48.dp)
-                                            .clip(CircleShape)
-                                            .background(MidnightSurface.copy(alpha = 0.55f))
-                                            .tvFocusHighlight(CircleShape),
-                                    ) {
-                                        Icon(
-                                            imageVector = if (isPreviewMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
-                                            contentDescription = strings.audioVolumeLabel,
-                                            tint = if (isPreviewMuted) ErrorRose else RoyalGold,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    }
+                                        icon = if (isPreviewMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                                        contentDescription = strings.audioVolumeLabel,
+                                        style = if (isPreviewMuted) AquaStyle.CORAL else AquaStyle.AMBER,
+                                        visualSize = 40.dp,
+                                        iconSize = 19.dp,
+                                    )
 
                                     if (currentChannel != null) {
                                         val isCurrentFav = currentChannel.id in favoriteIds
-                                        IconButton(
+                                        AquaIconButton(
                                             onClick = { onToggleFavorite(currentChannel.id) },
-                                            modifier = Modifier
-                                                .size(48.dp)
-                                                .clip(CircleShape)
-                                                .background(MidnightSurface.copy(alpha = 0.55f))
-                                                .tvFocusHighlight(CircleShape)
-                                                .testTag("preview_favorite_button"),
-                                        ) {
-                                            Icon(
-                                                imageVector = if (isCurrentFav) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                                                contentDescription = strings.addToFavorites,
-                                                tint = if (isCurrentFav) PlexoCrimson else TextPrimary,
-                                                modifier = Modifier.size(18.dp),
-                                            )
-                                        }
+                                            icon = if (isCurrentFav) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                                            contentDescription = strings.addToFavorites,
+                                            style = if (isCurrentFav) AquaStyle.CORAL else AquaStyle.FROST,
+                                            visualSize = 40.dp,
+                                            iconSize = 19.dp,
+                                            modifier = Modifier.testTag("preview_favorite_button"),
+                                        )
                                     }
 
-                                    IconButton(
+                                    AquaIconButton(
                                         onClick = {
                                             rememberLiveFocus("live_toggle_overlay_button")
                                             setShowListsOverlay(!showListsOverlay)
                                         },
+                                        icon = if (showListsOverlay) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                        contentDescription = "Toggle Lists",
+                                        style = AquaStyle.OCEAN,
+                                        visualSize = 40.dp,
+                                        iconSize = 19.dp,
                                         modifier = Modifier
-                                            .size(48.dp)
-                                            .clip(CircleShape)
-                                            .background(MidnightSurface.copy(alpha = 0.55f))
                                             .rememberPageFocus("live_toggle_overlay_button", restoreFocusKey, restoreFocusRequester, rememberLiveFocus)
-                                            .tvFocusHighlight(CircleShape)
                                             .testTag("live_toggle_overlay_button"),
-                                    ) {
-                                        Icon(
-                                            imageVector = if (showListsOverlay) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                            contentDescription = "Toggle Lists",
-                                            tint = ElectricSky,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    }
+                                    )
                                 }
 
+                                // Large bold Channel Name + Bouquet & Displayed Video Resolution directly underneath
                                 if (currentChannel != null) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text(
+                                            text = currentChannel.title,
+                                            style = MaterialTheme.typography.headlineSmall,
+                                            color = Color.White,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            if (bouquetDisplayName.isNotBlank()) {
+                                                Box(
+                                                    modifier = Modifier.aquaLiquidSurface(
+                                                        colors = AquaPalette.ocean,
+                                                        shape = RoundedCornerShape(999.dp),
+                                                        borderWidth = 1.dp,
+                                                        shadowElevation = 2.dp,
+                                                        focusedScale = 1f,
+                                                    ),
+                                                ) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.LiveTv,
+                                                            contentDescription = null,
+                                                            tint = Color.White,
+                                                            modifier = Modifier.size(13.dp),
+                                                        )
+                                                        Text(
+                                                            text = bouquetDisplayName,
+                                                            style = MaterialTheme.typography.labelMedium,
+                                                            color = Color.White,
+                                                            fontWeight = FontWeight.Bold,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            if (displayedResText.isNotBlank()) {
+                                                val resColors = if (displayedResText.contains("4K", true) || displayedResText.contains("8K", true)) {
+                                                    AquaPalette.amber
+                                                } else {
+                                                    AquaPalette.lagoon
+                                                }
+                                                Box(
+                                                    modifier = Modifier.aquaLiquidSurface(
+                                                        colors = resColors,
+                                                        shape = RoundedCornerShape(999.dp),
+                                                        borderWidth = 1.dp,
+                                                        shadowElevation = 2.dp,
+                                                        focusedScale = 1f,
+                                                    ),
+                                                ) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.HighQuality,
+                                                            contentDescription = null,
+                                                            tint = resColors.contentColor,
+                                                            modifier = Modifier.size(14.dp),
+                                                        )
+                                                        Text(
+                                                            text = buildString {
+                                                                append(displayedResText)
+                                                                if (previewTelemetry.codecLabel.isNotBlank()) {
+                                                                    append(" • ")
+                                                                    append(previewTelemetry.codecLabel)
+                                                                }
+                                                            },
+                                                            style = MaterialTheme.typography.labelMedium,
+                                                            color = resColors.contentColor,
+                                                            fontWeight = FontWeight.ExtraBold,
+                                                            maxLines = 1,
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         verticalAlignment = Alignment.CenterVertically,
@@ -1059,27 +1186,26 @@ fun LiveTvScreen(
                                         Text(
                                             text = strings.tapAgainFullscreenHint,
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = RoyalGold,
+                                            color = AquaPalette.ocean.topGloss,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.weight(1f),
                                         )
-                                        Button(
+                                        AquaButton(
                                             onClick = {
                                                 rememberLiveFocus("live_play_selected_fullscreen")
                                                 openFullscreenChannel(currentChannel)
                                             },
-                                            colors = ButtonDefaults.buttonColors(containerColor = PlexoCrimson),
-                                            contentPadding = PaddingValues(horizontal = 12.dp),
+                                            style = AquaStyle.CORAL,
+                                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                                             modifier = Modifier
                                                 .heightIn(min = 48.dp)
                                                 .rememberPageFocus("live_play_selected_fullscreen", restoreFocusKey, restoreFocusRequester, rememberLiveFocus)
-                                                .tvFocusHighlight(RoundedCornerShape(10.dp))
                                                 .testTag("live_play_selected_fullscreen"),
                                         ) {
                                             Icon(Icons.Default.Fullscreen, contentDescription = strings.fullscreenModeLabel, tint = Color.White, modifier = Modifier.size(18.dp))
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            Text(strings.fullscreenModeLabel, style = MaterialTheme.typography.labelMedium, color = Color.White, maxLines = 1)
+                                            Spacer(modifier = Modifier.width(5.dp))
+                                            Text(strings.fullscreenModeLabel, style = MaterialTheme.typography.labelMedium, color = Color.White, fontWeight = FontWeight.ExtraBold, maxLines = 1)
                                         }
                                     }
                                 }
@@ -1224,34 +1350,32 @@ fun LiveTvScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                OutlinedButton(
+                                AquaButton(
                                     onClick = { previewChannelId = previousChannel.id },
-                                    border = BorderStroke(1.dp, BorderSubtle.copy(alpha = 0.55f)),
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                    style = AquaStyle.SKY,
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                     modifier = Modifier
                                         .weight(1f)
                                         .heightIn(min = 48.dp)
-                                        .tvFocusHighlight(RoundedCornerShape(12.dp))
                                         .testTag("live_prev_channel_btn"),
                                 ) {
-                                    Icon(Icons.Default.KeyboardArrowUp, contentDescription = strings.previousChannelLabel, tint = RoyalGold, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Default.KeyboardArrowUp, contentDescription = strings.previousChannelLabel, tint = Color.White, modifier = Modifier.size(18.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text(previousChannel.title, style = MaterialTheme.typography.labelSmall, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(previousChannel.title, style = MaterialTheme.typography.labelSmall, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
 
-                                OutlinedButton(
+                                AquaButton(
                                     onClick = { previewChannelId = nextChannel.id },
-                                    border = BorderStroke(1.dp, BorderSubtle.copy(alpha = 0.55f)),
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                    style = AquaStyle.LAGOON,
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                     modifier = Modifier
                                         .weight(1f)
                                         .heightIn(min = 48.dp)
-                                        .tvFocusHighlight(RoundedCornerShape(12.dp))
                                         .testTag("live_next_channel_btn"),
                                 ) {
-                                    Icon(Icons.Default.KeyboardArrowDown, contentDescription = strings.nextChannelLabel, tint = LiveEmerald, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Default.KeyboardArrowDown, contentDescription = strings.nextChannelLabel, tint = Color.White, modifier = Modifier.size(18.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text(nextChannel.title, style = MaterialTheme.typography.labelSmall, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(nextChannel.title, style = MaterialTheme.typography.labelSmall, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
                         }
@@ -1321,30 +1445,26 @@ fun LiveTvScreen(
                             .padding(16.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Button(
+                        AquaButton(
                             onClick = { setShowListsOverlay(true) },
-                            colors = ButtonDefaults.buttonColors(containerColor = ObsidianBlack.copy(alpha = 0.72f)),
-                            border = BorderStroke(1.dp, RoyalGold),
+                            style = AquaStyle.OCEAN,
                             modifier = Modifier
-                                .height(48.dp)
-                                .rememberPageFocus("live_show_lists_btn", restoreFocusKey, restoreFocusRequester, rememberLiveFocus)
-                                .tvFocusHighlight(RoundedCornerShape(12.dp)),
+                                .heightIn(min = 48.dp)
+                                .rememberPageFocus("live_show_lists_btn", restoreFocusKey, restoreFocusRequester, rememberLiveFocus),
                         ) {
-                            Icon(Icons.Default.Visibility, contentDescription = null, tint = RoyalGold)
+                            Icon(Icons.Default.Visibility, contentDescription = null, tint = Color.White)
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(strings.channelListTitle, color = TextPrimary)
+                            Text(strings.channelListTitle, color = Color.White, fontWeight = FontWeight.ExtraBold)
                         }
                         if (currentChannel != null) {
-                            Button(
+                            AquaButton(
                                 onClick = { openFullscreenChannel(currentChannel) },
-                                colors = ButtonDefaults.buttonColors(containerColor = PlexoCrimson),
-                                modifier = Modifier
-                                    .height(48.dp)
-                                    .tvFocusHighlight(RoundedCornerShape(12.dp)),
+                                style = AquaStyle.CORAL,
+                                modifier = Modifier.heightIn(min = 48.dp),
                             ) {
                                 Icon(Icons.Default.Fullscreen, contentDescription = null, tint = Color.White)
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text(strings.fullscreenModeLabel, color = Color.White)
+                                Text(strings.fullscreenModeLabel, color = Color.White, fontWeight = FontWeight.ExtraBold)
                             }
                         }
                     }

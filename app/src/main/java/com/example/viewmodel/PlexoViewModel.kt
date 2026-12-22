@@ -137,6 +137,8 @@ class PlexoViewModel @JvmOverloads constructor(
 
     val repository = PlexoRepository(application)
 
+    val measuredResolutions: StateFlow<Map<String, String>> = repository.measuredResolutions
+
     val appLanguage: StateFlow<AppLanguage> = repository.prefs.appLanguage
         .stateIn(viewModelScope, SharingStarted.Eagerly, AppLanguage.SYSTEM)
 
@@ -1527,9 +1529,19 @@ class PlexoViewModel @JvmOverloads constructor(
     fun updateMeasuredMediaResolution(mediaId: String, width: Int, height: Int) {
         if (mediaId.isBlank() || width <= 0 || height <= 0) return
         val label = MediaGroupingUtils.formatResolutionLabel(width, height)
-        if (label.isBlank()) return
+        val posterLabel = MediaGroupingUtils.formatVerifiedPosterResolution(width, height)
+        if (label.isBlank() || posterLabel.isBlank()) return
+        val currentSeriesId = _activePlayback.value
+            ?.takeIf { it.mediaId == mediaId && it.seriesId.isNotBlank() }
+            ?.seriesId
+            .orEmpty()
         viewModelScope.launch {
-            repository.updateMeasuredQuality(mediaId, label)
+            repository.updateMeasuredQuality(
+                mediaId = mediaId,
+                qualityLabel = label,
+                verifiedPosterLabel = posterLabel,
+                seriesId = currentSeriesId,
+            )
         }
     }
 

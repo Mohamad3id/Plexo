@@ -80,6 +80,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -192,7 +193,13 @@ fun Modifier.tvFocusHighlight(
         }
         .onFocusChanged { isFocused = it.isFocused || it.hasFocus }
         .then(
-            if (isFocused) Modifier.border(width = 3.dp, color = resolvedBorder, shape = resolvedShape)
+            if (isFocused) Modifier.border(
+                width = 2.8.dp,
+                brush = Brush.linearGradient(
+                    listOf(Color.White, AquaPalette.ocean.topGloss, resolvedBorder)
+                ),
+                shape = resolvedShape,
+            )
             else Modifier
         )
 }
@@ -409,9 +416,10 @@ private fun CenteredTopNavTabStrip(
         val labelStyle = if (isCompactStrip) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium
 
         Surface(
-            color = themeSpec.midnightSurface.copy(alpha = 0.72f),
-            border = BorderStroke(1.dp, themeSpec.borderSubtle.copy(alpha = 0.65f)),
-            shape = containerShape,
+            color = Color(0xBB061D30),
+            border = aquaGlassBorder(AquaPalette.ocean.topGloss, width = 1.3.dp, alpha = 0.70f),
+            shape = RoundedCornerShape(999.dp),
+            shadowElevation = 6.dp,
         ) {
             Row(
                 modifier = Modifier
@@ -502,9 +510,9 @@ fun PlexoTopBar(
             .background(
                 Brush.horizontalGradient(
                     listOf(
-                        themeSpec.brandGlowTop.copy(alpha = 0.14f),
-                        MidnightSurface.copy(alpha = 0.94f),
-                        themeSpec.brandGlowTop.copy(alpha = 0.10f),
+                        Color(0xF0051A2C),
+                        Color(0xF508253D),
+                        Color(0xF0051A2C),
                     )
                 )
             ),
@@ -532,10 +540,10 @@ fun PlexoTopBar(
                         modifier = Modifier.align(Alignment.CenterStart),
                     ) {
                         Surface(
-                            shape = MaterialTheme.shapes.small,
+                            shape = RoundedCornerShape(10.dp),
                             color = ObsidianBlack,
-                            border = BorderStroke(1.2.dp, Brush.linearGradient(listOf(PlexoCrimson, RoyalGold))),
-                            modifier = Modifier.size(30.dp),
+                            border = aquaGlassBorder(AquaPalette.ocean.topGloss, width = 1.4.dp, alpha = 0.92f),
+                            modifier = Modifier.size(32.dp),
                         ) {
                             Image(
                                 painter = painterResource(id = R.drawable.plexo_app_icon_fg),
@@ -548,22 +556,22 @@ fun PlexoTopBar(
                         Text(
                             text = "PLEXO",
                             style = MaterialTheme.typography.titleMedium,
-                            color = PlexoCrimson,
+                            color = AquaPalette.ocean.topGloss,
                             fontWeight = FontWeight.ExtraBold,
                             maxLines = 1,
                         )
-                        Spacer(modifier = Modifier.width(4.dp))
+                        Spacer(modifier = Modifier.width(5.dp))
                         Surface(
-                            color = PlexoCrimson.copy(alpha = 0.2f),
-                            border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.55f)),
-                            shape = MaterialTheme.shapes.small,
+                            color = AquaPalette.ocean.midFill.copy(alpha = 0.25f),
+                            border = aquaGlassBorder(AquaPalette.lagoon.topGloss, width = 1.dp, alpha = 0.85f),
+                            shape = RoundedCornerShape(999.dp),
                         ) {
                             Text(
                                 text = themeSpec.badgeLabel,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = RoyalGold,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                                color = AquaPalette.ocean.rimLight,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                             )
                         }
                     }
@@ -653,9 +661,10 @@ fun PlexoTopBar(
             exit = shrinkVertically() + fadeOut(),
         ) {
             Surface(
-                color = MidnightSurface.copy(alpha = 0.97f),
-                border = BorderStroke(1.2.dp, themeSpec.secondary.copy(alpha = 0.45f)),
-                shape = MaterialTheme.shapes.large,
+                color = Color(0xF5061F33),
+                border = aquaGlassBorder(AquaPalette.ocean.topGloss, width = 1.3.dp, alpha = 0.72f),
+                shape = RoundedCornerShape(22.dp),
+                shadowElevation = 10.dp,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 10.dp, vertical = 6.dp)
@@ -863,6 +872,8 @@ fun PlexoTopBar(
     }
 }
 
+val LocalMeasuredResolutions = compositionLocalOf<Map<String, String>> { emptyMap() }
+
 @Composable
 fun MediaPosterCard(
     item: MediaItem,
@@ -936,31 +947,38 @@ fun MediaPosterCard(
             .testTag("media_card_${item.id}"),
         shape = cardShape,
         colors = CardDefaults.cardColors(
-            containerColor = if (isCardFocused) themeSpec.primary.copy(alpha = 0.22f) else ElevatedSlate,
+            containerColor = if (isCardFocused) Color(0xE6103C5C) else Color(0xE0071E31),
         ),
         border = BorderStroke(
-            width = if (isCardFocused) 2.5.dp else if (cardStyle == ThemeCardStyle.FRAMED_ARTBOOK) 1.5.dp else 1.dp,
-            color = when {
-                isCardFocused -> themeSpec.emerald
-                cardStyle == ThemeCardStyle.CUT_CRYSTAL -> themeSpec.primary.copy(alpha = 0.65f)
-                cardStyle == ThemeCardStyle.FRAMED_ARTBOOK -> themeSpec.secondary.copy(alpha = 0.55f)
-                else -> BorderSubtle.copy(alpha = 0.65f)
-            },
+            width = if (isCardFocused) 2.5.dp else 1.3.dp,
+            brush = Brush.linearGradient(
+                if (isCardFocused) {
+                    listOf(Color.White, AquaPalette.ocean.topGloss, AquaPalette.lagoon.topGloss)
+                } else {
+                    listOf(
+                        AquaPalette.ocean.topGloss.copy(alpha = 0.62f),
+                        themeSpec.borderSubtle.copy(alpha = 0.45f),
+                        AquaPalette.amethyst.topGloss.copy(alpha = 0.42f),
+                    )
+                }
+            ),
         ),
     ) {
         Column {
-            if (cardStyle == ThemeCardStyle.CUT_CRYSTAL || cardStyle == ThemeCardStyle.WIDESCREEN_CINEMA) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(3.dp)
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(themeSpec.primary, themeSpec.secondary, themeSpec.emerald)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(
+                                AquaPalette.ocean.topGloss,
+                                AquaPalette.lagoon.topGloss,
+                                AquaPalette.amethyst.topGloss,
                             )
                         )
-                )
-            }
+                    )
+            )
 
             Box(
                 modifier = Modifier
@@ -995,21 +1013,51 @@ fun MediaPosterCard(
                     )
                 }
 
-                // Quality badge top-start
-                Surface(
-                    color = if (item.qualityLabel.contains("4K")) themeSpec.secondary else themeSpec.primary,
-                    shape = badgeShape,
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(6.dp),
-                ) {
-                    Text(
-                        text = item.qualityLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (item.qualityLabel.contains("4K")) ObsidianBlack else Color.White,
-                        fontWeight = FontWeight.ExtraBold,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                    )
+                // Quality badge top-start: ONLY show verified real measured resolution (never fake/guessed server labels)
+                val measuredMap = LocalMeasuredResolutions.current
+                val verifiedQuality = remember(measuredMap, item.id, item.seriesId) {
+                    measuredMap[item.id]
+                        ?: item.seriesId.takeIf { it.isNotBlank() }?.let { measuredMap[it] }
+                }
+                if (!verifiedQuality.isNullOrBlank()) {
+                    val qColors = when {
+                        verifiedQuality.contains("8K", ignoreCase = true) ||
+                            verifiedQuality.contains("4K", ignoreCase = true) -> AquaPalette.amber
+                        verifiedQuality.contains("2K", ignoreCase = true) ||
+                            verifiedQuality.contains("1080", ignoreCase = true) -> AquaPalette.lagoon
+                        else -> AquaPalette.ocean
+                    }
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(6.dp)
+                            .aquaLiquidSurface(
+                                colors = qColors,
+                                shape = RoundedCornerShape(999.dp),
+                                borderWidth = 1.dp,
+                                shadowElevation = 3.dp,
+                                focusedScale = 1f,
+                            ),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.CheckCircle,
+                                contentDescription = null,
+                                tint = qColors.contentColor,
+                                modifier = Modifier.size(11.dp),
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                                text = verifiedQuality,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = qColors.contentColor,
+                                fontWeight = FontWeight.ExtraBold,
+                            )
+                        }
+                    }
                 }
 
                 // Favorite toggle top-end (Aqua droplet button)

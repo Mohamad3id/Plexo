@@ -123,6 +123,9 @@ import com.example.model.RemoteColorButton
 import com.example.model.RemoteColorShortcutsConfig
 import com.example.model.ServerSpeedReport
 import com.example.model.ServerUpdateInterval
+import com.example.ui.components.AquaButton
+import com.example.ui.components.AquaStyle
+import com.example.ui.components.aquaGlassBorder
 import com.example.ui.components.ParentalPinDialog
 import com.example.ui.components.ThemeArtworkBadge
 import com.example.ui.components.tvFocusHighlight
@@ -562,9 +565,9 @@ fun AppSettingsScreen(
                 // Quick Logout & Exit Actions right on Dashboard
                 item(key = "settings_dashboard_session_actions") {
                     Card(
-                        colors = CardDefaults.cardColors(containerColor = MidnightSurface),
-                        border = BorderStroke(1.dp, ErrorRose.copy(alpha = 0.45f)),
-                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color(0xDD072034)),
+                        border = aquaGlassBorder(ErrorRose, width = 1.3.dp, alpha = 0.65f),
+                        shape = RoundedCornerShape(22.dp),
                     ) {
                         Row(
                             modifier = Modifier
@@ -572,33 +575,31 @@ fun AppSettingsScreen(
                                 .padding(14.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            OutlinedButton(
+                            AquaButton(
                                 onClick = onLogout,
-                                border = BorderStroke(1.dp, RoyalGold),
+                                style = AquaStyle.AMBER,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(48.dp)
+                                    .heightIn(min = 48.dp)
                                     .rememberPageFocus("logout_button", restoreDashKey, dashFocusRequester, rememberDashFocus)
-                                    .tvFocusHighlight(RoundedCornerShape(24.dp))
                                     .testTag("logout_button"),
                             ) {
-                                Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, tint = RoyalGold)
+                                Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, tint = Color(0xFF1A1002))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text(strings.logoutButton, color = RoyalGold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(strings.logoutButton, color = Color(0xFF1A1002), fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
-                            Button(
+                            AquaButton(
                                 onClick = onExitApp,
-                                colors = ButtonDefaults.buttonColors(containerColor = ErrorRose),
+                                style = AquaStyle.CORAL,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(48.dp)
+                                    .heightIn(min = 48.dp)
                                     .rememberPageFocus("exit_app_button", restoreDashKey, dashFocusRequester, rememberDashFocus)
-                                    .tvFocusHighlight(RoundedCornerShape(24.dp))
                                     .testTag("exit_app_button"),
                             ) {
                                 Icon(Icons.Default.PowerSettingsNew, contentDescription = null, tint = Color.White)
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text(strings.exitAppButton, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(strings.exitAppButton, color = Color.White, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
@@ -1874,41 +1875,41 @@ fun AppSettingsScreen(
                                     },
                                 )
                             }
-                            OutlinedButton(
+                            AquaButton(
                                 onClick = onTestServerSpeed,
                                 enabled = !serverSpeedReport.isTesting,
-                                border = BorderStroke(1.dp, ElectricSky.copy(alpha = 0.6f)),
+                                style = AquaStyle.SKY,
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                                 modifier = Modifier
                                     .heightIn(min = 48.dp)
-                                    .tvFocusHighlight(RoundedCornerShape(20.dp))
                                     .testTag("test_server_speed_button"),
                             ) {
                                 if (serverSpeedReport.isTesting) {
-                                    CircularProgressIndicator(color = RoyalGold, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                    CircularProgressIndicator(color = Color.White, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                                 } else {
-                                    Icon(Icons.Default.Speed, contentDescription = null, tint = ElectricSky, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Default.Speed, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
                                 }
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text(strings.testSpeedAction, color = ElectricSky, style = MaterialTheme.typography.labelMedium)
+                                Text(strings.testSpeedAction, color = Color.White, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.labelMedium)
                             }
                         }
 
-                        Button(
+                        AquaButton(
                             onClick = onRefreshServerCatalog,
                             enabled = !isRefreshingCatalog,
-                            colors = ButtonDefaults.buttonColors(containerColor = ElevatedSlate),
+                            style = AquaStyle.OCEAN,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(48.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("refresh_server_button"),
                         ) {
                             if (isRefreshingCatalog) {
-                                CircularProgressIndicator(color = RoyalGold, modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                                CircularProgressIndicator(color = Color.White, modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                             } else {
-                                Icon(Icons.Default.Refresh, contentDescription = null, tint = ElectricSky)
+                                Icon(Icons.Default.Refresh, contentDescription = null, tint = Color.White)
                             }
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text(strings.updateServerNowAction, color = TextPrimary, fontWeight = FontWeight.SemiBold)
+                            Text(strings.updateServerNowAction, color = Color.White, fontWeight = FontWeight.ExtraBold)
                         }
 
                         Text(
@@ -1925,7 +1926,7 @@ fun AppSettingsScreen(
                             )
                         }
 
-                        Button(
+                        AquaButton(
                             onClick = {
                                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                                     notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -1933,27 +1934,27 @@ fun AppSettingsScreen(
                                     onCheckNewReleases()
                                 }
                             },
-                            colors = ButtonDefaults.buttonColors(containerColor = ElevatedSlate),
+                            style = AquaStyle.LAGOON,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(48.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("check_notifications_button"),
                         ) {
-                            Icon(Icons.Default.NotificationsActive, contentDescription = null, tint = LiveEmerald)
+                            Icon(Icons.Default.NotificationsActive, contentDescription = null, tint = Color.White)
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text(strings.checkNewReleases, color = TextPrimary)
+                            Text(strings.checkNewReleases, color = Color.White, fontWeight = FontWeight.ExtraBold)
                         }
 
-                        OutlinedButton(
+                        AquaButton(
                             onClick = onClearHistory,
-                            border = BorderStroke(1.dp, BorderSubtle),
+                            style = AquaStyle.FROST,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(48.dp),
+                                .heightIn(min = 48.dp),
                         ) {
-                            Icon(Icons.Default.History, contentDescription = null, tint = TextSecondary)
+                            Icon(Icons.Default.History, contentDescription = null, tint = Color.White)
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text(strings.clearHistory, color = TextSecondary)
+                            Text(strings.clearHistory, color = Color.White, fontWeight = FontWeight.Bold)
                         }
                     }
                 }

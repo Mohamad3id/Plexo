@@ -90,6 +90,8 @@ import com.example.model.CategoryOrderHelper
 import com.example.model.MediaItem
 import com.example.model.MediaType
 import com.example.model.PlexoProfileMode
+import com.example.ui.components.AquaButton
+import com.example.ui.components.AquaStyle
 import com.example.ui.components.tvFocusHighlight
 import com.example.ui.theme.BorderSubtle
 import com.example.ui.theme.ElectricSky
@@ -547,29 +549,27 @@ fun WhoIsWatchingScreen(
                 )
             },
             confirmButton = {
-                Button(
+                AquaButton(
                     onClick = {
                         showExplainDialog = false
                         editingProfile = null
                         showBuilderDialog = true
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = PlexoCrimson, contentColor = Color.White),
+                    style = AquaStyle.OCEAN,
                     modifier = Modifier
                         .heightIn(min = 48.dp)
-                        .tvFocusHighlight(RoundedCornerShape(12.dp))
                         .testTag("custom_mode_explain_confirm"),
                 ) {
-                    Text(strings.customModeExplainConfirm, fontWeight = FontWeight.Bold)
+                    Text(strings.customModeExplainConfirm, color = Color.White, fontWeight = FontWeight.ExtraBold)
                 }
             },
             dismissButton = {
-                TextButton(
+                AquaButton(
                     onClick = { showExplainDialog = false },
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .tvFocusHighlight(RoundedCornerShape(12.dp)),
+                    style = AquaStyle.FROST,
+                    modifier = Modifier.heightIn(min = 48.dp),
                 ) {
-                    Text(strings.cancelLabel, color = TextSecondary)
+                    Text(strings.cancelLabel, color = Color.White, fontWeight = FontWeight.Bold)
                 }
             },
         )
@@ -594,23 +594,24 @@ fun WhoIsWatchingScreen(
                 )
             },
             confirmButton = {
-                Button(
+                AquaButton(
                     onClick = {
                         onDeleteProfile(target.id)
                         pendingDeleteProfile = null
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = ErrorRose, contentColor = Color.White),
+                    style = AquaStyle.CORAL,
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) {
-                    Text(if (strings.isArabic) "حذف" else "Delete", fontWeight = FontWeight.Bold)
+                    Text(if (strings.isArabic) "حذف" else "Delete", color = Color.White, fontWeight = FontWeight.ExtraBold)
                 }
             },
             dismissButton = {
-                TextButton(
+                AquaButton(
                     onClick = { pendingDeleteProfile = null },
+                    style = AquaStyle.FROST,
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) {
-                    Text(strings.cancelLabel, color = TextSecondary)
+                    Text(strings.cancelLabel, color = Color.White, fontWeight = FontWeight.Bold)
                 }
             },
         )

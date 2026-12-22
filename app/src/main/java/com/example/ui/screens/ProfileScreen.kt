@@ -68,6 +68,9 @@ import com.example.data.local.WatchlistItemEntity
 import com.example.localization.PlexoStrings
 import com.example.model.AppLanguage
 import com.example.model.MediaItem
+import com.example.ui.components.AquaButton
+import com.example.ui.components.AquaStyle
+import com.example.ui.components.aquaGlassBorder
 import com.example.ui.components.tvFocusHighlight
 import com.example.ui.state.SimpleListCursorState
 import com.example.ui.state.rememberOneShotFocusRestorer
@@ -343,7 +346,7 @@ fun ProfileScreen(
                         }
                     }
 
-                    Button(
+                    AquaButton(
                         onClick = {
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                                 notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -351,49 +354,48 @@ fun ProfileScreen(
                                 onCheckNewReleases()
                             }
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = ElevatedSlate),
+                        style = AquaStyle.LAGOON,
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("check_notifications_button"),
                     ) {
-                        Icon(Icons.Default.NotificationsActive, contentDescription = null, tint = LiveEmerald)
+                        Icon(Icons.Default.NotificationsActive, contentDescription = null, tint = Color.White)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(strings.checkNewReleases, color = TextPrimary)
+                        Text(strings.checkNewReleases, color = Color.White, fontWeight = FontWeight.ExtraBold)
                     }
 
-                    Button(
+                    AquaButton(
                         onClick = onOpenSettings,
-                        colors = ButtonDefaults.buttonColors(containerColor = PlexoCrimson),
+                        style = AquaStyle.OCEAN,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .rememberPageFocus("profile_open_settings", restoreFocusKey, targetFocusRequester, rememberProfileFocus)
-                            .tvFocusHighlight(RoundedCornerShape(24.dp)),
+                            .rememberPageFocus("profile_open_settings", restoreFocusKey, targetFocusRequester, rememberProfileFocus),
                     ) {
                         Icon(Icons.Default.Settings, contentDescription = null, tint = Color.White)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(strings.appSettingsTitle, color = Color.White)
+                        Text(strings.appSettingsTitle, color = Color.White, fontWeight = FontWeight.ExtraBold)
                     }
 
-                    OutlinedButton(
+                    AquaButton(
                         onClick = onSwitchServer,
-                        border = BorderStroke(1.dp, RoyalGold),
+                        style = AquaStyle.AMBER,
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("switch_server_button"),
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, tint = RoyalGold)
+                        Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, tint = Color(0xFF1A1002))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(strings.logoutButton, color = RoyalGold)
+                        Text(strings.logoutButton, color = Color(0xFF1A1002), fontWeight = FontWeight.ExtraBold)
                     }
 
-                    Button(
+                    AquaButton(
                         onClick = onExitApp,
-                        colors = ButtonDefaults.buttonColors(containerColor = com.example.ui.theme.ErrorRose),
+                        style = AquaStyle.CORAL,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Icon(Icons.Default.PowerSettingsNew, contentDescription = null, tint = Color.White)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(strings.exitAppButton, color = Color.White)
+                        Text(strings.exitAppButton, color = Color.White, fontWeight = FontWeight.ExtraBold)
                     }
                 }
             }
@@ -402,9 +404,9 @@ fun ProfileScreen(
         // Technical Digital Signature Card
         item(key = "technical_signature") {
             Card(
-                colors = CardDefaults.cardColors(containerColor = ElevatedSlate),
-                border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.4f)),
-                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xDD072034)),
+                border = aquaGlassBorder(Color(0xFF3DF5FF), width = 1.3.dp, alpha = 0.72f),
+                shape = RoundedCornerShape(22.dp),
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {

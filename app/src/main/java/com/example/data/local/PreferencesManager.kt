@@ -158,8 +158,8 @@ class PreferencesManager(private val context: Context) {
     }
 
     val appTheme: Flow<PlexoAppTheme> = context.dataStore.data.map { prefs ->
-        val raw = prefs[Keys.APP_THEME] ?: PlexoAppTheme.CRIMSON_CINEMA.name
-        PlexoAppTheme.entries.firstOrNull { it.name == raw } ?: PlexoAppTheme.CRIMSON_CINEMA
+        val raw = prefs[Keys.APP_THEME] ?: PlexoAppTheme.OCEAN_SAPPHIRE.name
+        PlexoAppTheme.entries.firstOrNull { it.name == raw } ?: PlexoAppTheme.OCEAN_SAPPHIRE
     }
 
     val lastLiveChannelId: Flow<String> = context.dataStore.data.map { prefs ->

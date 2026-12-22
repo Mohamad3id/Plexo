@@ -102,6 +102,7 @@ import com.example.ui.components.AquaButton
 import com.example.ui.components.AquaIconButton
 import com.example.ui.components.AquaPalette
 import com.example.ui.components.AquaStyle
+import com.example.ui.components.LocalMeasuredResolutions
 import com.example.ui.components.MediaPosterCard
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.aquaLiquidSurface
@@ -384,17 +385,38 @@ fun MediaDetailScreen(
                             fontWeight = FontWeight.Bold,
                         )
                         Spacer(modifier = Modifier.height(6.dp))
+                        val measuredMap = LocalMeasuredResolutions.current
+                        val verifiedQuality = remember(measuredMap, item.id, item.seriesId) {
+                            measuredMap[item.id]
+                                ?: item.seriesId.takeIf { it.isNotBlank() }?.let { measuredMap[it] }
+                        }
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Surface(color = RoyalGold, shape = RoundedCornerShape(6.dp)) {
-                                Text(
-                                    item.qualityLabel,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = ObsidianBlack,
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                                )
+                            if (!verifiedQuality.isNullOrBlank()) {
+                                val qColors = if (verifiedQuality.contains("4K", true) || verifiedQuality.contains("8K", true)) {
+                                    AquaPalette.amber
+                                } else {
+                                    AquaPalette.lagoon
+                                }
+                                Box(
+                                    modifier = Modifier.aquaLiquidSurface(
+                                        colors = qColors,
+                                        shape = RoundedCornerShape(999.dp),
+                                        borderWidth = 1.dp,
+                                        shadowElevation = 3.dp,
+                                        focusedScale = 1f,
+                                    ),
+                                ) {
+                                    Text(
+                                        text = verifiedQuality,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = qColors.contentColor,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                    )
+                                }
                             }
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Default.Star, contentDescription = null, tint = RoyalGold, modifier = Modifier.size(15.dp))
