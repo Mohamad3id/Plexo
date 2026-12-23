@@ -1250,8 +1250,8 @@ fun PlexoRootApp(
             }
             Scaffold(containerColor = ObsidianBlack) { innerPadding ->
                 val searchCatalog = remember(unlockedVisibleCatalog, searchInitialType) {
-                    if (searchInitialType == MediaType.LIVE) {
-                        unlockedVisibleCatalog.filter { it.type == MediaType.LIVE }
+                    if (searchInitialType != null) {
+                        unlockedVisibleCatalog.filter { it.type == searchInitialType }
                     } else {
                         unlockedVisibleCatalog
                     }
@@ -1267,12 +1267,12 @@ fun PlexoRootApp(
                         catalog = searchCatalog,
                         favoriteIds = favoriteIds,
                         watchedIds = watchedIds,
-                        precomputedIndex = catalogSearchIndex,
+                        precomputedIndex = if (searchInitialType == null) catalogSearchIndex else null,
                         initialTypeFilter = searchInitialType,
                         cursorState = searchCursorState,
                         aiChatState = aiSearchChatState,
-                        onSendAiMessage = viewModel::sendAiSearchMessage,
-                        onRunGuidedSmartSearch = viewModel::runGuidedSmartSearch,
+                        onSendAiMessage = { prompt -> viewModel.sendAiSearchMessage(prompt, searchInitialType) },
+                        onRunGuidedSmartSearch = { prefs -> viewModel.runGuidedSmartSearch(prefs, searchInitialType) },
                         onResetAiChat = viewModel::resetAiSearchChat,
                         voiceSearchTriggerNonce = voiceSearchTriggerNonce,
                         onWarmUpActors = { viewModel.warmUpVodActorsForSearch() },

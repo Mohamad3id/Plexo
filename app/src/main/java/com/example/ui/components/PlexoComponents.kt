@@ -4,9 +4,15 @@ import android.app.UiModeManager
 import android.content.Context
 import android.content.res.Configuration
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -42,6 +48,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
@@ -90,6 +97,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -98,6 +106,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -176,11 +185,12 @@ fun rememberIsTvDevice(): Boolean {
 fun Modifier.tvFocusHighlight(
     shape: Shape? = null,
     borderColor: Color? = null,
-    focusedScale: Float = 1.045f,
+    focusedScale: Float = 1.05f,
+    fillOnFocus: Boolean = true,
 ): Modifier = composed {
     var isFocused by remember { mutableStateOf(false) }
     val resolvedShape = shape ?: MaterialTheme.shapes.medium
-    val resolvedBorder = borderColor ?: LiveEmerald
+    val neon = AquaPalette.neonFocus
     val scale by animateFloatAsState(
         targetValue = if (isFocused) focusedScale else 1.0f,
         animationSpec = spring(
@@ -189,6 +199,21 @@ fun Modifier.tvFocusHighlight(
         ),
         label = "tv_focus_scale",
     )
+    val neonPulse = if (isFocused) {
+        val transition = rememberInfiniteTransition(label = "tv_neon_focus_pulse")
+        val p by transition.animateFloat(
+            initialValue = 0.38f,
+            targetValue = 1.0f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 520, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "tv_neon_focus_alpha",
+        )
+        p
+    } else {
+        0f
+    }
     this
         .graphicsLayer {
             scaleX = scale
@@ -196,14 +221,43 @@ fun Modifier.tvFocusHighlight(
         }
         .onFocusChanged { isFocused = it.isFocused || it.hasFocus }
         .then(
-            if (isFocused) Modifier.border(
-                width = 2.8.dp,
-                brush = Brush.linearGradient(
-                    listOf(Color.White, AquaPalette.ocean.topGloss, resolvedBorder)
-                ),
-                shape = resolvedShape,
-            )
-            else Modifier
+            if (isFocused) {
+                val glowModifier = Modifier.shadow(
+                    elevation = (6f + 6f * neonPulse).dp,
+                    shape = resolvedShape,
+                    ambientColor = neon.midFill.copy(alpha = 0.55f + 0.35f * neonPulse),
+                    spotColor = neon.topGloss.copy(alpha = 0.65f + 0.35f * neonPulse),
+                )
+                val fillModifier = if (fillOnFocus) {
+                    Modifier.background(
+                        brush = Brush.verticalGradient(
+                            listOf(
+                                neon.topGloss.copy(alpha = 0.24f + 0.22f * neonPulse),
+                                neon.midFill.copy(alpha = 0.28f + 0.24f * neonPulse),
+                                neon.bottomDepth.copy(alpha = 0.22f + 0.16f * neonPulse),
+                            )
+                        ),
+                        shape = resolvedShape,
+                    )
+                } else {
+                    Modifier
+                }
+                glowModifier
+                    .then(fillModifier)
+                    .border(
+                        width = (2.6f + 1.0f * neonPulse).dp,
+                        brush = Brush.linearGradient(
+                            listOf(
+                                lerp(neon.midFill, Color.White, 0.35f + 0.65f * neonPulse),
+                                neon.midFill.copy(alpha = 0.78f + 0.22f * neonPulse),
+                                neon.bottomGlow.copy(alpha = 0.68f + 0.32f * neonPulse),
+                            )
+                        ),
+                        shape = resolvedShape,
+                    )
+            } else {
+                Modifier
+            }
         )
 }
 
@@ -526,9 +580,9 @@ fun PlexoTopBar(
             val showStackedCenteredNav = hasNavTabs && !canCenterInlineNav
             val barHorizontalPadding = if (maxWidth < 540.dp) 8.dp else 12.dp
             val inlineNavReserve = when {
-                maxWidth >= 1080.dp -> 152.dp
-                maxWidth >= 880.dp -> 136.dp
-                else -> 118.dp
+                maxWidth >= 1080.dp -> 196.dp
+                maxWidth >= 880.dp -> 180.dp
+                else -> 164.dp
             }
 
             Column(modifier = Modifier.fillMaxWidth()) {
@@ -590,58 +644,76 @@ fun PlexoTopBar(
                         )
                     }
 
-                    // Single open/close glossy aqua toggle button holding all top-bar utility actions
-                    val toggleShape = RoundedCornerShape(999.dp)
-                    val toggleAqua = if (actionsExpanded) {
-                        AquaPalette.spec(AquaStyle.CORAL)
-                    } else {
-                        AquaPalette.spec(AquaStyle.OCEAN)
-                    }
+                    // Dedicated always-visible Smart Search icon + actions toggle on End
                     Row(
-                        modifier = Modifier
-                            .align(Alignment.CenterEnd)
-                            .heightIn(min = 48.dp)
-                            .aquaLiquidSurface(
-                                colors = toggleAqua,
-                                shape = toggleShape,
-                                borderWidth = 1.4.dp,
-                                shadowElevation = 6.dp,
-                            )
-                            .clickable { actionsExpanded = !actionsExpanded }
-                            .padding(horizontal = 12.dp, vertical = 7.dp)
-                            .testTag("topbar_actions_toggle_button"),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.align(Alignment.CenterEnd),
                     ) {
-                        if (unreadNotifications > 0 && !actionsExpanded) {
-                            BadgedBox(
-                                badge = {
-                                    Badge(containerColor = Color(0xFFFF246E)) {
-                                        Text(unreadNotifications.toString(), color = Color.White)
-                                    }
-                                },
-                            ) {
+                        AquaIconButton(
+                            onClick = {
+                                actionsExpanded = false
+                                onOpenSearch()
+                            },
+                            icon = Icons.Default.AutoAwesome,
+                            contentDescription = strings.smartSearchShortLabel,
+                            style = AquaStyle.AMBER,
+                            visualSize = 42.dp,
+                            iconSize = 21.dp,
+                            modifier = Modifier.testTag("topbar_smart_search_button"),
+                        )
+
+                        val toggleShape = RoundedCornerShape(999.dp)
+                        val toggleAqua = if (actionsExpanded) {
+                            AquaPalette.spec(AquaStyle.CORAL)
+                        } else {
+                            AquaPalette.spec(AquaStyle.OCEAN)
+                        }
+                        Row(
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .aquaLiquidSurface(
+                                    colors = toggleAqua,
+                                    shape = toggleShape,
+                                    borderWidth = 1.4.dp,
+                                    shadowElevation = 6.dp,
+                                )
+                                .clickable { actionsExpanded = !actionsExpanded }
+                                .padding(horizontal = 12.dp, vertical = 7.dp)
+                                .testTag("topbar_actions_toggle_button"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            if (unreadNotifications > 0 && !actionsExpanded) {
+                                BadgedBox(
+                                    badge = {
+                                        Badge(containerColor = Color(0xFFFF246E)) {
+                                            Text(unreadNotifications.toString(), color = Color.White)
+                                        }
+                                    },
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Apps,
+                                        contentDescription = strings.topBarMenuOpenDesc,
+                                        tint = toggleAqua.contentColor,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            } else {
                                 Icon(
-                                    imageVector = Icons.Default.Apps,
-                                    contentDescription = strings.topBarMenuOpenDesc,
+                                    imageVector = if (actionsExpanded) Icons.Default.Close else Icons.Default.Apps,
+                                    contentDescription = if (actionsExpanded) strings.topBarMenuCloseDesc else strings.topBarMenuOpenDesc,
                                     tint = toggleAqua.contentColor,
                                     modifier = Modifier.size(20.dp),
                                 )
                             }
-                        } else {
                             Icon(
-                                imageVector = if (actionsExpanded) Icons.Default.Close else Icons.Default.Apps,
-                                contentDescription = if (actionsExpanded) strings.topBarMenuCloseDesc else strings.topBarMenuOpenDesc,
+                                imageVector = if (actionsExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                                contentDescription = null,
                                 tint = toggleAqua.contentColor,
-                                modifier = Modifier.size(20.dp),
+                                modifier = Modifier.size(18.dp),
                             )
                         }
-                        Icon(
-                            imageVector = if (actionsExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                            contentDescription = null,
-                            tint = toggleAqua.contentColor,
-                            modifier = Modifier.size(18.dp),
-                        )
                     }
                 }
 
@@ -731,9 +803,9 @@ fun PlexoTopBar(
                     }
 
                     TopBarMenuActionPill(
-                        icon = Icons.Default.Search,
-                        label = strings.navSearch,
-                        tint = TextPrimary,
+                        icon = Icons.Default.AutoAwesome,
+                        label = strings.smartSearchShortLabel,
+                        tint = RoyalGold,
                         iconStyle = iconStyle,
                         testTag = "nav_search",
                         onClick = {
@@ -945,7 +1017,7 @@ fun MediaPosterCard(
                     onFocused?.invoke()
                 }
             }
-            .tvFocusHighlight(cardShape, borderColor = themeSpec.emerald, focusedScale = 1.04f)
+            .tvFocusHighlight(cardShape, borderColor = themeSpec.emerald, focusedScale = 1.04f, fillOnFocus = false)
             .clickable(onClick = onClick)
             .testTag("media_card_${item.id}"),
         shape = cardShape,

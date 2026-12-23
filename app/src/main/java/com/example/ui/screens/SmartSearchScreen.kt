@@ -166,24 +166,29 @@ fun SmartSearchScreen(
     }
 
     val isChannelsOnly = initialTypeFilter == MediaType.LIVE
+    val isMoviesOnly = initialTypeFilter == MediaType.MOVIE
+    val isSeriesOnly = initialTypeFilter == MediaType.SERIES
+    val isTypeLocked = initialTypeFilter != null
     val query = cursorState.query
     var voiceStatusMessage by remember { mutableStateOf<String?>(null) }
     var isListeningVoice by remember { mutableStateOf(false) }
     val searchByPeople = if (isChannelsOnly) false else cursorState.searchByPeople
-    val selectedMediaTypeFilter = if (isChannelsOnly) MediaType.LIVE else cursorState.selectedMediaTypeFilter
+    val selectedMediaTypeFilter = initialTypeFilter ?: cursorState.selectedMediaTypeFilter
     val selectedOrigin = if (isChannelsOnly) OriginRegion.ALL else cursorState.selectedOrigin
     val selectedGenre = if (isChannelsOnly) "ALL" else cursorState.selectedGenre
     val selectedYearFilter = if (isChannelsOnly) "ALL" else cursorState.selectedYearFilter
     val minRating = if (isChannelsOnly) 0.0 else cursorState.minRating
-    val isAiModeActive = !isChannelsOnly && cursorState.useAiChatMode
+    val isAiModeActive = !isTypeLocked && cursorState.useAiChatMode
     var showUnifiedFilterModal by remember { mutableStateOf(false) }
+    var showAiFilterPanel by remember { mutableStateOf(false) }
+    var aiActiveFilterCount by remember { mutableStateOf(0) }
     var showOpenKeyboard by remember { mutableStateOf(false) }
 
-    LaunchedEffect(isChannelsOnly) {
-        if (isChannelsOnly) {
-            cursorState.useAiChatMode = false
+    LaunchedEffect(initialTypeFilter) {
+        cursorState.selectedMediaTypeFilter = initialTypeFilter
+        cursorState.useAiChatMode = initialTypeFilter == null
+        if (initialTypeFilter == MediaType.LIVE) {
             cursorState.searchByPeople = false
-            cursorState.selectedMediaTypeFilter = MediaType.LIVE
         }
     }
 
@@ -296,7 +301,7 @@ fun SmartSearchScreen(
         if (!canResolve) {
             showOpenKeyboard = true
             voiceStatusMessage = if (strings.isArabic) {
-                "جهاز التلفاز لا يحتوي على خدمة البحث الصوتي؛ تم فتح لوحة المفاتيح للبحث السريع."
+                "جهاز التلفاز لا يحتوي على خدمة البحث الصوتي؛ تم فتح لوحة المفاتيح للبحث."
             } else {
                 "Voice search service not installed on this device; keyboard opened instead."
             }
@@ -566,9 +571,9 @@ fun SmartSearchScreen(
         }
     }
 
-    val activeFilterCount = remember(selectedMediaTypeFilter, selectedOrigin, selectedGenre, selectedYearFilter, minRating) {
+    val activeFilterCount = remember(isTypeLocked, selectedMediaTypeFilter, selectedOrigin, selectedGenre, selectedYearFilter, minRating) {
         var c = 0
-        if (selectedMediaTypeFilter != null) c++
+        if (!isTypeLocked && selectedMediaTypeFilter != null) c++
         if (selectedOrigin != OriginRegion.ALL) c++
         if (selectedGenre != "ALL") c++
         if (selectedYearFilter != "ALL") c++
@@ -606,114 +611,102 @@ fun SmartSearchScreen(
                 )
             }
 
-            if (isChannelsOnly) {
-                Surface(
-                    color = ElectricSky.copy(alpha = 0.16f),
-                    border = BorderStroke(1.dp, ElectricSky.copy(alpha = 0.55f)),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("channel_search_only_badge"),
-                ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    ) {
-                        Text(
-                            text = strings.channelSearchOnlyTitle,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = ElectricSky,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                        )
-                    }
+            val headerLabel: String
+            val badgeAccent: Color
+            val headerIcon: androidx.compose.ui.graphics.vector.ImageVector
+            val headerTag: String
+            when {
+                isChannelsOnly -> {
+                    headerLabel = strings.channelSearchOnlyTitle
+                    badgeAccent = ElectricSky
+                    headerIcon = Icons.Default.Search
+                    headerTag = "channel_search_only_badge"
                 }
-            } else {
-                FilterChip(
-                    selected = isAiModeActive,
-                    onClick = {
-                        cursorState.useAiChatMode = true
-                        showOpenKeyboard = false
-                    },
-                    label = {
-                        Text(
-                            text = strings.aiSearchModeTab,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            fontWeight = if (isAiModeActive) FontWeight.Bold else FontWeight.Medium,
-                        )
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Default.AutoAwesome,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                            tint = if (isAiModeActive) ObsidianBlack else RoyalGold,
-                        )
-                    },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = RoyalGold,
-                        selectedLabelColor = ObsidianBlack,
-                        containerColor = ElevatedSlate,
-                        labelColor = TextSecondary,
-                    ),
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .tvFocusHighlight(RoundedCornerShape(12.dp))
-                        .testTag("search_mode_ai"),
-                )
-
-                FilterChip(
-                    selected = !isAiModeActive,
-                    onClick = {
-                        cursorState.useAiChatMode = false
-                        showOpenKeyboard = false
-                    },
-                    label = {
-                        Text(
-                            text = strings.classicSearchModeTab,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            fontWeight = if (!isAiModeActive) FontWeight.Bold else FontWeight.Medium,
-                        )
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Default.Search,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                            tint = if (!isAiModeActive) Color.White else TextSecondary,
-                        )
-                    },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = PlexoCrimson,
-                        selectedLabelColor = Color.White,
-                        containerColor = ElevatedSlate,
-                        labelColor = TextSecondary,
-                    ),
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .tvFocusHighlight(RoundedCornerShape(12.dp))
-                        .testTag("search_mode_classic"),
-                )
+                isMoviesOnly -> {
+                    headerLabel = strings.moviesSearchOnlyTitle
+                    badgeAccent = PlexoCrimson
+                    headerIcon = Icons.Default.Search
+                    headerTag = "movies_search_only_badge"
+                }
+                isSeriesOnly -> {
+                    headerLabel = strings.seriesSearchOnlyTitle
+                    badgeAccent = RoyalGold
+                    headerIcon = Icons.Default.Search
+                    headerTag = "series_search_only_badge"
+                }
+                else -> {
+                    headerLabel = strings.smartSearchShortLabel
+                    badgeAccent = RoyalGold
+                    headerIcon = Icons.Default.AutoAwesome
+                    headerTag = "smart_search_title_badge"
+                }
+            }
+            Surface(
+                color = badgeAccent.copy(alpha = 0.16f),
+                border = BorderStroke(1.dp, badgeAccent.copy(alpha = 0.6f)),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag(headerTag),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                ) {
+                    Icon(
+                        imageVector = headerIcon,
+                        contentDescription = null,
+                        tint = badgeAccent,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = headerLabel,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = badgeAccent,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.weight(1f))
 
-            if (isAiModeActive && aiChatState.messages.isNotEmpty()) {
+            if (isAiModeActive) {
+                if (aiChatState.messages.isNotEmpty()) {
+                    AquaButton(
+                        onClick = onResetAiChat,
+                        style = AquaStyle.AMBER,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("ai_search_reset_button"),
+                    ) {
+                        Icon(Icons.Default.Refresh, contentDescription = strings.aiSearchResetChat, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(strings.aiSearchResetChat, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                    }
+                }
                 AquaButton(
-                    onClick = onResetAiChat,
-                    style = AquaStyle.AMBER,
+                    onClick = { showAiFilterPanel = !showAiFilterPanel },
+                    style = if (showAiFilterPanel || aiActiveFilterCount > 0) AquaStyle.CORAL else AquaStyle.LAGOON,
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                     modifier = Modifier
                         .heightIn(min = 48.dp)
-                        .testTag("ai_search_reset_button"),
+                        .rememberPageFocus("smart_filter_toggle", restoreFocusKey, targetFocusRequester, rememberSearchFocus)
+                        .testTag("smart_search_filter_toggle_button"),
                 ) {
-                    Icon(Icons.Default.Refresh, contentDescription = strings.aiSearchResetChat, tint = Color(0xFF1A1002), modifier = Modifier.size(18.dp))
+                    Icon(Icons.Default.FilterList, contentDescription = strings.filterToggleLabel, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(strings.aiSearchResetChat, color = Color(0xFF1A1002), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                    Text(
+                        text = if (aiActiveFilterCount > 0) "${strings.filterToggleLabel} ($aiActiveFilterCount)" else strings.filterToggleLabel,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                    )
                 }
-            } else if (!isChannelsOnly && !isAiModeActive && !searchByPeople) {
+            } else if (!isChannelsOnly && !searchByPeople) {
                 AquaButton(
                     onClick = { showUnifiedFilterModal = true },
                     style = if (activeFilterCount > 0) AquaStyle.CORAL else AquaStyle.LAGOON,
@@ -723,13 +716,12 @@ fun SmartSearchScreen(
                         .rememberPageFocus("search_filter_btn", restoreFocusKey, targetFocusRequester, rememberSearchFocus)
                         .testTag("search_unified_filter_button"),
                 ) {
-                    Icon(Icons.Default.FilterList, contentDescription = strings.filterButtonLabel, tint = Color.White, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Default.FilterList, contentDescription = strings.filterToggleLabel, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = if (activeFilterCount > 0) "${strings.filterButtonLabel} ($activeFilterCount)" else strings.filterButtonLabel,
+                        text = if (activeFilterCount > 0) "${strings.filterToggleLabel} ($activeFilterCount)" else strings.filterToggleLabel,
                         style = MaterialTheme.typography.labelLarge,
-                        color = TextPrimary,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.ExtraBold,
                         maxLines = 1,
                     )
                 }
@@ -748,14 +740,19 @@ fun SmartSearchScreen(
                 voiceStatusMessage = voiceStatusMessage,
                 onLaunchVoice = launchVoiceSearch,
                 chatListState = cursorState.chatListState,
+                showGuidedPanel = showAiFilterPanel,
+                onCloseGuidedPanel = { showAiFilterPanel = false },
+                onActiveFilterCountChanged = { aiActiveFilterCount = it },
                 onSendPrompt = { prompt ->
                     cursorState.aiInputDraft = ""
                     showOpenKeyboard = false
+                    showAiFilterPanel = false
                     onSendAiMessage(prompt)
                 },
                 onRunGuidedSearch = { prefs ->
                     cursorState.aiInputDraft = ""
                     showOpenKeyboard = false
+                    showAiFilterPanel = false
                     onRunGuidedSmartSearch(prefs)
                 },
                 onSelectCatalogItem = { item ->
@@ -763,10 +760,7 @@ fun SmartSearchScreen(
                     else onSelectMedia(item.id)
                 },
                 onFallbackSearchServer = { titleQuery ->
-                    cursorState.query = titleQuery
-                    cursorState.searchByPeople = false
-                    cursorState.selectedMediaTypeFilter = null
-                    cursorState.useAiChatMode = false
+                    onSendAiMessage(titleQuery)
                 },
                 modifier = Modifier.weight(1f),
             )
@@ -779,10 +773,16 @@ fun SmartSearchScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            val searchHint = when {
+                isChannelsOnly -> strings.channelSearchOnlyHint
+                isMoviesOnly -> strings.moviesSearchOnlyHint
+                isSeriesOnly -> strings.seriesSearchOnlyHint
+                else -> strings.smartSearchHint
+            }
             TvOkTextField(
                 value = query,
                 onValueChange = { cursorState.query = it },
-                label = if (isChannelsOnly) strings.channelSearchOnlyHint else strings.smartSearchHint,
+                label = searchHint,
                 strings = strings,
                 leadingIcon = Icons.Default.Search,
                 isTargetActive = showOpenKeyboard,
@@ -853,85 +853,7 @@ fun SmartSearchScreen(
             )
         }
 
-        // Single Slim Row: Scope Pills (All / Movies / Series / Live) + Titles/People Toggle (hidden when locked to Live Channels)
-        if (!isChannelsOnly) {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("smart_search_type_chips"),
-            ) {
-                val scopes = listOf(
-                    null to strings.allLabel,
-                    MediaType.MOVIE to strings.moviesSection,
-                    MediaType.SERIES to strings.seriesSection,
-                    MediaType.LIVE to strings.liveChannelsNow,
-                )
-                items(scopes) { (scopeType, scopeLabel) ->
-                    val selected = selectedMediaTypeFilter == scopeType
-                    val scopeKey = "search_type_${scopeType?.name ?: "ALL"}"
-                    FilterChip(
-                        selected = selected,
-                        onClick = { cursorState.selectedMediaTypeFilter = scopeType },
-                        label = {
-                            Text(
-                                text = scopeLabel,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = PlexoCrimson,
-                            selectedLabelColor = Color.White,
-                            containerColor = ElevatedSlate,
-                            labelColor = TextSecondary,
-                        ),
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .rememberPageFocus(scopeKey, restoreFocusKey, targetFocusRequester, rememberSearchFocus)
-                            .tvFocusHighlight(RoundedCornerShape(10.dp)),
-                    )
-                }
-                item {
-                    FilterChip(
-                        selected = !searchByPeople,
-                        onClick = { cursorState.searchByPeople = false },
-                        label = { Text(strings.searchByTitles) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = PlexoCrimson.copy(alpha = 0.85f),
-                            selectedLabelColor = Color.White,
-                            containerColor = ElevatedSlate,
-                            labelColor = TextSecondary,
-                        ),
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .rememberPageFocus("search_titles_tab", restoreFocusKey, targetFocusRequester, rememberSearchFocus)
-                            .tvFocusHighlight(RoundedCornerShape(10.dp)),
-                    )
-                }
-                item {
-                    FilterChip(
-                        selected = searchByPeople,
-                        onClick = { cursorState.searchByPeople = true },
-                        label = { Text(strings.searchByPeople) },
-                        leadingIcon = { Icon(Icons.Default.Person, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = RoyalGold,
-                            selectedLabelColor = ObsidianBlack,
-                            containerColor = ElevatedSlate,
-                            labelColor = TextSecondary,
-                        ),
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .rememberPageFocus("search_people_tab", restoreFocusKey, targetFocusRequester, rememberSearchFocus)
-                            .tvFocusHighlight(RoundedCornerShape(10.dp))
-                            .testTag("search_people_tab"),
-                    )
-                }
-            }
-        }
-
+        // Filters are intentionally tucked inside the top-bar Filter button to keep the search view clean.
         // Open Virtual Keyboard Panel (for TV Remotes & non-voice search fallback)
         AnimatedVisibility(visible = showOpenKeyboard) {
             Column(
@@ -1109,8 +1031,14 @@ fun SmartSearchScreen(
                         .padding(24.dp),
                     contentAlignment = Alignment.Center,
                 ) {
+                    val emptyText = when {
+                        isChannelsOnly -> strings.channelSearchEmpty
+                        isMoviesOnly -> strings.smartSearchEmptyMovies
+                        isSeriesOnly -> strings.smartSearchEmptySeries
+                        else -> strings.noSearchResultsFound
+                    }
                     Text(
-                        text = if (isChannelsOnly) strings.channelSearchEmpty else strings.noSearchResultsFound,
+                        text = emptyText,
                         style = MaterialTheme.typography.titleMedium,
                         color = TextSecondary,
                     )
@@ -1221,9 +1149,9 @@ fun SmartSearchScreen(
     if (showUnifiedFilterModal && !isChannelsOnly) {
         UnifiedFilterModal(
             strings = strings,
-            showMediaTypeFilter = true,
+            showMediaTypeFilter = !isTypeLocked,
             selectedMediaType = selectedMediaTypeFilter,
-            onSelectMediaType = { cursorState.selectedMediaTypeFilter = it },
+            onSelectMediaType = { if (!isTypeLocked) cursorState.selectedMediaTypeFilter = it },
             selectedOrigin = selectedOrigin,
             onSelectOrigin = { cursorState.selectedOrigin = it },
             selectedGenre = selectedGenre,
@@ -1241,7 +1169,7 @@ fun SmartSearchScreen(
             sortMode = CatalogSortMode.SERVER_ORDER,
             onSelectSortMode = {},
             onResetAll = {
-                cursorState.selectedMediaTypeFilter = null
+                cursorState.selectedMediaTypeFilter = initialTypeFilter
                 cursorState.selectedOrigin = OriginRegion.ALL
                 cursorState.selectedGenre = "ALL"
                 cursorState.selectedYearFilter = "ALL"
@@ -1265,6 +1193,9 @@ private fun GeminiAiSearchConversationPane(
     voiceStatusMessage: String?,
     onLaunchVoice: () -> Unit,
     chatListState: androidx.compose.foundation.lazy.LazyListState,
+    showGuidedPanel: Boolean,
+    onCloseGuidedPanel: () -> Unit,
+    onActiveFilterCountChanged: (Int) -> Unit,
     onSendPrompt: (String) -> Unit,
     onRunGuidedSearch: (SmartSearchPreferences) -> Unit,
     onSelectCatalogItem: (MediaItem) -> Unit,
@@ -1276,7 +1207,19 @@ private fun GeminiAiSearchConversationPane(
     var guidedGenre by remember { mutableStateOf("ALL") }
     var guidedAudio by remember { mutableStateOf(SmartAudioPreference.ANY) }
     var guidedEra by remember { mutableStateOf(SmartEraPreference.ANY) }
-    var showGuidedPanel by remember { mutableStateOf(true) }
+
+    val activeFilterCount = remember(guidedType, guidedOrigin, guidedGenre, guidedAudio, guidedEra) {
+        var c = 0
+        if (guidedType != null) c++
+        if (guidedOrigin != OriginRegion.ALL) c++
+        if (guidedGenre != "ALL") c++
+        if (guidedAudio != SmartAudioPreference.ANY) c++
+        if (guidedEra != SmartEraPreference.ANY) c++
+        c
+    }
+    LaunchedEffect(activeFilterCount) {
+        onActiveFilterCountChanged(activeFilterCount)
+    }
 
     val anyLabel = if (strings.isArabic) "لا يهم" else "Any"
     val currentGuidedPrefs = remember(guidedType, guidedOrigin, guidedGenre, guidedAudio, guidedEra) {
@@ -1290,7 +1233,7 @@ private fun GeminiAiSearchConversationPane(
     }
 
     LaunchedEffect(aiChatState.messages.size, aiChatState.isLoading, aiChatState.errorMessage) {
-        val total = 1 + aiChatState.messages.size +
+        val total = (if (showGuidedPanel) 1 else 0) + aiChatState.messages.size +
             (if (aiChatState.isLoading) 1 else 0) +
             (if (!aiChatState.errorMessage.isNullOrBlank()) 1 else 0)
         if (aiChatState.messages.isNotEmpty() && total > 1) {
@@ -1326,74 +1269,70 @@ private fun GeminiAiSearchConversationPane(
                 .fillMaxWidth()
                 .testTag("ai_chat_messages_list"),
         ) {
-            item(key = "ai_guided_wizard") {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = ElevatedSlate),
-                    border = BorderStroke(1.2.dp, RoyalGold.copy(alpha = 0.55f)),
-                    shape = RoundedCornerShape(18.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("smart_guided_wizard_card"),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+            if (showGuidedPanel) {
+                item(key = "ai_guided_wizard") {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = ElevatedSlate),
+                        border = BorderStroke(1.2.dp, RoyalGold.copy(alpha = 0.55f)),
+                        shape = RoundedCornerShape(18.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("smart_guided_wizard_card"),
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.fillMaxWidth(),
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(CircleShape)
-                                    .background(RoyalGold.copy(alpha = 0.18f)),
-                                contentAlignment = Alignment.Center,
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.AutoAwesome,
-                                    contentDescription = strings.aiSearchWelcomeTitle,
-                                    tint = RoyalGold,
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(CircleShape)
+                                        .background(RoyalGold.copy(alpha = 0.18f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.AutoAwesome,
+                                        contentDescription = strings.aiSearchWelcomeTitle,
+                                        tint = RoyalGold,
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (strings.isArabic) "فلتر البحث الذكي" else "Smart Search Filters",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = RoyalGold,
+                                        fontWeight = FontWeight.ExtraBold,
+                                    )
+                                    Text(
+                                        text = currentGuidedPrefs.toReadableSummary(strings.isArabic),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = TextSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                OutlinedButton(
+                                    onClick = onCloseGuidedPanel,
+                                    border = BorderStroke(1.dp, BorderSubtle),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .tvFocusHighlight(RoundedCornerShape(10.dp))
+                                        .testTag("smart_guided_toggle_btn"),
+                                ) {
+                                    Text(
+                                        text = if (strings.isArabic) "إخفاء" else "Hide",
+                                        color = RoyalGold,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
                             }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = if (strings.isArabic) "تحديد ذكي سريع للمشاهدة" else "Fast Guided Movie Finder",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = RoyalGold,
-                                    fontWeight = FontWeight.ExtraBold,
-                                )
-                                Text(
-                                    text = currentGuidedPrefs.toReadableSummary(strings.isArabic),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = TextSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            OutlinedButton(
-                                onClick = { showGuidedPanel = !showGuidedPanel },
-                                border = BorderStroke(1.dp, BorderSubtle),
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .tvFocusHighlight(RoundedCornerShape(10.dp))
-                                    .testTag("smart_guided_toggle_btn"),
-                            ) {
-                                Text(
-                                    text = if (showGuidedPanel) {
-                                        if (strings.isArabic) "إخفاء" else "Hide"
-                                    } else {
-                                        if (strings.isArabic) "تعديل" else "Edit"
-                                    },
-                                    color = RoyalGold,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                            }
-                        }
 
-                        AnimatedVisibility(visible = showGuidedPanel) {
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 @Composable
                                 fun GuidedRow(
@@ -1522,7 +1461,7 @@ private fun GeminiAiSearchConversationPane(
                                     Button(
                                         onClick = {
                                             onRunGuidedSearch(currentGuidedPrefs)
-                                            showGuidedPanel = false
+                                            onCloseGuidedPanel()
                                         },
                                         enabled = !aiChatState.isLoading,
                                         colors = ButtonDefaults.buttonColors(
@@ -1589,6 +1528,75 @@ private fun GeminiAiSearchConversationPane(
                                                     )
                                                 }
                                             }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (!showGuidedPanel && aiChatState.messages.isEmpty()) {
+                item(key = "ai_empty_welcome") {
+                    Surface(
+                        color = ElevatedSlate.copy(alpha = 0.78f),
+                        border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.42f)),
+                        shape = RoundedCornerShape(18.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("smart_search_welcome_card"),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = RoyalGold,
+                                    modifier = Modifier.size(26.dp),
+                                )
+                                Text(
+                                    text = strings.aiSearchWelcomeTitle,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = RoyalGold,
+                                    fontWeight = FontWeight.ExtraBold,
+                                )
+                            }
+                            Text(
+                                text = strings.aiSearchWelcomeSubtitle,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = TextSecondary,
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                starterPrompts.forEachIndexed { idx, promptText ->
+                                    Surface(
+                                        onClick = { onSendPrompt(promptText) },
+                                        color = MidnightSurface,
+                                        border = BorderStroke(1.dp, BorderSubtle),
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .tvFocusHighlight(RoundedCornerShape(12.dp), borderColor = RoyalGold)
+                                            .testTag("ai_starter_prompt_$idx"),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                            contentAlignment = Alignment.CenterStart,
+                                        ) {
+                                            Text(
+                                                text = promptText,
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = TextPrimary,
+                                            )
                                         }
                                     }
                                 }

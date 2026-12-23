@@ -446,8 +446,15 @@ class PlexoStrings(
     val screensaverWakeHint: String = if (isArabic) "اضغط أي زر في الريموت أو المس الشاشة للمتابعة" else "Press any remote key or tap screen to continue"
 
     // Smart Server Assistant Search chat
+    val smartSearchShortLabel: String = if (isArabic) "البحث الذكي" else "Smart Search"
+    val filterToggleLabel: String = if (isArabic) "فلتر" else "Filter"
+    val moviesSearchOnlyTitle: String = if (isArabic) "🎬 بحث في الأفلام فقط" else "🎬 Movies Search Only"
+    val moviesSearchOnlyHint: String = if (isArabic) "ابحث باسم فيلم أو ممثل أو نوع..." else "Search movie title, actor, or genre..."
+    val seriesSearchOnlyTitle: String = if (isArabic) "📺 بحث في المسلسلات فقط" else "📺 Series Search Only"
+    val seriesSearchOnlyHint: String = if (isArabic) "ابحث باسم مسلسل أو ممثل أو نوع..." else "Search series title, actor, or genre..."
+    val smartSearchEmptyMovies: String = if (isArabic) "لا توجد أفلام مطابقة لبحثك." else "No matching movies found."
+    val smartSearchEmptySeries: String = if (isArabic) "لا توجد مسلسلات مطابقة لبحثك." else "No matching series found."
     val aiSearchModeTab: String = if (isArabic) "✨ البحث الذكي بالسيرفر" else "✨ Smart Server Search"
-    val classicSearchModeTab: String = if (isArabic) "🔍 البحث السريع" else "🔍 Quick Search"
     val aiSearchWelcomeTitle: String = if (isArabic) "🤖 المساعد الذكي لمكتبة السيرفر" else "🤖 Plexo Smart Server Assistant"
     val aiSearchWelcomeSubtitle: String = if (isArabic) "اكتب ما تبحث عنه بالعربية أو الإنكليزية (ممثل، نوع، تقييم، أو اسم عمل) وسأجلب لك النتائج الحقيقية المتوفرة للتشغيل فوراً من السيرفر!" else "Ask in Arabic or English by actor, genre, rating, or title and get instant playable results directly from your connected server!"
     val aiSearchInputHint: String = if (isArabic) "اسأل مثلاً: فيلم أكشن تقييمه فوق 8 أو أفلام توم كروز..." else "Ask: e.g. Action movie rated above 8 or Tom Cruise movies..."

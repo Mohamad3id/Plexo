@@ -1,8 +1,14 @@
 package com.example.ui.components
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
@@ -136,6 +142,14 @@ object AquaPalette {
         bottomGlow = Color(0x4438BDF8),
         contentColor = Color(0xFFF0FBFF),
     )
+    val neonFocus = AquaColorSpec(
+        topGloss = Color(0xFFA6FFCB),
+        midFill = Color(0xFF39FF14),
+        bottomDepth = Color(0xFF00B84C),
+        rimLight = Color(0xFFE3FFF0),
+        bottomGlow = Color(0xFF00FF7F),
+        contentColor = Color(0xFF03180A),
+    )
 
     fun spec(style: AquaStyle): AquaColorSpec = when (style) {
         AquaStyle.OCEAN -> ocean
@@ -183,7 +197,8 @@ fun Modifier.aquaLiquidSurface(
     shape: Shape = RoundedCornerShape(999.dp),
     borderWidth: Dp = 1.3.dp,
     shadowElevation: Dp = 6.dp,
-    focusedScale: Float = 1.045f,
+    focusedScale: Float = 1.055f,
+    onFocusedChanged: ((Boolean) -> Unit)? = null,
 ): Modifier = composed {
     var isFocused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
@@ -194,38 +209,67 @@ fun Modifier.aquaLiquidSurface(
         ),
         label = "aqua_focus_scale",
     )
+    val neonPulse = if (isFocused) {
+        val transition = rememberInfiniteTransition(label = "aqua_neon_pulse")
+        val p by transition.animateFloat(
+            initialValue = 0.42f,
+            targetValue = 1.0f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 520, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "aqua_neon_pulse_alpha",
+        )
+        p
+    } else {
+        0f
+    }
+    val neon = AquaPalette.neonFocus
+    val activeTop = if (isFocused) lerp(neon.midFill, neon.topGloss, 0.35f + 0.55f * neonPulse) else colors.topGloss
+    val activeMid = if (isFocused) lerp(neon.bottomDepth, neon.midFill, 0.58f + 0.42f * neonPulse) else colors.midFill
+    val activeBottom = if (isFocused) lerp(Color(0xFF008A38), neon.bottomDepth, 0.5f + 0.5f * neonPulse) else colors.bottomDepth
+    val activeRim = if (isFocused) lerp(neon.midFill, Color.White, 0.35f + 0.65f * neonPulse) else colors.rimLight.copy(alpha = 0.92f)
+    val activeGlow = if (isFocused) lerp(neon.bottomGlow, neon.topGloss, neonPulse) else colors.bottomGlow
+
     this
         .graphicsLayer {
             scaleX = scale
             scaleY = scale
         }
-        .onFocusChanged { isFocused = it.isFocused || it.hasFocus }
+        .onFocusChanged {
+            val focusedNow = it.isFocused || it.hasFocus
+            if (isFocused != focusedNow) {
+                isFocused = focusedNow
+                onFocusedChanged?.invoke(focusedNow)
+            }
+        }
         .shadow(
-            elevation = if (isFocused) shadowElevation + 4.dp else shadowElevation,
+            elevation = if (isFocused) shadowElevation + (5f + 6f * neonPulse).dp else shadowElevation,
             shape = shape,
-            ambientColor = colors.midFill.copy(alpha = 0.65f),
-            spotColor = colors.topGloss.copy(alpha = 0.72f),
+            ambientColor = if (isFocused) neon.midFill.copy(alpha = 0.65f + 0.30f * neonPulse) else colors.midFill.copy(alpha = 0.65f),
+            spotColor = if (isFocused) neon.topGloss.copy(alpha = 0.72f + 0.28f * neonPulse) else colors.topGloss.copy(alpha = 0.72f),
         )
         .clip(shape)
         .background(
             brush = Brush.verticalGradient(
-                0.0f to colors.topGloss,
-                0.46f to colors.midFill,
-                1.0f to colors.bottomDepth,
+                0.0f to activeTop,
+                0.46f to activeMid,
+                1.0f to activeBottom,
             ),
             shape = shape,
         )
         .drawBehind {
             val w = size.width
             val h = size.height
-            // Upper specular glass/water highlight capsule
+            // Upper specular glass/water highlight capsule (pulses brightly when focused)
             val sheenHeight = (h * 0.44f).coerceAtLeast(6f)
             val sheenInsetX = (w * 0.045f).coerceAtMost(10f)
             val sheenTop = (h * 0.07f).coerceAtMost(4f)
+            val sheenTopAlpha = if (isFocused) 0.55f + 0.35f * neonPulse else 0.62f
             drawRoundRect(
                 brush = Brush.verticalGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = 0.62f),
+                        Color.White.copy(alpha = sheenTopAlpha),
                         Color.White.copy(alpha = 0.08f),
                     ),
                     startY = sheenTop,
@@ -241,7 +285,7 @@ fun Modifier.aquaLiquidSurface(
                 brush = Brush.verticalGradient(
                     colors = listOf(
                         Color.Transparent,
-                        colors.bottomGlow.copy(alpha = 0.34f),
+                        activeGlow.copy(alpha = if (isFocused) 0.45f + 0.40f * neonPulse else 0.34f),
                     ),
                     startY = h - causticHeight,
                     endY = h,
@@ -253,12 +297,12 @@ fun Modifier.aquaLiquidSurface(
         }
         .border(
             border = BorderStroke(
-                width = if (isFocused) 2.6.dp else borderWidth,
+                width = if (isFocused) (2.4f + 0.9f * neonPulse).dp else borderWidth,
                 brush = Brush.verticalGradient(
                     listOf(
-                        if (isFocused) Color.White else colors.rimLight.copy(alpha = 0.92f),
-                        if (isFocused) colors.topGloss else colors.midFill.copy(alpha = 0.65f),
-                        colors.bottomGlow.copy(alpha = if (isFocused) 0.95f else 0.72f),
+                        activeRim,
+                        if (isFocused) lerp(neon.midFill, neon.topGloss, neonPulse) else colors.midFill.copy(alpha = 0.65f),
+                        activeGlow.copy(alpha = if (isFocused) 0.72f + 0.28f * neonPulse else 0.72f),
                     )
                 ),
             ),
@@ -289,6 +333,8 @@ fun AquaButton(
         )
     }
     val interactionSource = remember { MutableInteractionSource() }
+    var isFocused by remember { mutableStateOf(false) }
+    val activeContentColor = if (isFocused && enabled) AquaPalette.neonFocus.contentColor else effectiveColors.contentColor
     Row(
         modifier = modifier
             .heightIn(min = 48.dp)
@@ -296,6 +342,7 @@ fun AquaButton(
                 colors = effectiveColors,
                 shape = shape,
                 shadowElevation = if (enabled) 6.dp else 0.dp,
+                onFocusedChanged = { isFocused = it },
             )
             .clickable(
                 enabled = enabled,
@@ -308,7 +355,7 @@ fun AquaButton(
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CompositionLocalProvider(LocalContentColor provides effectiveColors.contentColor) {
+        CompositionLocalProvider(LocalContentColor provides activeContentColor) {
             content()
         }
     }
@@ -366,6 +413,8 @@ fun AquaPillBox(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
+    var isFocused by remember { mutableStateOf(false) }
+    val activeContentColor = if (isFocused) AquaPalette.neonFocus.contentColor else colors.contentColor
     Box(
         modifier = modifier
             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
@@ -374,6 +423,7 @@ fun AquaPillBox(
                 shape = shape,
                 borderWidth = borderWidth,
                 shadowElevation = shadowElevation,
+                onFocusedChanged = { isFocused = it },
             )
             .clickable(
                 role = Role.Button,
@@ -383,7 +433,7 @@ fun AquaPillBox(
             ),
         contentAlignment = contentAlignment,
     ) {
-        CompositionLocalProvider(LocalContentColor provides colors.contentColor) {
+        CompositionLocalProvider(LocalContentColor provides activeContentColor) {
             content()
         }
     }
@@ -402,6 +452,8 @@ fun AquaIconButton(
     shape: Shape = CircleShape,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
+    var isFocused by remember { mutableStateOf(false) }
+    val activeIconTint = if (isFocused) AquaPalette.neonFocus.contentColor else colors.contentColor
     Box(
         modifier = modifier
             .minimumInteractiveComponentSize()
@@ -411,7 +463,8 @@ fun AquaIconButton(
                 shape = shape,
                 borderWidth = 1.2.dp,
                 shadowElevation = 5.dp,
-                focusedScale = 1.09f,
+                focusedScale = 1.10f,
+                onFocusedChanged = { isFocused = it },
             )
             .clickable(
                 role = Role.Button,
@@ -424,7 +477,7 @@ fun AquaIconButton(
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            tint = colors.contentColor,
+            tint = activeIconTint,
             modifier = Modifier.size(iconSize),
         )
     }
@@ -449,6 +502,22 @@ fun Modifier.aquaGlassFrame(
         ),
         label = "aqua_frame_scale",
     )
+    val neonPulse = if (isFocused) {
+        val transition = rememberInfiniteTransition(label = "aqua_frame_neon_pulse")
+        val p by transition.animateFloat(
+            initialValue = 0.42f,
+            targetValue = 1.0f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 520, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "aqua_frame_neon_alpha",
+        )
+        p
+    } else {
+        0f
+    }
+    val neon = AquaPalette.neonFocus
     this
         .graphicsLayer {
             scaleX = scale
@@ -459,8 +528,8 @@ fun Modifier.aquaGlassFrame(
         .background(
             brush = Brush.verticalGradient(
                 listOf(
-                    lerp(containerColor, accent, 0.14f),
-                    containerColor,
+                    if (isFocused) lerp(containerColor, neon.midFill, 0.24f + 0.18f * neonPulse) else lerp(containerColor, accent, 0.14f),
+                    if (isFocused) lerp(containerColor, neon.bottomDepth, 0.18f + 0.12f * neonPulse) else containerColor,
                     lerp(containerColor, Color(0xFF020C16), 0.35f),
                 )
             ),
@@ -472,7 +541,7 @@ fun Modifier.aquaGlassFrame(
             drawRect(
                 brush = Brush.verticalGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = 0.12f),
+                        Color.White.copy(alpha = if (isFocused) 0.16f + 0.12f * neonPulse else 0.12f),
                         Color.Transparent,
                     ),
                     startY = 0f,
@@ -482,13 +551,21 @@ fun Modifier.aquaGlassFrame(
         }
         .border(
             border = BorderStroke(
-                width = if (isFocused) 2.2.dp else borderWidth,
+                width = if (isFocused) (2.3f + 0.9f * neonPulse).dp else borderWidth,
                 brush = Brush.linearGradient(
-                    listOf(
-                        if (isFocused) Color.White else lerp(accent, Color.White, 0.45f).copy(alpha = 0.72f),
-                        accent.copy(alpha = if (isFocused) 0.95f else 0.42f),
-                        lerp(accent, Color(0xFF8C42FF), 0.35f).copy(alpha = if (isFocused) 0.85f else 0.36f),
-                    )
+                    if (isFocused) {
+                        listOf(
+                            lerp(neon.midFill, Color.White, 0.35f + 0.65f * neonPulse),
+                            neon.midFill.copy(alpha = 0.72f + 0.28f * neonPulse),
+                            neon.bottomGlow.copy(alpha = 0.65f + 0.35f * neonPulse),
+                        )
+                    } else {
+                        listOf(
+                            lerp(accent, Color.White, 0.45f).copy(alpha = 0.72f),
+                            accent.copy(alpha = 0.42f),
+                            lerp(accent, Color(0xFF8C42FF), 0.35f).copy(alpha = 0.36f),
+                        )
+                    }
                 ),
             ),
             shape = shape,

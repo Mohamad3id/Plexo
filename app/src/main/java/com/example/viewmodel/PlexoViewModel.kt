@@ -2567,7 +2567,7 @@ class PlexoViewModel @JvmOverloads constructor(
         }
     }
 
-    fun sendAiSearchMessage(rawPrompt: String) {
+    fun sendAiSearchMessage(rawPrompt: String, forcedMediaType: MediaType? = null) {
         val cleanPrompt = rawPrompt.trim()
         if (cleanPrompt.isEmpty() || _aiSearchChatState.value.isLoading) return
         val isAr = strings.value.isArabic
@@ -2586,15 +2586,22 @@ class PlexoViewModel @JvmOverloads constructor(
         viewModelScope.launch {
             try {
                 val historySnapshot = aiConversationHistory.toList()
-                var catalogSnapshot = visibleCatalog.value.ifEmpty { catalog.value }
-                if (catalogSnapshot.isEmpty()) {
+                var fullSnapshot = visibleCatalog.value.ifEmpty { catalog.value }
+                if (fullSnapshot.isEmpty()) {
                     val sid = activeServerId.value
                     if (sid != null) {
                         runCatching { repository.refreshActiveServer(sid, isAr) }
-                        catalogSnapshot = visibleCatalog.value.ifEmpty { catalog.value }
+                        fullSnapshot = visibleCatalog.value.ifEmpty { catalog.value }
                     }
                 }
-                val precomputed = catalogSearchIndex.value.takeIf { it.sourceCount == catalogSnapshot.size }
+                val catalogSnapshot = if (forcedMediaType != null) {
+                    fullSnapshot.filter { it.type == forcedMediaType }
+                } else {
+                    fullSnapshot
+                }
+                val precomputed = catalogSearchIndex.value.takeIf {
+                    forcedMediaType == null && it.sourceCount == catalogSnapshot.size
+                }
                 val result = GeminiMovieSearchService.askMovieAssistant(
                     userPrompt = cleanPrompt,
                     history = historySnapshot,
@@ -2664,10 +2671,11 @@ class PlexoViewModel @JvmOverloads constructor(
         }
     }
 
-    fun runGuidedSmartSearch(prefs: SmartSearchPreferences) {
+    fun runGuidedSmartSearch(prefs: SmartSearchPreferences, forcedMediaType: MediaType? = null) {
         if (_aiSearchChatState.value.isLoading) return
+        val effectivePrefs = if (forcedMediaType != null) prefs.copy(mediaType = forcedMediaType) else prefs
         val isAr = strings.value.isArabic
-        val summaryLabel = prefs.toReadableSummary(isAr)
+        val summaryLabel = effectivePrefs.toReadableSummary(isAr)
         val userMessage = AiChatMessageUi(
             id = "u_${System.currentTimeMillis()}_${_aiSearchChatState.value.messages.size}",
             isUser = true,
@@ -2682,10 +2690,17 @@ class PlexoViewModel @JvmOverloads constructor(
 
         viewModelScope.launch {
             try {
-                val catalogSnapshot = visibleCatalog.value.ifEmpty { catalog.value }
-                val precomputed = catalogSearchIndex.value.takeIf { it.sourceCount == catalogSnapshot.size }
+                val fullSnapshot = visibleCatalog.value.ifEmpty { catalog.value }
+                val catalogSnapshot = if (forcedMediaType != null) {
+                    fullSnapshot.filter { it.type == forcedMediaType }
+                } else {
+                    fullSnapshot
+                }
+                val precomputed = catalogSearchIndex.value.takeIf {
+                    forcedMediaType == null && it.sourceCount == catalogSnapshot.size
+                }
                 val result = GeminiMovieSearchService.searchWithPreferences(
-                    prefs = prefs,
+                    prefs = effectivePrefs,
                     catalog = catalogSnapshot,
                     isArabic = isAr,
                     precomputedIndex = precomputed,
@@ -2715,9 +2730,9 @@ class PlexoViewModel @JvmOverloads constructor(
                 _aiSearchChatState.value = _aiSearchChatState.value.copy(
                     isLoading = false,
                     errorMessage = if (isAr) {
-                        "تعذر تنفيذ البحث السريع حالياً. حاول مرة أخرى."
+                        "تعذر تنفيذ البحث الذكي حالياً. حاول مرة أخرى."
                     } else {
-                        "Unable to run guided smart search right now."
+                        "Unable to run smart search right now."
                     },
                     lastFailedPrompt = summaryLabel,
                 )

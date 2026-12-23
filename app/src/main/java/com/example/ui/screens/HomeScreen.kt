@@ -36,6 +36,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AcUnit
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Cloud
@@ -437,7 +438,6 @@ fun HomeScreen(
                 ) {
                     if (isRefreshingServer) {
                         CircularProgressIndicator(
-                            color = toggleColors.contentColor,
                             modifier = Modifier.size(18.dp),
                             strokeWidth = 2.dp,
                         )
@@ -445,7 +445,6 @@ fun HomeScreen(
                         Icon(
                             imageVector = Icons.Default.Tune,
                             contentDescription = strings.topToolsToggleShowLabel,
-                            tint = toggleColors.contentColor,
                             modifier = Modifier.size(18.dp),
                         )
                     }
@@ -453,7 +452,6 @@ fun HomeScreen(
                     Text(
                         text = if (topToolsExpanded) strings.topToolsToggleHideLabel else strings.topToolsToggleShowLabel,
                         style = MaterialTheme.typography.labelLarge,
-                        color = toggleColors.contentColor,
                         fontWeight = FontWeight.ExtraBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -477,7 +475,6 @@ fun HomeScreen(
                     Icon(
                         imageVector = if (topToolsExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
                         contentDescription = null,
-                        tint = toggleColors.contentColor,
                         modifier = Modifier.size(20.dp),
                     )
                 }
@@ -663,7 +660,7 @@ fun HomeScreen(
                         Triple("qa_series", strings.navSeries, Icons.Default.Tv to themeSpec.secondary),
                         Triple("qa_favorites", strings.navFavorites, Icons.Default.Favorite to themeSpec.errorRose),
                         Triple("qa_offline", offlineLabel, Icons.Default.OfflinePin to themeSpec.emerald),
-                        Triple("qa_search", strings.navSearch, Icons.Default.Search to themeSpec.sky),
+                        Triple("qa_search", strings.smartSearchShortLabel, Icons.Default.AutoAwesome to themeSpec.secondary),
                     )
                 }
 
@@ -690,8 +687,8 @@ fun HomeScreen(
                         "qa_movies" -> AquaStyle.OCEAN
                         "qa_series" -> AquaStyle.AMETHYST
                         "qa_favorites" -> AquaStyle.CORAL
-                        "qa_offline" -> AquaStyle.AMBER
-                        else -> AquaStyle.SKY
+                        "qa_offline" -> AquaStyle.LAGOON
+                        else -> AquaStyle.AMBER
                     }
                     val tileColors = AquaPalette.spec(tileStyle)
                     AquaButton(
@@ -710,14 +707,12 @@ fun HomeScreen(
                         Icon(
                             imageVector = iconVec,
                             contentDescription = label,
-                            tint = tileColors.contentColor,
                             modifier = Modifier.size(if (isCompactWidth) 17.dp else 20.dp),
                         )
                         Spacer(modifier = Modifier.width(if (isCompactWidth) 5.dp else 7.dp))
                         Text(
                             text = label,
                             style = if (isCompactWidth) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
-                            color = tileColors.contentColor,
                             fontWeight = FontWeight.ExtraBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,

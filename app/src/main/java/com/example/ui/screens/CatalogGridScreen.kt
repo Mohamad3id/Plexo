@@ -491,12 +491,11 @@ fun CatalogGridScreen(
                         .onFocusChanged { if (it.isFocused || it.hasFocus) rememberCatalogFocus("top_bouquets") }
                         .testTag(if (isSeries) "series_bouquets_toggle_button" else "movies_bouquets_toggle_button"),
                 ) {
-                    Icon(Icons.Default.List, contentDescription = strings.allBouquetsToggleLabel, tint = Color.White, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Default.List, contentDescription = strings.allBouquetsToggleLabel, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(5.dp))
                     Text(
                         text = activeCatDisplay,
                         style = MaterialTheme.typography.labelMedium,
-                        color = Color.White,
                         fontWeight = FontWeight.ExtraBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -510,7 +509,7 @@ fun CatalogGridScreen(
                         onOpenSmartSearch(mediaType)
                     },
                     icon = Icons.Default.Search,
-                    contentDescription = strings.smartSearchActionLabel,
+                    contentDescription = if (isMovies) strings.moviesSearchOnlyTitle else strings.seriesSearchOnlyTitle,
                     style = AquaStyle.SKY,
                     visualSize = 40.dp,
                     iconSize = 20.dp,
@@ -520,7 +519,7 @@ fun CatalogGridScreen(
                         .testTag(if (isMovies) "movies_smart_search_button" else "series_smart_search_button"),
                 )
 
-                // SINGLE UNIFIED FILTER & SORT AQUA BUTTON
+                // SINGLE UNIFIED FILTER AQUA BUTTON
                 AquaButton(
                     onClick = {
                         rememberCatalogFocus("top_filter")
@@ -534,12 +533,11 @@ fun CatalogGridScreen(
                         .onFocusChanged { if (it.isFocused || it.hasFocus) rememberCatalogFocus("top_filter") }
                         .testTag("catalog_unified_filter_button"),
                 ) {
-                    Icon(Icons.Default.FilterList, contentDescription = strings.filterButtonLabel, tint = Color.White, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Default.FilterList, contentDescription = strings.filterToggleLabel, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(5.dp))
                     Text(
-                        text = if (activeFilterCount > 0) "${strings.filterButtonLabel} ($activeFilterCount)" else strings.filterButtonLabel,
+                        text = if (activeFilterCount > 0) "${strings.filterToggleLabel} ($activeFilterCount)" else strings.filterToggleLabel,
                         style = MaterialTheme.typography.labelMedium,
-                        color = Color.White,
                         fontWeight = FontWeight.ExtraBold,
                         maxLines = 1,
                     )
