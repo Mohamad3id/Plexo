@@ -147,9 +147,9 @@ fun VlcVideoSurface(
                 "--drop-late-frames",
                 "--skip-frames",
                 "--clock-jitter=0",
-                "--network-caching=1100",
-                "--live-caching=700",
-                "--file-caching=800",
+                "--network-caching=1600",
+                "--live-caching=1300",
+                "--file-caching=1000",
                 "--http-reconnect",
                 "--no-snapshot-preview",
                 "--no-video-title-show",
@@ -161,9 +161,9 @@ fun VlcVideoSurface(
                 "--drop-late-frames",
                 "--skip-frames",
                 "--clock-jitter=0",
-                "--network-caching=1800",
-                "--live-caching=1000",
-                "--file-caching=1200",
+                "--network-caching=2200",
+                "--live-caching=1800",
+                "--file-caching=1400",
                 "--http-reconnect",
                 "--no-stats",
             )
@@ -313,11 +313,12 @@ fun VlcVideoSurface(
                     media.addOption(":skip-frames")
                     media.addOption(":http-user-agent=$userAgent")
                     if (isLive) {
-                        media.addOption(":network-caching=1000")
-                        media.addOption(":live-caching=900")
+                        media.addOption(":network-caching=1800")
+                        media.addOption(":live-caching=1600")
+                        media.addOption(":clock-jitter=0")
                         media.addOption(":http-reconnect")
                     } else {
-                        media.addOption(":network-caching=2200")
+                        media.addOption(":network-caching=2400")
                     }
                     mediaPlayer.media = media
                     media.release()

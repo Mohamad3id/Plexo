@@ -355,13 +355,14 @@ fun LiveTvScreen(
         isOffline = false,
     ) == PlayerEngineMode.ULTRA_4K
     var isTransitioningToFullscreen by remember { mutableStateOf(false) }
-    // Lightweight dedicated Live Preview Player (released immediately before fullscreen or on dispose)
-    val previewController = remember(context, isUltra4k) {
+    // Lightweight dedicated Live Preview Player reused across all channel switches (released before fullscreen or on dispose)
+    val previewController = remember(context) {
         runCatching {
             PlexoPlayerFactory.createController(
                 context = context,
                 ultra4kMode = isUltra4k,
                 isPreview = true,
+                isLive = true,
             )
         }.getOrNull()
     }
@@ -422,6 +423,9 @@ fun LiveTvScreen(
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_READY) {
                     previewError = false
+                    latestPreviewAttempts.getOrNull(latestPreviewAttemptIndex)?.let {
+                        PlexoPlayerFactory.rememberLivePlaybackSuccess(it)
+                    }
                     val vf = player?.videoFormat
                     if (vf != null && vf.width > 0 && vf.height > 0) {
                         reportSize(vf.width, vf.height)
@@ -438,25 +442,30 @@ fun LiveTvScreen(
         }
     }
 
+    LaunchedEffect(isPreviewMuted, previewController) {
+        runCatching { previewController?.player?.volume = if (isPreviewMuted) 0f else 1f }
+    }
+
     LaunchedEffect(
         currentChannel?.id,
         currentChannel?.streamUrl,
         previewAttemptIndex,
-        isPreviewMuted,
         isTransitioningToFullscreen,
     ) {
         val player = previewController?.player ?: return@LaunchedEffect
         if (isTransitioningToFullscreen) return@LaunchedEffect
         val ch = currentChannel
         previewError = false
-        runCatching { player.volume = if (isPreviewMuted) 0f else 1f }
         if (ch == null || ch.streamUrl.isBlank()) {
             runCatching { player.stop() }
         } else {
             val attempt = previewAttempts.getOrNull(previewAttemptIndex)
                 ?: return@LaunchedEffect
+            // Brief debounce avoids flooding the IPTV server when rapidly pressing CH+/CH-
+            kotlinx.coroutines.delay(90L)
             runCatching {
                 previewController.setUserAgent(attempt.userAgent)
+                player.volume = if (isPreviewMuted) 0f else 1f
                 player.setMediaItem(
                     PlexoPlayerFactory.buildMediaItem(
                         streamUrl = attempt.streamUrl,

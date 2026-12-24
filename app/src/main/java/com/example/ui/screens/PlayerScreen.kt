@@ -275,8 +275,15 @@ fun PlayerScreen(
         baseResolvedEngine
     }
     val isUltra4kEngine = effectiveEngine == PlayerEngineMode.ULTRA_4K
-    val playerController = remember(isUltra4kEngine) {
-        PlexoPlayerFactory.createController(context, ultra4kMode = isUltra4kEngine)
+    // Reuse a single ExoPlayer instance across Live TV zapping (even between HD and 4K channels)
+    // so switching channels never pays the 1-3s codec/renderer teardown cost.
+    val controllerKey = if (config.isLive) "live_shared" else isUltra4kEngine
+    val playerController = remember(controllerKey) {
+        PlexoPlayerFactory.createController(
+            context = context,
+            ultra4kMode = isUltra4kEngine,
+            isLive = config.isLive,
+        )
     }
     val player = playerController.player
     val systemHandle = remember { SystemPlaybackHandle(context) }
@@ -743,6 +750,12 @@ fun PlayerScreen(
                 isBuffering = playbackState == Player.STATE_BUFFERING && !player.isPlaying
                 if (playbackState == Player.STATE_READY) {
                     isBuffering = false
+                    if (latestConfig.isLive) {
+                        liveReconnectCount = 0
+                        latestAttempts.getOrNull(latestAttemptIndex)?.let {
+                            PlexoPlayerFactory.rememberLivePlaybackSuccess(it)
+                        }
+                    }
                     durationMs = player.duration.coerceAtLeast(0L)
                     PlexoPlayerFactory.applyPlaybackSpeed(player, latestSpeed)
                     telemetry = PlexoPlayerFactory.readTelemetry(player)

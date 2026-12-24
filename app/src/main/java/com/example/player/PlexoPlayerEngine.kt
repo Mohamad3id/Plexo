@@ -17,6 +17,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
@@ -191,27 +192,27 @@ object PlexoPlayerFactory {
             PlayerTuningSpec(
                 ultra4kMode = true,
                 minBufferMs = when {
-                    isHighRam -> 10_000
-                    isMidRam -> 8_000
-                    else -> 4_000
+                    isHighRam -> 12_000
+                    isMidRam -> 10_000
+                    else -> 6_000
                 },
                 maxBufferMs = when {
-                    isHighRam -> 35_000
+                    isHighRam -> 36_000
                     isMidRam -> 26_000
-                    else -> 14_000
+                    else -> 16_000
                 },
-                playbackBufferMs = 250,
-                rebufferBufferMs = 950,
+                playbackBufferMs = 650,
+                rebufferBufferMs = 2_200,
                 backBufferMs = if (isLowRam) 2_000 else 6_000,
                 targetBufferBytes = when {
-                    isHighRam -> 24 * 1024 * 1024
-                    isMidRam -> 16 * 1024 * 1024
-                    else -> 7 * 1024 * 1024
+                    isHighRam -> 28 * 1024 * 1024
+                    isMidRam -> 18 * 1024 * 1024
+                    else -> 9 * 1024 * 1024
                 },
                 maxRetryCount = 8,
-                liveTargetOffsetMs = 1_600L,
-                connectTimeoutSec = 9L,
-                readTimeoutSec = 32L,
+                liveTargetOffsetMs = 4_000L,
+                connectTimeoutSec = 5L,
+                readTimeoutSec = 24L,
                 maxRequests = if (isHighRam) 28 else if (isMidRam) 16 else 8,
                 maxRequestsPerHost = if (isHighRam) 12 else if (isMidRam) 6 else 4,
                 preferredVideoMimeTypes = listOf(
@@ -224,24 +225,28 @@ object PlexoPlayerFactory {
         } else {
             PlayerTuningSpec(
                 ultra4kMode = false,
-                minBufferMs = if (isLowRam) 3_500 else 8_000,
+                minBufferMs = when {
+                    isHighRam -> 10_000
+                    isMidRam -> 9_000
+                    else -> 5_500
+                },
                 maxBufferMs = when {
                     isHighRam -> 32_000
                     isMidRam -> 24_000
-                    else -> 12_000
+                    else -> 14_000
                 },
-                playbackBufferMs = 280,
-                rebufferBufferMs = 900,
+                playbackBufferMs = 750,
+                rebufferBufferMs = 2_400,
                 backBufferMs = if (isLowRam) 1_500 else 3_000,
                 targetBufferBytes = when {
-                    isHighRam -> 20 * 1024 * 1024
-                    isMidRam -> 14 * 1024 * 1024
-                    else -> 5 * 1024 * 1024
+                    isHighRam -> 22 * 1024 * 1024
+                    isMidRam -> 16 * 1024 * 1024
+                    else -> 7 * 1024 * 1024
                 },
                 maxRetryCount = 4,
-                liveTargetOffsetMs = 1_600L,
-                connectTimeoutSec = 8L,
-                readTimeoutSec = 25L,
+                liveTargetOffsetMs = 4_500L,
+                connectTimeoutSec = 5L,
+                readTimeoutSec = 20L,
                 maxRequests = if (isLowRam) 8 else 28,
                 maxRequestsPerHost = if (isLowRam) 4 else 12,
                 preferredVideoMimeTypes = listOf(
@@ -323,10 +328,40 @@ object PlexoPlayerFactory {
             .build()
     }
 
+    // Remembers the last proven-working live stream format (.m3u8 vs .ts vs raw) and User-Agent per server host
+    // so subsequent channel zaps connect immediately on the winning endpoint without wasting seconds on dead fallbacks.
+    private data class PreferredLiveProfile(val ext: String, val userAgent: String)
+    private val preferredLiveProfileByHost = ConcurrentHashMap<String, PreferredLiveProfile>()
+
+    private fun extractHostKey(url: String): String {
+        val afterScheme = url.substringAfter("://", "")
+        if (afterScheme.isEmpty()) return ""
+        return afterScheme.substringBefore('/').substringBefore('?').lowercase(Locale.ROOT)
+    }
+
+    private fun extractLiveExtKey(url: String): String {
+        val path = url.substringBefore('?').substringBefore('#').lowercase(Locale.ROOT)
+        return when {
+            path.endsWith(".m3u8") -> "m3u8"
+            path.endsWith(".ts") -> "ts"
+            else -> "raw"
+        }
+    }
+
+    fun rememberLivePlaybackSuccess(attempt: StreamPlaybackAttempt) {
+        val host = extractHostKey(attempt.streamUrl)
+        if (host.isEmpty()) return
+        preferredLiveProfileByHost[host] = PreferredLiveProfile(
+            ext = extractLiveExtKey(attempt.streamUrl),
+            userAgent = attempt.userAgent,
+        )
+    }
+
     fun createController(
         context: Context,
         ultra4kMode: Boolean = false,
         isPreview: Boolean = false,
+        isLive: Boolean = isPreview,
     ): PlexoPlayerController {
         val activeUserAgent = AtomicReference(UA_IPTV_SMARTERS)
         val rawSpec = buildTuningSpec(context, ultra4kMode && !isPreview)
@@ -337,13 +372,15 @@ object PlexoPlayerFactory {
         val spec = if (isPreview) {
             rawSpec.copy(
                 ultra4kMode = false,
-                minBufferMs = if (isLowRamPreview) 2_500 else 3_500,
-                maxBufferMs = if (isLowRamPreview) 8_000 else 12_000,
-                playbackBufferMs = 450,
-                rebufferBufferMs = 1_100,
-                backBufferMs = if (isLowRamPreview) 1_000 else 1_500,
-                targetBufferBytes = if (isLowRamPreview) 4 * 1024 * 1024 else 8 * 1024 * 1024,
-                maxRetryCount = 3,
+                minBufferMs = if (isLowRamPreview) 5_000 else 7_500,
+                maxBufferMs = if (isLowRamPreview) 14_000 else 20_000,
+                playbackBufferMs = 600,
+                rebufferBufferMs = 2_000,
+                backBufferMs = if (isLowRamPreview) 1_000 else 2_000,
+                targetBufferBytes = if (isLowRamPreview) 6 * 1024 * 1024 else 10 * 1024 * 1024,
+                maxRetryCount = 2,
+                connectTimeoutSec = 5L,
+                readTimeoutSec = 14L,
                 maxRequests = if (isLowRamPreview) 6 else 12,
                 maxRequestsPerHost = if (isLowRamPreview) 2 else 4,
             )
@@ -417,8 +454,22 @@ object PlexoPlayerFactory {
             .setPrioritizeTimeOverSizeThresholds(false)
             .build()
 
+        val loadErrorPolicy = if (isLive || isPreview) {
+            object : DefaultLoadErrorHandlingPolicy(/* minimumLoadableRetryCount = */ 2) {
+                override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
+                    val cause = loadErrorInfo.exception
+                    if (cause is HttpDataSource.InvalidResponseCodeException && cause.responseCode in listOf(401, 403, 404, 410)) {
+                        return C.TIME_UNSET
+                    }
+                    return (loadErrorInfo.errorCount * 400L).coerceAtMost(1_500L)
+                }
+            }
+        } else {
+            DefaultLoadErrorHandlingPolicy(spec.maxRetryCount)
+        }
+
         val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
-            .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(spec.maxRetryCount))
+            .setLoadErrorHandlingPolicy(loadErrorPolicy)
 
         val audioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
@@ -479,10 +530,10 @@ object PlexoPlayerFactory {
                 builder.setLiveConfiguration(
                     MediaItem.LiveConfiguration.Builder()
                         .setTargetOffsetMs(spec.liveTargetOffsetMs)
-                        .setMinOffsetMs(1_000L)
-                        .setMaxOffsetMs(10_000L)
-                        .setMinPlaybackSpeed(0.97f)
-                        .setMaxPlaybackSpeed(1.04f)
+                        .setMinOffsetMs(2_000L)
+                        .setMaxOffsetMs(18_000L)
+                        .setMinPlaybackSpeed(0.98f)
+                        .setMaxPlaybackSpeed(1.02f)
                         .build()
                 )
             }
@@ -574,7 +625,24 @@ object PlexoPlayerFactory {
             }
         }
 
-        return candidates.toList()
+        val ordered = candidates.toList()
+        if (isLive) {
+            val host = extractHostKey(cleanUrl)
+            val preferred = if (host.isNotEmpty()) preferredLiveProfileByHost[host] else null
+            if (preferred != null) {
+                return ordered.sortedByDescending { attempt ->
+                    val extMatches = extractLiveExtKey(attempt.streamUrl) == preferred.ext
+                    val uaMatches = attempt.userAgent == preferred.userAgent
+                    when {
+                        extMatches && uaMatches -> 3
+                        extMatches -> 2
+                        uaMatches -> 1
+                        else -> 0
+                    }
+                }
+            }
+        }
+        return ordered
     }
 
     fun extractHttpResponseCode(error: PlaybackException): Int? {
