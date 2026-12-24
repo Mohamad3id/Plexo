@@ -1755,15 +1755,6 @@ class XtreamClient {
         }
     }
 
-    private fun getJsonArray(url: String): JSONArray? {
-        val body = fetchRaw(url) ?: return null
-        return try {
-            JSONArray(body)
-        } catch (_: Exception) {
-            null
-        }
-    }
-
     private fun fetchRaw(url: String): String? {
         val req = Request.Builder()
             .url(url)

@@ -128,8 +128,10 @@ class PlexoDreamService : DreamService() {
     private var activeKenBurns: AnimatorSet? = null
 
     private val fallbackDrawables = intArrayOf(
-        R.drawable.img_welcome_hero,
-        R.drawable.img_login_bg_1797115158016,
+        R.drawable.img_splash_scifi,
+        R.drawable.img_splash_action,
+        R.drawable.img_splash_epic,
+        R.drawable.img_splash_mystery,
         R.drawable.img_offline_cinema,
     )
 

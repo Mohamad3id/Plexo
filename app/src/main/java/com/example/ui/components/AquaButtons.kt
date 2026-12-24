@@ -401,45 +401,6 @@ fun AquaActionPill(
 }
 
 @Composable
-fun AquaPillBox(
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    style: AquaStyle = AquaStyle.FROST,
-    colors: AquaColorSpec = AquaPalette.spec(style),
-    shape: Shape = RoundedCornerShape(999.dp),
-    borderWidth: Dp = 1.2.dp,
-    shadowElevation: Dp = 4.dp,
-    contentAlignment: Alignment = Alignment.Center,
-    content: @Composable BoxScope.() -> Unit,
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    var isFocused by remember { mutableStateOf(false) }
-    val activeContentColor = if (isFocused) AquaPalette.neonFocus.contentColor else colors.contentColor
-    Box(
-        modifier = modifier
-            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-            .aquaLiquidSurface(
-                colors = colors,
-                shape = shape,
-                borderWidth = borderWidth,
-                shadowElevation = shadowElevation,
-                onFocusedChanged = { isFocused = it },
-            )
-            .clickable(
-                role = Role.Button,
-                interactionSource = interactionSource,
-                indication = LocalIndication.current,
-                onClick = onClick,
-            ),
-        contentAlignment = contentAlignment,
-    ) {
-        CompositionLocalProvider(LocalContentColor provides activeContentColor) {
-            content()
-        }
-    }
-}
-
-@Composable
 fun AquaIconButton(
     onClick: () -> Unit,
     icon: ImageVector,
