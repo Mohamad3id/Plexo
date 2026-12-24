@@ -8,10 +8,13 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import com.example.MainActivity
 import com.example.R
 
 class PlexoNotificationHelper(private val context: Context) {
@@ -92,6 +95,65 @@ class PlexoNotificationHelper(private val context: Context) {
             .setAutoCancel(true)
             .apply {
                 if (pendingIntent != null) setContentIntent(pendingIntent)
+            }
+            .build()
+        runCatching {
+            NotificationManagerCompat.from(context).notify(notificationId, notification)
+        }
+    }
+
+    fun postLatestAdditionNotification(
+        mediaId: String,
+        title: String,
+        body: String,
+        isArabic: Boolean,
+        posterBitmap: Bitmap? = null,
+        notificationId: Int = 3001,
+    ) {
+        val channelId = "plexo_latest_additions"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (nm.getNotificationChannel(channelId) == null) {
+                val chName = if (isArabic) "أحدث الإضافات" else "Latest Additions"
+                val ch = NotificationChannel(channelId, chName, NotificationManager.IMPORTANCE_DEFAULT).apply {
+                    description = if (isArabic) {
+                        "إشعارات أحدث الأفلام والمسلسلات المضافة على السيرفر"
+                    } else {
+                        "Rich alerts for newly added movies and series on your server"
+                    }
+                }
+                nm.createNotificationChannel(ch)
+            }
+        }
+        if (!hasPermission()) return
+        val deepLinkUri = Uri.parse(com.example.tv.PlexoTvChannelPublisher.buildMediaDeepLinkUri(mediaId))
+        val launchIntent = Intent(Intent.ACTION_VIEW, deepLinkUri, context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            notificationId,
+            launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val style = if (posterBitmap != null) {
+            NotificationCompat.BigPictureStyle()
+                .bigPicture(posterBitmap)
+                .bigLargeIcon(null as Bitmap?)
+                .setSummaryText(body)
+        } else {
+            NotificationCompat.BigTextStyle().bigText(body)
+        }
+        val notification = NotificationCompat.Builder(context, channelId)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(style)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setAutoCancel(true)
+            .setContentIntent(pendingIntent)
+            .apply {
+                if (posterBitmap != null) setLargeIcon(posterBitmap)
             }
             .build()
         runCatching {

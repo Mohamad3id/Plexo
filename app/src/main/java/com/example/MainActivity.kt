@@ -189,6 +189,7 @@ import com.example.ui.theme.RoyalGold
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.ThemeNavPlacement
+import com.example.tv.PlexoTvChannelPublisher
 import com.example.viewmodel.PlexoViewModel
 
 enum class PlexoTab(val icon: ImageVector, val testTag: String) {
@@ -201,6 +202,7 @@ enum class PlexoTab(val icon: ImageVector, val testTag: String) {
 
 class MainActivity : ComponentActivity() {
     private var incomingSyncLink by mutableStateOf<String?>(null)
+    private var incomingMediaDeepLinkId by mutableStateOf<String?>(null)
     private var isInPipMode by mutableStateOf(false)
     private var isPlayerActiveFlag by mutableStateOf(false)
     private var activeViewModelRef: java.lang.ref.WeakReference<PlexoViewModel>? = null
@@ -228,10 +230,13 @@ class MainActivity : ComponentActivity() {
                 .build()
         }
         extractSyncUri(intent)?.let { incomingSyncLink = it }
+        extractMediaDeepLinkId(intent)?.let { incomingMediaDeepLinkId = it }
         setContent {
             PlexoRootApp(
                 incomingSyncUri = incomingSyncLink,
                 onConsumeSyncUri = { incomingSyncLink = null },
+                incomingMediaDeepLinkId = incomingMediaDeepLinkId,
+                onConsumeMediaDeepLink = { incomingMediaDeepLinkId = null },
                 isInPipMode = isInPipMode,
                 onPlayerActiveChanged = { active -> isPlayerActiveFlag = active },
                 onViewModelReady = { vm -> activeViewModelRef = java.lang.ref.WeakReference(vm) },
@@ -262,6 +267,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         extractSyncUri(intent)?.let { incomingSyncLink = it }
+        extractMediaDeepLinkId(intent)?.let { incomingMediaDeepLinkId = it }
     }
 
     override fun onUserLeaveHint() {
@@ -294,6 +300,11 @@ class MainActivity : ComponentActivity() {
         val data = intent?.data ?: return null
         return if (data.scheme == "plexo" && (data.host == "sync" || data.host == "activate")) data.toString() else null
     }
+
+    private fun extractMediaDeepLinkId(intent: Intent?): String? {
+        val data = intent?.data ?: return null
+        return PlexoTvChannelPublisher.parseMediaDeepLinkId(data.toString())
+    }
 }
 
 @Composable
@@ -301,6 +312,8 @@ fun PlexoRootApp(
     viewModel: PlexoViewModel = viewModel(),
     incomingSyncUri: String? = null,
     onConsumeSyncUri: () -> Unit = {},
+    incomingMediaDeepLinkId: String? = null,
+    onConsumeMediaDeepLink: () -> Unit = {},
     isInPipMode: Boolean = false,
     onPlayerActiveChanged: (Boolean) -> Unit = {},
     onViewModelReady: (PlexoViewModel) -> Unit = {},
@@ -625,6 +638,21 @@ fun PlexoRootApp(
         }
     }
 
+    LaunchedEffect(incomingMediaDeepLinkId, activeServerId, unlockedVisibleCatalog) {
+        val targetId = incomingMediaDeepLinkId ?: return@LaunchedEffect
+        if (activeServerId == null || unlockedVisibleCatalog.isEmpty()) return@LaunchedEffect
+        val targetItem = unlockedVisibleCatalog.firstOrNull { it.id == targetId }
+        if (targetItem != null) {
+            if (targetItem.type == MediaType.LIVE) {
+                viewModel.startPlayback(targetItem)
+            } else {
+                viewModel.openMediaDetail(targetItem.id)
+                showDetailScreen = true
+            }
+        }
+        onConsumeMediaDeepLink()
+    }
+
     LaunchedEffect(qrPairingState.loginCompletedNonce) {
         if (qrPairingState.loginCompletedNonce > 0L && showQrPairingSheet) {
             currentTab = PlexoTab.HOME
@@ -808,6 +836,18 @@ fun PlexoRootApp(
             items = latestCatalogShowcase,
             isArabic = strings.isArabic,
             slideSeconds = screensaverSlideSeconds,
+        )
+    }
+
+    // Publish Prime Video–style "Latest Additions" row directly to the Google TV / Android TV Home Screen
+    LaunchedEffect(latestCatalogShowcase, strings.isArabic, notificationsEnabled, activeServerId) {
+        if (activeServerId == null || latestCatalogShowcase.isEmpty()) return@LaunchedEffect
+        delay(1_200L)
+        PlexoTvChannelPublisher.syncLatestAdditionsChannel(
+            context = context.applicationContext,
+            items = latestCatalogShowcase,
+            isArabic = strings.isArabic,
+            notifyNewAdditions = notificationsEnabled,
         )
     }
 

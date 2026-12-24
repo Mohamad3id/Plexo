@@ -2814,4 +2814,39 @@ class ExampleUnitTest {
         assertTrue(lowStd.maxBufferMs < highUltra.maxBufferMs)
         assertTrue(lowStd.maxRequests < highUltra.maxRequests)
     }
+
+    @Test
+    fun tvChannelPublisher_buildsDeepLinksAndSelectsLatestUniqueMoviesAndSeries() {
+        val rawId = "mov_123/special 4k"
+        val deepLink = com.example.tv.PlexoTvChannelPublisher.buildMediaDeepLinkUri(rawId)
+        assertTrue(deepLink.startsWith("plexo://media?id="))
+        assertEquals(rawId, com.example.tv.PlexoTvChannelPublisher.parseMediaDeepLinkId(deepLink))
+        assertNull(com.example.tv.PlexoTvChannelPublisher.parseMediaDeepLinkId("plexo://sync?token=abc"))
+
+        val live = sampleItem("ch_1", "Live Sport", "Sports", MediaType.LIVE, listOf("Sports"), serverOrder = 1)
+            .copy(posterUrl = "https://img/live.jpg", addedTimestamp = 9_999L)
+        val movieOld = sampleItem("m_old", "Old Film", "Action", MediaType.MOVIE, listOf("Action"), serverOrder = 2)
+            .copy(posterUrl = "https://img/old.jpg", addedTimestamp = 1_000L, groupKey = "old film")
+        val movieDupA = sampleItem("m_new_a", "Hero 4K", "Action", MediaType.MOVIE, listOf("Action"), serverOrder = 3)
+            .copy(posterUrl = "https://img/hero.jpg", addedTimestamp = 5_000L, groupKey = "hero", qualityLabel = "4K UHD", rating = 8.6, year = 2025)
+        val movieDupB = sampleItem("m_new_b", "Hero HD", "Action", MediaType.MOVIE, listOf("Action"), serverOrder = 4)
+            .copy(posterUrl = "https://img/hero2.jpg", addedTimestamp = 4_900L, groupKey = "hero")
+        val seriesNew = sampleItem("s_new", "Desert Drama", "Drama", MediaType.SERIES, listOf("Drama"), serverOrder = 5)
+            .copy(posterUrl = "https://img/ser.jpg", addedTimestamp = 6_000L, groupKey = "desert drama", year = 2025)
+
+        val picked = com.example.tv.PlexoTvChannelPublisher.selectTopLatestAdditions(
+            listOf(live, movieOld, movieDupA, movieDupB, seriesNew),
+            limit = 10,
+        )
+        assertEquals(listOf("s_new", "m_new_a", "m_old"), picked.map { it.id })
+
+        val descAr = com.example.tv.PlexoTvChannelPublisher.buildProgramDescription(movieDupA, isArabic = true)
+        assertTrue(descAr.contains("فيلم"))
+        assertTrue(descAr.contains("4K UHD"))
+        assertTrue(descAr.contains("8.6"))
+        assertTrue(descAr.contains("2025"))
+
+        val descEn = com.example.tv.PlexoTvChannelPublisher.buildProgramDescription(seriesNew, isArabic = false)
+        assertTrue(descEn.contains("Series"))
+    }
 }
