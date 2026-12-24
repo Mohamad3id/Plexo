@@ -94,6 +94,7 @@ import com.example.localization.PlexoStrings
 import com.example.model.AppLanguage
 import com.example.model.AuthMethod
 import androidx.compose.foundation.layout.PaddingValues
+import com.example.ui.components.AnimatedMoviesBackdrop
 import com.example.ui.components.AquaButton
 import com.example.ui.components.AquaPalette
 import com.example.ui.components.AquaStyle
@@ -178,10 +179,10 @@ fun LoginScreen(
             .background(ObsidianBlack)
             .testTag("login_screen"),
     ) {
-        Image(
-            painter = painterResource(id = R.drawable.img_login_bg_1797115158016),
-            contentDescription = strings.welcomeTitle,
-            contentScale = ContentScale.Crop,
+        AnimatedMoviesBackdrop(
+            scrimAlpha = 0.68f,
+            posterAlpha = 0.72f,
+            showAmbientSpotlight = true,
             modifier = Modifier.fillMaxSize(),
         )
         Box(
@@ -190,10 +191,10 @@ fun LoginScreen(
                 .background(
                     Brush.verticalGradient(
                         listOf(
+                            ObsidianBlack.copy(alpha = 0.28f),
                             ObsidianBlack.copy(alpha = 0.56f),
                             ObsidianBlack.copy(alpha = 0.78f),
-                            ObsidianBlack.copy(alpha = 0.92f),
-                            ObsidianBlack.copy(alpha = 0.98f),
+                            ObsidianBlack.copy(alpha = 0.90f),
                         )
                     )
                 )

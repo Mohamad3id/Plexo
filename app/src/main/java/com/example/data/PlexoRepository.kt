@@ -83,6 +83,7 @@ class PlexoRepository(private val context: Context) {
     private val _isBackgroundSyncing = MutableStateFlow(false)
     val isBackgroundSyncing: StateFlow<Boolean> = _isBackgroundSyncing.asStateFlow()
     private val lastSeriesEpisodesFetchMs = ConcurrentHashMap<String, Long>()
+    private val inFlightSeriesFetches = ConcurrentHashMap<String, kotlinx.coroutines.CompletableDeferred<com.example.data.network.XtreamSeriesRichResult>>()
     private val lastMeasuredQualityById = ConcurrentHashMap<String, String>()
     private val measuredPrefs = context.getSharedPreferences("plexo_measured_res", Context.MODE_PRIVATE)
     private val _measuredResolutions = MutableStateFlow<Map<String, String>>(
@@ -1122,9 +1123,18 @@ class PlexoRepository(private val context: Context) {
 
     suspend fun selectProfile(profileId: Long) = prefs.setActiveProfile(profileId)
 
+    fun getCachedSeriesEpisodesFast(serverId: Long, seriesId: String): List<EpisodeItem> {
+        if (seriesId.isBlank() || seriesId.startsWith("m3u_series_")) return emptyList()
+        return xtreamClient.getCachedSeriesResult(serverId, seriesId)
+            ?.episodes
+            ?.map { it.toDomain() }
+            .orEmpty()
+    }
+
     suspend fun refreshSeriesEpisodesFast(
         item: MediaItem,
         forceRefresh: Boolean = false,
+        onEpisodesReady: ((List<EpisodeItem>) -> Unit)? = null,
     ): MediaItem = withContext(Dispatchers.IO) {
         if (item.type != MediaType.SERIES ||
             item.seriesId.isBlank() ||
@@ -1137,22 +1147,84 @@ class PlexoRepository(private val context: Context) {
 
         val cacheKey = "${item.serverId}:${item.seriesId}"
         val now = System.currentTimeMillis()
-        val lastFetched = lastSeriesEpisodesFetchMs[cacheKey] ?: 0L
-        if (!forceRefresh && lastFetched > 0L && (now - lastFetched) < 120_000L) {
-            val cached = dao.getEpisodesOnce(item.serverId, item.seriesId)
-            if (cached.isNotEmpty()) return@withContext item
+        if (!forceRefresh) {
+            val memCached = xtreamClient.getCachedSeriesResult(item.serverId, item.seriesId)
+            if (memCached != null && memCached.episodes.isNotEmpty()) {
+                onEpisodesReady?.invoke(memCached.episodes.map { it.toDomain() })
+                val richCached = memCached.details
+                if (richCached == null) return@withContext item
+                val safeRating = richCached.rating.takeIf { it.isFinite() && it > 0.0 } ?: item.rating
+                val safeDuration = richCached.durationMinutes.takeIf { it > 0 } ?: item.durationMinutes
+                val cleanRichOverview = richCached.overview.takeUnless { LocalMetadataTranslator.isSyntheticOverview(it, item.categoryName) }.orEmpty()
+                return@withContext item.copy(
+                    overview = cleanRichOverview.ifBlank { item.overview },
+                    cast = richCached.cast.ifEmpty { item.cast },
+                    director = richCached.director.ifBlank { item.director },
+                    genres = richCached.genres.ifEmpty { item.genres },
+                    year = if (richCached.year > 1900) richCached.year else item.year,
+                    rating = safeRating,
+                    durationMinutes = safeDuration,
+                    backdropUrl = richCached.backdropUrl.ifBlank { item.backdropUrl },
+                    trailerUrl = richCached.trailerUrl.ifBlank { item.trailerUrl },
+                )
+            }
+            val lastFetched = lastSeriesEpisodesFetchMs[cacheKey] ?: 0L
+            if (lastFetched > 0L && (now - lastFetched) < 600_000L) {
+                val cached = dao.getEpisodesOnce(item.serverId, item.seriesId)
+                if (cached.isNotEmpty()) {
+                    onEpisodesReady?.invoke(cached.map { it.toDomain() })
+                    return@withContext item
+                }
+            }
         }
 
-        val seriesResult = xtreamClient.fetchSeriesDetailsAndEpisodes(
-            serverId = item.serverId,
-            rawServerUrl = server.serverUrl,
-            username = server.username,
-            password = server.password,
-            seriesId = item.seriesId,
-        )
+        val existingInFlight = inFlightSeriesFetches[cacheKey]
+        val seriesResult = if (existingInFlight != null) {
+            existingInFlight.await()
+        } else {
+            val deferred = kotlinx.coroutines.CompletableDeferred<com.example.data.network.XtreamSeriesRichResult>()
+            val racer = inFlightSeriesFetches.putIfAbsent(cacheKey, deferred)
+            if (racer != null) {
+                racer.await()
+            } else {
+                try {
+                    val fetched = xtreamClient.fetchSeriesDetailsAndEpisodes(
+                        serverId = item.serverId,
+                        rawServerUrl = server.serverUrl,
+                        username = server.username,
+                        password = server.password,
+                        seriesId = item.seriesId,
+                        forceRefresh = forceRefresh,
+                    )
+                    deferred.complete(fetched)
+                    fetched
+                } catch (e: Throwable) {
+                    deferred.completeExceptionally(e)
+                    throw e
+                } finally {
+                    inFlightSeriesFetches.remove(cacheKey, deferred)
+                }
+            }
+        }
+
         if (seriesResult.episodes.isNotEmpty()) {
-            lastSeriesEpisodesFetchMs[cacheKey] = now
-            dao.replaceEpisodesForSeries(item.serverId, item.seriesId, seriesResult.episodes)
+            // Notify UI IMMEDIATELY before waiting on SQLite replace transaction
+            onEpisodesReady?.invoke(seriesResult.episodes.map { it.toDomain() })
+            lastSeriesEpisodesFetchMs[cacheKey] = System.currentTimeMillis()
+            val episodesToPersist = seriesResult.episodes
+            repositoryScope.launch {
+                runCatching {
+                    val existing = dao.getEpisodesOnce(item.serverId, item.seriesId)
+                    val unchanged = existing.size == episodesToPersist.size &&
+                        existing.indices.all { i ->
+                            existing[i].id == episodesToPersist[i].id &&
+                                existing[i].streamUrl == episodesToPersist[i].streamUrl
+                        }
+                    if (!unchanged) {
+                        dao.replaceEpisodesForSeries(item.serverId, item.seriesId, episodesToPersist)
+                    }
+                }
+            }
         }
         val rich = seriesResult.details ?: return@withContext item
         val safeRating = rich.rating.takeIf { it.isFinite() && it > 0.0 } ?: item.rating
@@ -1170,7 +1242,9 @@ class PlexoRepository(private val context: Context) {
             trailerUrl = rich.trailerUrl.ifBlank { item.trailerUrl },
         )
         if (updated != item) {
-            dao.insertMediaItems(listOf(updated.toEntity()))
+            repositoryScope.launch {
+                runCatching { dao.insertMediaItems(listOf(updated.toEntity())) }
+            }
         }
         updated
     }

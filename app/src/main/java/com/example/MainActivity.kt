@@ -26,7 +26,13 @@ import coil.size.Precision
 import com.example.util.DeviceMemoryProfile
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -94,9 +100,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.example.ui.components.AnimatedMoviesBackdrop
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.ui.input.key.KeyEventType
@@ -427,6 +435,7 @@ fun PlexoRootApp(
     val localizedDetail by viewModel.localizedDetail.collectAsStateWithLifecycle()
     val serverVersions by viewModel.serverVersions.collectAsStateWithLifecycle()
     val episodes by viewModel.episodes.collectAsStateWithLifecycle()
+    val isLoadingEpisodes by viewModel.isLoadingEpisodes.collectAsStateWithLifecycle()
     val similarItems by viewModel.similarItems.collectAsStateWithLifecycle()
     val selectedPerson by viewModel.selectedPerson.collectAsStateWithLifecycle()
 
@@ -1052,6 +1061,7 @@ fun PlexoRootApp(
                             localized = localizedDetail,
                             versions = serverVersions,
                             episodes = episodes,
+                            isLoadingEpisodes = isLoadingEpisodes,
                             similarItems = similarItems,
                             watchlists = watchlists,
                             watchHistory = watchHistory,
@@ -2296,14 +2306,28 @@ fun PlexoRootApp(
             )
         }
 
+        val startupBackdropPosters = remember(latestCatalogShowcase, unlockedVisibleCatalog) {
+            val source = if (latestCatalogShowcase.isNotEmpty()) {
+                latestCatalogShowcase
+            } else {
+                unlockedVisibleCatalog.filter { it.type != MediaType.LIVE }
+            }
+            source.asSequence()
+                .mapNotNull { it.posterUrl.takeIf(String::isNotBlank) }
+                .distinct()
+                .take(12)
+                .toList()
+        }
+
         AnimatedVisibility(
             visible = !isAppStartupReady,
-            exit = fadeOut(),
+            exit = fadeOut(animationSpec = tween(durationMillis = 420)),
         ) {
             PlexoStartupSplashOverlay(
                 strings = strings,
                 progress = startupProgress,
                 stageIndex = startupStage,
+                posterUrls = startupBackdropPosters,
             )
         }
         }
@@ -2316,10 +2340,31 @@ private fun PlexoStartupSplashOverlay(
     strings: com.example.localization.PlexoStrings,
     progress: Float,
     stageIndex: Int,
+    posterUrls: List<String> = emptyList(),
 ) {
     val animatedProgress by animateFloatAsState(
         targetValue = progress.coerceIn(0.05f, 1f),
+        animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
         label = "startup_splash_progress",
+    )
+    val logoTransition = rememberInfiniteTransition(label = "startup_logo_pulse")
+    val logoPulseState = logoTransition.animateFloat(
+        initialValue = 0.96f,
+        targetValue = 1.05f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1_400, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "startup_logo_scale",
+    )
+    val haloAlphaState = logoTransition.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 0.95f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1_400, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "startup_halo_alpha",
     )
     val stageLabel = when (stageIndex) {
         0 -> strings.startingAppLoadingPrefs
@@ -2329,18 +2374,32 @@ private fun PlexoStartupSplashOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    listOf(ObsidianBlack, MidnightSurface, ObsidianBlack)
-                )
-            )
+            .background(ObsidianBlack)
             .testTag("startup_splash_overlay"),
         contentAlignment = Alignment.Center,
     ) {
+        AnimatedMoviesBackdrop(
+            posterUrls = posterUrls,
+            scrimAlpha = 0.56f,
+            posterAlpha = 0.92f,
+            showAmbientSpotlight = true,
+            modifier = Modifier.fillMaxSize(),
+        )
+
         Surface(
-            color = ElevatedSlate.copy(alpha = 0.92f),
-            border = BorderStroke(1.dp, BorderSubtle),
+            color = ObsidianBlack.copy(alpha = 0.68f),
+            border = BorderStroke(
+                1.4.dp,
+                Brush.linearGradient(
+                    listOf(
+                        ElectricSky.copy(alpha = 0.72f),
+                        RoyalGold.copy(alpha = 0.65f),
+                        PlexoCrimson.copy(alpha = 0.78f),
+                    )
+                ),
+            ),
             shape = MaterialTheme.shapes.extraLarge,
+            shadowElevation = 18.dp,
             modifier = Modifier
                 .widthIn(max = 420.dp)
                 .padding(24.dp),
@@ -2348,36 +2407,64 @@ private fun PlexoStartupSplashOverlay(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 28.dp, vertical = 26.dp),
+                    .padding(horizontal = 28.dp, vertical = 28.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Surface(
-                    shape = MaterialTheme.shapes.large,
-                    color = ObsidianBlack,
-                    border = BorderStroke(1.5.dp, Brush.linearGradient(listOf(PlexoCrimson, RoyalGold))),
-                    modifier = Modifier.size(72.dp),
-                ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.plexo_app_icon_fg),
-                        contentDescription = "Plexo",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
+                Box(contentAlignment = Alignment.Center) {
+                    Box(
+                        modifier = Modifier
+                            .size(104.dp)
+                            .graphicsLayer {
+                                val p = logoPulseState.value
+                                scaleX = p * 1.1f
+                                scaleY = p * 1.1f
+                                alpha = haloAlphaState.value
+                            }
+                            .background(
+                                Brush.radialGradient(
+                                    listOf(
+                                        PlexoCrimson.copy(alpha = 0.62f),
+                                        ElectricSky.copy(alpha = 0.25f),
+                                        Color.Transparent,
+                                    )
+                                )
+                            ),
                     )
+                    Surface(
+                        shape = MaterialTheme.shapes.large,
+                        color = ObsidianBlack,
+                        border = BorderStroke(2.dp, Brush.linearGradient(listOf(PlexoCrimson, RoyalGold, ElectricSky))),
+                        shadowElevation = 12.dp,
+                        modifier = Modifier
+                            .size(82.dp)
+                            .graphicsLayer {
+                                val s = logoPulseState.value
+                                scaleX = s
+                                scaleY = s
+                            },
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.plexo_app_icon_fg),
+                            contentDescription = "Plexo",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
                 }
 
                 Text(
                     text = "PLEXO 4K",
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.ExtraBold,
-                    color = PlexoCrimson,
+                    color = TextPrimary,
                 )
 
                 Text(
                     text = strings.startingAppTitle,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    color = TextPrimary,
+                    color = RoyalGold,
                 )
 
                 Text(
@@ -2389,7 +2476,7 @@ private fun PlexoStartupSplashOverlay(
                 LinearProgressIndicator(
                     progress = { animatedProgress },
                     color = LiveEmerald,
-                    trackColor = ObsidianBlack,
+                    trackColor = ElevatedSlate.copy(alpha = 0.72f),
                     strokeCap = StrokeCap.Round,
                     modifier = Modifier
                         .fillMaxWidth()

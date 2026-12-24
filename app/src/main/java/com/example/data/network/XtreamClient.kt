@@ -205,9 +205,39 @@ class XtreamClient {
         .followSslRedirects(true)
         .build()
 
-    // Short-lived auth & VOD detail caches avoid repeating redundant server calls
+    private val seriesInfoClient: OkHttpClient = OkHttpClient.Builder()
+        .dispatcher(Dispatcher().apply {
+            maxRequests = 16
+            maxRequestsPerHost = 8
+        })
+        .connectionPool(sharedConnectionPool)
+        .connectTimeout(5, TimeUnit.SECONDS)
+        .readTimeout(16, TimeUnit.SECONDS)
+        .callTimeout(20, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .followSslRedirects(true)
+        .retryOnConnectionFailure(true)
+        .build()
+
+    // Short-lived auth, VOD detail & series episodes caches avoid repeating redundant server calls
     private val recentAuthCache = ConcurrentHashMap<String, Pair<Long, JSONObject>>()
     private val recentVodDetailsCache = ConcurrentHashMap<String, Pair<Long, XtreamVodRichDetails>>()
+    private val recentSeriesResultCache = Collections.synchronizedMap(
+        object : LinkedHashMap<String, Pair<Long, XtreamSeriesRichResult>>(24, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Long, XtreamSeriesRichResult>>?): Boolean =
+                size > 24
+        }
+    )
+
+    fun getCachedSeriesResult(serverId: Long, seriesId: String, maxAgeMs: Long = 600_000L): XtreamSeriesRichResult? {
+        val key = "$serverId:$seriesId"
+        val entry = recentSeriesResultCache[key] ?: return null
+        if (System.currentTimeMillis() - entry.first > maxAgeMs) {
+            recentSeriesResultCache.remove(key)
+            return null
+        }
+        return entry.second
+    }
 
     private fun authCacheKey(baseUrl: String, username: String, password: String): String =
         "${normalizeBaseUrl(baseUrl)}|${username.trim()}|${password.trim()}"
@@ -1066,31 +1096,344 @@ class XtreamClient {
         username: String,
         password: String,
         seriesId: String,
+        forceRefresh: Boolean = false,
     ): XtreamSeriesRichResult = withContext(Dispatchers.IO) {
+        val cacheKey = "$serverId:$seriesId"
+        if (!forceRefresh) {
+            getCachedSeriesResult(serverId, seriesId)?.let { cached ->
+                if (cached.episodes.isNotEmpty()) return@withContext cached
+            }
+        }
         try {
             val baseUrl = normalizeBaseUrl(rawServerUrl)
             val encUser = encodeParam(username)
             val encPass = encodeParam(password)
             val pathUser = encodePathSegment(username)
             val pathPass = encodePathSegment(password)
-            val rawBody = fetchRaw("$baseUrl/player_api.php?username=$encUser&password=$encPass&action=get_series_info&series_id=$seriesId")
-                ?: return@withContext XtreamSeriesRichResult(null, emptyList())
-            val root = runCatching {
-                relaxedJson.parseToJsonElement(rawBody) as? JsonObject
-            }.getOrNull() ?: return@withContext XtreamSeriesRichResult(null, emptyList())
-            val details = parseSeriesDetailsFromObject(root)
-            val eps = parseSeriesEpisodesFromObject(
-                root = root,
-                serverId = serverId,
-                baseUrl = baseUrl,
-                pathUser = pathUser,
-                pathPass = pathPass,
-                seriesId = seriesId,
-            )
-            XtreamSeriesRichResult(details = details, episodes = eps)
+            val url = "$baseUrl/player_api.php?username=$encUser&password=$encPass&action=get_series_info&series_id=$seriesId"
+            val req = Request.Builder()
+                .url(url)
+                .header("User-Agent", IPTV_USER_AGENT)
+                .header("Connection", "keep-alive")
+                .build()
+            val parsedResult = seriesInfoClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use XtreamSeriesRichResult(null, emptyList())
+                val body = resp.body ?: return@use XtreamSeriesRichResult(null, emptyList())
+                val streamParsed = runCatching {
+                    val reader = JsonReader(body.charStream().buffered(16 * 1024))
+                    reader.isLenient = true
+                    reader.use { r ->
+                        parseSeriesInfoStream(
+                            reader = r,
+                            serverId = serverId,
+                            baseUrl = baseUrl,
+                            pathUser = pathUser,
+                            pathPass = pathPass,
+                            seriesId = seriesId,
+                        )
+                    }
+                }.getOrNull()
+                if (streamParsed != null) {
+                    streamParsed
+                } else {
+                    // Fallback: re-fetch as raw text only when server returns non-standard JSON
+                    val fallbackBody = fetchRaw(url) ?: return@use XtreamSeriesRichResult(null, emptyList())
+                    val root = runCatching {
+                        relaxedJson.parseToJsonElement(fallbackBody) as? JsonObject
+                    }.getOrNull() ?: return@use XtreamSeriesRichResult(null, emptyList())
+                    val details = parseSeriesDetailsFromObject(root)
+                    val eps = parseSeriesEpisodesFromObject(
+                        root = root,
+                        serverId = serverId,
+                        baseUrl = baseUrl,
+                        pathUser = pathUser,
+                        pathPass = pathPass,
+                        seriesId = seriesId,
+                    )
+                    XtreamSeriesRichResult(details = details, episodes = eps)
+                }
+            }
+            if (parsedResult.episodes.isNotEmpty()) {
+                recentSeriesResultCache[cacheKey] = System.currentTimeMillis() to parsedResult
+            }
+            parsedResult
         } catch (_: Exception) {
             XtreamSeriesRichResult(null, emptyList())
         }
+    }
+
+    private fun parseSeriesInfoStream(
+        reader: JsonReader,
+        serverId: Long,
+        baseUrl: String,
+        pathUser: String,
+        pathPass: String,
+        seriesId: String,
+    ): XtreamSeriesRichResult {
+        var details: XtreamVodRichDetails? = null
+        val episodes = ArrayList<EpisodeEntity>(32)
+        val seenIds = HashSet<String>(48)
+
+        fun JsonReader.nextCleanString(): String = when (peek()) {
+            JsonToken.STRING -> nextString().trim().takeUnless { it.equals("null", ignoreCase = true) }.orEmpty()
+            JsonToken.NUMBER -> nextString().trim()
+            JsonToken.BOOLEAN -> nextBoolean().toString()
+            JsonToken.NULL -> {
+                nextNull()
+                ""
+            }
+            else -> {
+                skipValue()
+                ""
+            }
+        }
+
+        fun JsonReader.nextCleanInt(fallback: Int): Int {
+            val s = nextCleanString()
+            return s.toIntOrNull() ?: s.toDoubleOrNull()?.toInt() ?: fallback
+        }
+
+        fun readInfoObject(): XtreamVodRichDetails {
+            var plot = ""
+            var castRaw = ""
+            var director = ""
+            var genreRaw = ""
+            var releaseDate = ""
+            var ratingRaw = ""
+            var rating5Raw = ""
+            var runtimeRaw = ""
+            var backdrop = ""
+            var cover = ""
+            var trailer = ""
+            reader.beginObject()
+            while (reader.hasNext()) {
+                when (reader.nextName()) {
+                    "plot", "description" -> {
+                        val v = reader.nextCleanString()
+                        if (plot.isBlank() && v.isNotBlank()) plot = v
+                    }
+                    "cast", "actors", "stars" -> {
+                        val v = reader.nextCleanString()
+                        if (castRaw.isBlank() && v.isNotBlank()) castRaw = v
+                    }
+                    "director" -> director = reader.nextCleanString()
+                    "genre" -> genreRaw = reader.nextCleanString()
+                    "releaseDate", "releasedate" -> {
+                        val v = reader.nextCleanString()
+                        if (releaseDate.isBlank() && v.isNotBlank()) releaseDate = v
+                    }
+                    "rating" -> ratingRaw = reader.nextCleanString()
+                    "rating_5based" -> rating5Raw = reader.nextCleanString()
+                    "episode_run_time" -> runtimeRaw = reader.nextCleanString()
+                    "cover" -> cover = reader.nextCleanString()
+                    "youtube_trailer", "trailer" -> {
+                        val v = reader.nextCleanString()
+                        if (trailer.isBlank() && v.isNotBlank()) trailer = v
+                    }
+                    "backdrop_path" -> {
+                        when (reader.peek()) {
+                            JsonToken.BEGIN_ARRAY -> {
+                                reader.beginArray()
+                                while (reader.hasNext()) {
+                                    val candidate = reader.nextCleanString()
+                                    if (backdrop.isBlank() && candidate.isNotBlank()) backdrop = candidate
+                                }
+                                reader.endArray()
+                            }
+                            else -> {
+                                val v = reader.nextCleanString()
+                                if (backdrop.isBlank() && v.isNotBlank()) backdrop = v
+                            }
+                        }
+                    }
+                    else -> reader.skipValue()
+                }
+            }
+            reader.endObject()
+            val normalizedTrailer = when {
+                trailer.isBlank() -> ""
+                trailer.startsWith("http://") || trailer.startsWith("https://") -> trailer
+                else -> "https://www.youtube.com/watch?v=$trailer"
+            }
+            val rating = ratingRaw.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 }
+                ?: ((rating5Raw.toDoubleOrNull() ?: 0.0) * 2.0).takeIf { it > 0.0 }
+                ?: 0.0
+            return XtreamVodRichDetails(
+                overview = plot,
+                cast = castRaw.split(Regex("[,،|/]")).map { it.trim() }.filter { it.isNotEmpty() && !it.equals("null", ignoreCase = true) },
+                director = director,
+                genres = genreRaw.split(Regex("[,،|/]")).map { it.trim() }.filter { it.isNotEmpty() && !it.equals("null", ignoreCase = true) },
+                year = MediaGroupingUtils.extractYear(releaseDate),
+                rating = rating,
+                durationMinutes = runtimeRaw.toIntOrNull()?.takeIf { it > 0 } ?: 45,
+                backdropUrl = backdrop.ifBlank { cover },
+                trailerUrl = normalizedTrailer,
+            )
+        }
+
+        fun readEpisodeObject(fallbackSeason: Int, fallbackIndex: Int) {
+            var rawEpId = ""
+            var epNum = fallbackIndex + 1
+            var epSeasonJson = 0
+            var title = ""
+            var ext = "mp4"
+            var directSource = ""
+            var epPlot = ""
+            var epDurationSecs = 2700
+            var stillUrl = ""
+            reader.beginObject()
+            while (reader.hasNext()) {
+                when (reader.nextName()) {
+                    "id" -> rawEpId = reader.nextCleanString()
+                    "episode_num" -> epNum = reader.nextCleanInt(fallbackIndex + 1).coerceAtLeast(1)
+                    "season" -> epSeasonJson = reader.nextCleanInt(0)
+                    "title" -> title = reader.nextCleanString()
+                    "container_extension" -> ext = reader.nextCleanString().trim('.').lowercase(Locale.ROOT).ifBlank { "mp4" }
+                    "direct_source" -> directSource = reader.nextCleanString()
+                    "info" -> {
+                        if (reader.peek() == JsonToken.BEGIN_OBJECT) {
+                            reader.beginObject()
+                            while (reader.hasNext()) {
+                                when (reader.nextName()) {
+                                    "plot" -> epPlot = reader.nextCleanString()
+                                    "duration_secs" -> epDurationSecs = reader.nextCleanInt(2700)
+                                    "movie_image" -> stillUrl = reader.nextCleanString()
+                                    else -> reader.skipValue()
+                                }
+                            }
+                            reader.endObject()
+                        } else {
+                            reader.skipValue()
+                        }
+                    }
+                    else -> reader.skipValue()
+                }
+            }
+            reader.endObject()
+
+            val resolvedSeason = when {
+                epSeasonJson > 0 -> epSeasonJson
+                fallbackSeason > 0 -> fallbackSeason
+                else -> 1
+            }
+            val finalTitle = title.ifBlank { "Episode $epNum" }
+            val resolvedUrl = if (directSource.startsWith("http://", ignoreCase = true) ||
+                directSource.startsWith("https://", ignoreCase = true)
+            ) {
+                directSource
+            } else if (rawEpId.isNotBlank()) {
+                "$baseUrl/series/$pathUser/$pathPass/$rawEpId.$ext"
+            } else {
+                return
+            }
+            val uniqueId = "xtream_ep_${serverId}_${seriesId}_s${resolvedSeason}_e${epNum}_${rawEpId.ifBlank { fallbackIndex.toString() }}"
+            if (!seenIds.add(uniqueId)) return
+            episodes.add(
+                EpisodeEntity(
+                    id = uniqueId,
+                    serverId = serverId,
+                    seriesId = seriesId,
+                    seasonNumber = resolvedSeason,
+                    episodeNumber = epNum,
+                    title = finalTitle,
+                    overview = epPlot,
+                    durationMinutes = epDurationSecs.coerceAtLeast(0) / 60,
+                    streamUrl = resolvedUrl,
+                    stillUrl = stillUrl,
+                    qualityLabel = MediaGroupingUtils.extractQuality(finalTitle, ""),
+                )
+            )
+        }
+
+        if (reader.peek() != JsonToken.BEGIN_OBJECT) {
+            return XtreamSeriesRichResult(null, emptyList())
+        }
+        reader.beginObject()
+        while (reader.hasNext()) {
+            when (reader.nextName()) {
+                "info" -> {
+                    if (reader.peek() == JsonToken.BEGIN_OBJECT) {
+                        details = readInfoObject()
+                    } else {
+                        reader.skipValue()
+                    }
+                }
+                "episodes" -> {
+                    when (reader.peek()) {
+                        JsonToken.BEGIN_OBJECT -> {
+                            reader.beginObject()
+                            while (reader.hasNext()) {
+                                val seasonKey = reader.nextName()
+                                val seasonDigits = seasonKey.filter { it.isDigit() }.toIntOrNull() ?: 1
+                                when (reader.peek()) {
+                                    JsonToken.BEGIN_ARRAY -> {
+                                        reader.beginArray()
+                                        var idx = 0
+                                        while (reader.hasNext()) {
+                                            if (reader.peek() == JsonToken.BEGIN_OBJECT) {
+                                                readEpisodeObject(seasonDigits, idx)
+                                            } else {
+                                                reader.skipValue()
+                                            }
+                                            idx++
+                                        }
+                                        reader.endArray()
+                                    }
+                                    JsonToken.BEGIN_OBJECT -> {
+                                        reader.beginObject()
+                                        var idx = 0
+                                        while (reader.hasNext()) {
+                                            reader.nextName()
+                                            if (reader.peek() == JsonToken.BEGIN_OBJECT) {
+                                                readEpisodeObject(seasonDigits, idx)
+                                            } else {
+                                                reader.skipValue()
+                                            }
+                                            idx++
+                                        }
+                                        reader.endObject()
+                                    }
+                                    else -> reader.skipValue()
+                                }
+                            }
+                            reader.endObject()
+                        }
+                        JsonToken.BEGIN_ARRAY -> {
+                            reader.beginArray()
+                            var idx = 0
+                            while (reader.hasNext()) {
+                                when (reader.peek()) {
+                                    JsonToken.BEGIN_OBJECT -> readEpisodeObject(1, idx)
+                                    JsonToken.BEGIN_ARRAY -> {
+                                        val fallbackSeason = if (idx == 0) 1 else idx
+                                        reader.beginArray()
+                                        var innerIdx = 0
+                                        while (reader.hasNext()) {
+                                            if (reader.peek() == JsonToken.BEGIN_OBJECT) {
+                                                readEpisodeObject(fallbackSeason, innerIdx)
+                                            } else {
+                                                reader.skipValue()
+                                            }
+                                            innerIdx++
+                                        }
+                                        reader.endArray()
+                                    }
+                                    else -> reader.skipValue()
+                                }
+                                idx++
+                            }
+                            reader.endArray()
+                        }
+                        else -> reader.skipValue()
+                    }
+                }
+                else -> reader.skipValue()
+            }
+        }
+        reader.endObject()
+
+        episodes.sortWith(compareBy({ it.seasonNumber }, { it.episodeNumber }, { it.id }))
+        return XtreamSeriesRichResult(details = details, episodes = episodes)
     }
 
     suspend fun fetchSeriesEpisodes(
@@ -1436,12 +1779,17 @@ class XtreamClient {
         if (aggressive) {
             recentAuthCache.clear()
             recentVodDetailsCache.clear()
+            recentSeriesResultCache.clear()
             runCatching { httpClient.connectionPool.evictAll() }
             runCatching { m3uHttpClient.connectionPool.evictAll() }
             runCatching { probeClient.connectionPool.evictAll() }
+            runCatching { seriesInfoClient.connectionPool.evictAll() }
         } else {
             recentAuthCache.entries.removeIf { now - it.value.first > 120_000L }
             recentVodDetailsCache.entries.removeIf { now - it.value.first > 120_000L }
+            synchronized(recentSeriesResultCache) {
+                recentSeriesResultCache.entries.removeIf { now - it.value.first > 300_000L }
+            }
         }
     }
 }

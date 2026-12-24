@@ -555,6 +555,8 @@ class PlexoViewModel @JvmOverloads constructor(
 
     private val _episodes = MutableStateFlow<List<EpisodeItem>>(emptyList())
     val episodes: StateFlow<List<EpisodeItem>> = _episodes.asStateFlow()
+    private val _isLoadingEpisodes = MutableStateFlow(false)
+    val isLoadingEpisodes: StateFlow<Boolean> = _isLoadingEpisodes.asStateFlow()
 
     private val _similarItems = MutableStateFlow<List<MediaItem>>(emptyList())
     val similarItems: StateFlow<List<MediaItem>> = _similarItems.asStateFlow()
@@ -672,16 +674,19 @@ class PlexoViewModel @JvmOverloads constructor(
             }
         }
         viewModelScope.launch {
-            _startupProgress.value = 0.25f
+            _startupProgress.value = 0.22f
             _startupStage.value = 0
             repository.prefs.appTheme.first()
             appLanguage.first()
-            _startupProgress.value = 0.65f
+            delay(550L)
+            _startupProgress.value = 0.58f
             _startupStage.value = 1
             val sid = activeServerId.first()
-            delay(if (sid != null) 220L else 180L)
+            delay(if (sid != null) 950L else 850L)
+            _startupProgress.value = 0.88f
+            delay(420L)
             _startupProgress.value = 1f
-            delay(140L)
+            delay(260L)
             _isAppStartupReady.value = true
         }
         refreshWeatherInfo()
@@ -1133,14 +1138,29 @@ class PlexoViewModel @JvmOverloads constructor(
         } else {
             _selectedDetailItem.value = null
         }
+        val syncCachedEpisodes = if (syncItem != null && syncItem.type == MediaType.SERIES && syncItem.seriesId.isNotBlank()) {
+            repository.getCachedSeriesEpisodesFast(syncItem.serverId, syncItem.seriesId)
+                .filter { it.seriesId == syncItem.seriesId }
+                .distinctBy { it.id }
+                .sortedWith(compareBy({ it.seasonNumber }, { it.episodeNumber }, { it.id }))
+        } else {
+            emptyList()
+        }
         _localizedDetail.value = null
-        _episodes.value = emptyList()
+        _episodes.value = syncCachedEpisodes
+        _isLoadingEpisodes.value = syncItem != null &&
+            syncItem.type == MediaType.SERIES &&
+            syncItem.seriesId.isNotBlank() &&
+            syncCachedEpisodes.isEmpty()
         _serverVersions.value = emptyList()
         _similarItems.value = emptyList()
 
         detailLoadJob = viewModelScope.launch {
             try {
-                val baseItem = syncItem ?: repository.getMediaById(mediaId) ?: return@launch
+                val baseItem = syncItem ?: repository.getMediaById(mediaId) ?: run {
+                    _isLoadingEpisodes.value = false
+                    return@launch
+                }
                 if (syncItem == null) {
                     _selectedDetailItem.value = baseItem
                 }
@@ -1155,18 +1175,66 @@ class PlexoViewModel @JvmOverloads constructor(
 
                 val fastSeriesDeferred = if (isSeriesWithId) {
                     val targetSeriesId = baseItem.seriesId
+                    if (_episodes.value.isEmpty()) {
+                        val memEps = repository.getCachedSeriesEpisodesFast(baseItem.serverId, targetSeriesId)
+                            .filter { it.seriesId == targetSeriesId }
+                            .distinctBy { it.id }
+                            .sortedWith(compareBy({ it.seasonNumber }, { it.episodeNumber }, { it.id }))
+                        if (memEps.isNotEmpty()) {
+                            _episodes.value = memEps
+                            _isLoadingEpisodes.value = false
+                        }
+                    }
+                    // Fast one-shot Room read so cached episodes show immediately before network completes
+                    launch(Dispatchers.IO) {
+                        val dbEps = runCatching {
+                            repository.getEpisodesOnce(baseItem.serverId, targetSeriesId)
+                        }.getOrDefault(emptyList())
+                            .filter { it.seriesId == targetSeriesId }
+                            .distinctBy { it.id }
+                            .sortedWith(compareBy({ it.seasonNumber }, { it.episodeNumber }, { it.id }))
+                        if (dbEps.isNotEmpty() && _selectedDetailItem.value?.id == baseItem.id && _episodes.value.isEmpty()) {
+                            _episodes.value = dbEps
+                            _isLoadingEpisodes.value = false
+                        }
+                    }
                     launch {
                         repository.observeEpisodes(baseItem.serverId, targetSeriesId).collect { eps ->
-                            _episodes.value = eps
+                            val clean = eps
                                 .filter { it.seriesId == targetSeriesId }
                                 .distinctBy { it.id }
                                 .sortedWith(compareBy({ it.seasonNumber }, { it.episodeNumber }, { it.id }))
+                            if (clean.isNotEmpty() && _selectedDetailItem.value?.id == baseItem.id) {
+                                _episodes.value = clean
+                                _isLoadingEpisodes.value = false
+                            }
                         }
                     }
+                    if (_episodes.value.isEmpty()) {
+                        _isLoadingEpisodes.value = true
+                    }
                     async(Dispatchers.IO) {
-                        val updated = runCatching {
-                            repository.refreshSeriesEpisodesFast(baseItem)
-                        }.getOrDefault(baseItem)
+                        val updated = try {
+                            repository.refreshSeriesEpisodesFast(
+                                item = baseItem,
+                                onEpisodesReady = { liveEps ->
+                                    val clean = liveEps
+                                        .filter { it.seriesId == targetSeriesId }
+                                        .distinctBy { it.id }
+                                        .sortedWith(compareBy({ it.seasonNumber }, { it.episodeNumber }, { it.id }))
+                                    if (clean.isNotEmpty() && _selectedDetailItem.value?.id == baseItem.id) {
+                                        _episodes.value = clean
+                                        _isLoadingEpisodes.value = false
+                                    }
+                                },
+                            )
+                        } catch (_: Exception) {
+                            baseItem
+                        } finally {
+                            if (_selectedDetailItem.value?.id == baseItem.id) {
+                                _isLoadingEpisodes.value = false
+                            }
+                        }
                         if (updated != baseItem && _selectedDetailItem.value?.id == baseItem.id) {
                             _selectedDetailItem.value = updated
                             _localizedDetail.value = withContext(Dispatchers.Default) {
@@ -1177,6 +1245,7 @@ class PlexoViewModel @JvmOverloads constructor(
                     }
                 } else {
                     _episodes.value = emptyList()
+                    _isLoadingEpisodes.value = false
                     null
                 }
 
@@ -1243,7 +1312,11 @@ class PlexoViewModel @JvmOverloads constructor(
         if (promoEnrichedIds.putIfAbsent(item.id, true) != null) return
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
-                repository.enrichMediaDetailsIfNeeded(item, fetchImdbArabic = true)
+                repository.enrichMediaDetailsIfNeeded(
+                    item = item,
+                    fetchImdbArabic = true,
+                    skipEpisodesFetch = true,
+                )
             }
         }
     }

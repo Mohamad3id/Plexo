@@ -189,6 +189,7 @@ fun MediaDetailScreen(
     localized: LocalizedMediaMetadata?,
     versions: List<ServerVersion>,
     episodes: List<EpisodeItem>,
+    isLoadingEpisodes: Boolean = false,
     similarItems: List<MediaItem>,
     watchlists: List<WatchlistEntity>,
     watchHistory: List<WatchHistoryEntity> = emptyList(),
@@ -924,7 +925,39 @@ fun MediaDetailScreen(
         }
 
         // Episodes (for Series)
-        if (item.type == MediaType.SERIES && seriesScopedEpisodes.isNotEmpty()) {
+        if (item.type == MediaType.SERIES && seriesScopedEpisodes.isEmpty() && isLoadingEpisodes) {
+            item(key = "episodes_loading_${item.id}") {
+                Spacer(modifier = Modifier.height(14.dp))
+                SectionHeader(title = strings.episodesTitle)
+                Surface(
+                    color = ElevatedSlate.copy(alpha = 0.82f),
+                    border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.55f)),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                        .testTag("series_episodes_loading_banner"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        androidx.compose.material3.CircularProgressIndicator(
+                            color = RoyalGold,
+                            strokeWidth = 2.6.dp,
+                            modifier = Modifier.size(22.dp),
+                        )
+                        Text(
+                            text = if (strings.isArabic) "جاري جلب الحلقات بسرعة..." else "Loading episodes...",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = RoyalGold,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+            }
+        } else if (item.type == MediaType.SERIES && seriesScopedEpisodes.isNotEmpty()) {
             item(key = "episodes_header_${item.id}") {
                 Spacer(modifier = Modifier.height(14.dp))
                 SectionHeader(title = "${strings.episodesTitle} (${seriesScopedEpisodes.size})")

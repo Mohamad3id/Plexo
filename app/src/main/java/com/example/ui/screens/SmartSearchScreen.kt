@@ -17,6 +17,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -427,6 +428,15 @@ fun SmartSearchScreen(
     var filteredItems by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
     var peopleList by remember { mutableStateOf<List<PreparedPersonDoc>>(emptyList()) }
     var isSearchingServer by remember { mutableStateOf(false) }
+    var searchTriggerNonce by remember { mutableStateOf(0) }
+    val executeStartSearch: () -> Unit = {
+        showOpenKeyboard = false
+        val trimmed = cursorState.query.trim()
+        if (trimmed.isNotEmpty()) {
+            onRecordInterest(trimmed)
+        }
+        searchTriggerNonce++
+    }
 
     // Instant single-pass bilingual search across both pre-indexed titles & actors/directors
     LaunchedEffect(
@@ -439,6 +449,7 @@ fun SmartSearchScreen(
         selectedYearFilter,
         minRating,
         searchByPeople,
+        searchTriggerNonce,
     ) {
         val cleanQuery = query.trim()
         val indexSnapshot = activeSearchIndex
@@ -765,82 +776,125 @@ fun SmartSearchScreen(
                 modifier = Modifier.weight(1f),
             )
         } else {
-        // Streamlined Search Bar: Input + Clear + Keyboard + Mic
-        Row(
+        // Streamlined Search Bar: Input + Clear + Keyboard + Mic + Start Search button
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            val isWideBar = maxWidth >= 560.dp
             val searchHint = when {
                 isChannelsOnly -> strings.channelSearchOnlyHint
                 isMoviesOnly -> strings.moviesSearchOnlyHint
                 isSeriesOnly -> strings.seriesSearchOnlyHint
                 else -> strings.smartSearchHint
             }
-            TvOkTextField(
-                value = query,
-                onValueChange = { cursorState.query = it },
-                label = searchHint,
-                strings = strings,
-                leadingIcon = Icons.Default.Search,
-                isTargetActive = showOpenKeyboard,
-                useOpenVirtualKeyboard = showOpenKeyboard,
-                focusRequester = if (restoreFocusKey == "smart_search_input") targetFocusRequester else searchFocusRequester,
-                testTag = "smart_search_input",
-                modifier = Modifier
-                    .weight(1f)
-                    .rememberPageFocus("smart_search_input", restoreFocusKey, targetFocusRequester, rememberSearchFocus),
-            )
-
-            if (query.isNotEmpty()) {
-                IconButton(
-                    onClick = {
-                        cursorState.query = ""
-                        runCatching { searchFocusRequester.requestFocus() }
-                    },
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(ElevatedSlate)
-                        .tvFocusHighlight(CircleShape)
-                        .testTag("smart_search_clear"),
+            val startSearchButton: @Composable (Modifier) -> Unit = { btnModifier ->
+                AquaButton(
+                    onClick = executeStartSearch,
+                    style = AquaStyle.OCEAN,
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                    modifier = btnModifier
+                        .heightIn(min = 48.dp)
+                        .rememberPageFocus("start_search_button", restoreFocusKey, targetFocusRequester, rememberSearchFocus)
+                        .testTag("start_search_button"),
                 ) {
-                    Icon(Icons.Default.Close, contentDescription = "Clear", tint = TextSecondary)
+                    Icon(
+                        imageVector = Icons.Default.Search,
+                        contentDescription = strings.startSearchAction,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = strings.startSearchAction,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
-
-            IconButton(
-                onClick = { showOpenKeyboard = !showOpenKeyboard },
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .background(if (showOpenKeyboard) PlexoCrimson else ElevatedSlate)
-                    .tvFocusHighlight(CircleShape)
-                    .testTag("search_keyboard_toggle"),
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Icon(
-                    imageVector = if (showOpenKeyboard) Icons.Default.KeyboardHide else Icons.Default.Keyboard,
-                    contentDescription = strings.openKeyboardLabel,
-                    tint = if (showOpenKeyboard) Color.White else RoyalGold,
-                )
-            }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    TvOkTextField(
+                        value = query,
+                        onValueChange = { cursorState.query = it },
+                        label = searchHint,
+                        strings = strings,
+                        leadingIcon = Icons.Default.Search,
+                        isTargetActive = showOpenKeyboard,
+                        useOpenVirtualKeyboard = showOpenKeyboard,
+                        focusRequester = if (restoreFocusKey == "smart_search_input") targetFocusRequester else searchFocusRequester,
+                        testTag = "smart_search_input",
+                        modifier = Modifier
+                            .weight(1f)
+                            .rememberPageFocus("smart_search_input", restoreFocusKey, targetFocusRequester, rememberSearchFocus),
+                    )
 
-            IconButton(
-                onClick = launchVoiceSearch,
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .background(if (isListeningVoice) PlexoCrimson else ElevatedSlate)
-                    .tvFocusHighlight(CircleShape)
-                    .testTag("voice_search_button"),
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Mic,
-                    contentDescription = strings.voiceSearchLabel,
-                    tint = if (isListeningVoice) Color.White else PlexoCrimson,
-                )
+                    if (query.isNotEmpty()) {
+                        IconButton(
+                            onClick = {
+                                cursorState.query = ""
+                                runCatching { searchFocusRequester.requestFocus() }
+                            },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(ElevatedSlate)
+                                .tvFocusHighlight(CircleShape)
+                                .testTag("smart_search_clear"),
+                        ) {
+                            Icon(Icons.Default.Close, contentDescription = "Clear", tint = TextSecondary)
+                        }
+                    }
+
+                    IconButton(
+                        onClick = { showOpenKeyboard = !showOpenKeyboard },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(if (showOpenKeyboard) PlexoCrimson else ElevatedSlate)
+                            .tvFocusHighlight(CircleShape)
+                            .testTag("search_keyboard_toggle"),
+                    ) {
+                        Icon(
+                            imageVector = if (showOpenKeyboard) Icons.Default.KeyboardHide else Icons.Default.Keyboard,
+                            contentDescription = strings.openKeyboardLabel,
+                            tint = if (showOpenKeyboard) Color.White else RoyalGold,
+                        )
+                    }
+
+                    IconButton(
+                        onClick = launchVoiceSearch,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(if (isListeningVoice) PlexoCrimson else ElevatedSlate)
+                            .tvFocusHighlight(CircleShape)
+                            .testTag("voice_search_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Mic,
+                            contentDescription = strings.voiceSearchLabel,
+                            tint = if (isListeningVoice) Color.White else PlexoCrimson,
+                        )
+                    }
+
+                    if (isWideBar) {
+                        startSearchButton(Modifier)
+                    }
+                }
+                if (!isWideBar) {
+                    startSearchButton(Modifier.fillMaxWidth())
+                }
             }
         }
 
@@ -898,7 +952,7 @@ fun SmartSearchScreen(
                     onCharInput = { cursorState.query += it },
                     onBackspace = { if (cursorState.query.isNotEmpty()) cursorState.query = cursorState.query.dropLast(1) },
                     onClear = { cursorState.query = "" },
-                    onSubmitDone = { showOpenKeyboard = false },
+                    onSubmitDone = executeStartSearch,
                     onHideKeyboard = { showOpenKeyboard = false },
                 )
             }
@@ -1734,70 +1788,95 @@ private fun GeminiAiSearchConversationPane(
             border = BorderStroke(1.dp, BorderSubtle),
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Row(
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                TvOkTextField(
-                    value = inputDraft,
-                    onValueChange = onInputDraftChange,
-                    label = strings.aiSearchInputHint,
-                    strings = strings,
-                    leadingIcon = Icons.Default.AutoAwesome,
-                    isTargetActive = showOpenKeyboard,
-                    useOpenVirtualKeyboard = showOpenKeyboard,
-                    testTag = "ai_search_input",
-                    modifier = Modifier.weight(1f),
-                )
-                IconButton(
-                    onClick = onToggleKeyboard,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(if (showOpenKeyboard) PlexoCrimson else ElevatedSlate)
-                        .tvFocusHighlight(CircleShape)
-                        .testTag("ai_search_keyboard_toggle"),
-                ) {
-                    Icon(
-                        imageVector = if (showOpenKeyboard) Icons.Default.KeyboardHide else Icons.Default.Keyboard,
-                        contentDescription = strings.openKeyboardLabel,
-                        tint = if (showOpenKeyboard) Color.White else RoyalGold,
-                    )
+                val isWideAiBar = maxWidth >= 560.dp
+                val aiStartSearchButton: @Composable (Modifier) -> Unit = { btnModifier ->
+                    AquaButton(
+                        onClick = { onSendPrompt(inputDraft) },
+                        enabled = inputDraft.isNotBlank() && !aiChatState.isLoading,
+                        style = AquaStyle.CORAL,
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                        modifier = btnModifier
+                            .heightIn(min = 48.dp)
+                            .testTag("ai_search_send_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Send,
+                            contentDescription = strings.startSearchAction,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = strings.startSearchAction,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
-                IconButton(
-                    onClick = onLaunchVoice,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(if (isListeningVoice) PlexoCrimson else ElevatedSlate)
-                        .tvFocusHighlight(CircleShape)
-                        .testTag("ai_search_voice_button"),
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Mic,
-                        contentDescription = strings.voiceSearchLabel,
-                        tint = if (isListeningVoice) Color.White else PlexoCrimson,
-                    )
-                }
-                Button(
-                    onClick = { onSendPrompt(inputDraft) },
-                    enabled = inputDraft.isNotBlank() && !aiChatState.isLoading,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = PlexoCrimson,
-                        contentColor = Color.White,
-                    ),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .tvFocusHighlight(RoundedCornerShape(12.dp), borderColor = RoyalGold)
-                        .testTag("ai_search_send_button"),
-                ) {
-                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = strings.aiSearchSendAction, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(strings.aiSearchSendAction, fontWeight = FontWeight.Bold)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        TvOkTextField(
+                            value = inputDraft,
+                            onValueChange = onInputDraftChange,
+                            label = strings.aiSearchInputHint,
+                            strings = strings,
+                            leadingIcon = Icons.Default.AutoAwesome,
+                            isTargetActive = showOpenKeyboard,
+                            useOpenVirtualKeyboard = showOpenKeyboard,
+                            testTag = "ai_search_input",
+                            modifier = Modifier.weight(1f),
+                        )
+                        IconButton(
+                            onClick = onToggleKeyboard,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(if (showOpenKeyboard) PlexoCrimson else ElevatedSlate)
+                                .tvFocusHighlight(CircleShape)
+                                .testTag("ai_search_keyboard_toggle"),
+                        ) {
+                            Icon(
+                                imageVector = if (showOpenKeyboard) Icons.Default.KeyboardHide else Icons.Default.Keyboard,
+                                contentDescription = strings.openKeyboardLabel,
+                                tint = if (showOpenKeyboard) Color.White else RoyalGold,
+                            )
+                        }
+                        IconButton(
+                            onClick = onLaunchVoice,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(if (isListeningVoice) PlexoCrimson else ElevatedSlate)
+                                .tvFocusHighlight(CircleShape)
+                                .testTag("ai_search_voice_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Mic,
+                                contentDescription = strings.voiceSearchLabel,
+                                tint = if (isListeningVoice) Color.White else PlexoCrimson,
+                            )
+                        }
+                        if (isWideAiBar) {
+                            aiStartSearchButton(Modifier)
+                        }
+                    }
+                    if (!isWideAiBar) {
+                        aiStartSearchButton(Modifier.fillMaxWidth())
+                    }
                 }
             }
         }
