@@ -2849,4 +2849,39 @@ class ExampleUnitTest {
         val descEn = com.example.tv.PlexoTvChannelPublisher.buildProgramDescription(seriesNew, isArabic = false)
         assertTrue(descEn.contains("Series"))
     }
+
+    @Test
+    fun tvPosterCardFraming_keepsPortraitUncroppedAndFillsLandscape16By9() {
+        val portrait = com.example.tv.PlexoTvChannelPublisher.computeCardFramingLayout(
+            srcWidth = 600,
+            srcHeight = 900,
+            dstWidth = 640,
+            dstHeight = 360,
+        )
+        assertFalse(portrait.isLandscapeFill)
+        assertTrue(portrait.destLeft > 0f)
+        assertTrue(portrait.destRight < 640f)
+        val portraitOutAspect = (portrait.destRight - portrait.destLeft) / (portrait.destBottom - portrait.destTop)
+        assertEquals(600f / 900f, portraitOutAspect, 0.01f)
+
+        val landscape = com.example.tv.PlexoTvChannelPublisher.computeCardFramingLayout(
+            srcWidth = 1280,
+            srcHeight = 720,
+            dstWidth = 640,
+            dstHeight = 360,
+        )
+        assertTrue(landscape.isLandscapeFill)
+        assertEquals(0f, landscape.destLeft, 0.01f)
+        assertEquals(640f, landscape.destRight, 0.01f)
+
+        val progress = com.example.data.ServerSyncProgress(
+            isSyncing = true,
+            syncedCount = 1250,
+            stageLabelAr = "جاري تحديث الأفلام...",
+            stageLabelEn = "Syncing Movies...",
+            percent = 54,
+        )
+        assertEquals("جاري تحديث الأفلام...", progress.stageLabel(isArabic = true))
+        assertEquals("Syncing Movies...", progress.stageLabel(isArabic = false))
+    }
 }

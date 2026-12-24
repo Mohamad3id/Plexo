@@ -70,6 +70,21 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
+
+data class ServerSyncProgress(
+    val isSyncing: Boolean = false,
+    val syncedCount: Int = 0,
+    val liveCount: Int = 0,
+    val moviesCount: Int = 0,
+    val seriesCount: Int = 0,
+    val stageLabelAr: String = "",
+    val stageLabelEn: String = "",
+    val percent: Int = 0,
+) {
+    fun stageLabel(isArabic: Boolean): String = if (isArabic) stageLabelAr else stageLabelEn
+}
 
 class PlexoRepository(private val context: Context) {
     private val db = PlexoDatabase.getInstance(context)
@@ -82,6 +97,8 @@ class PlexoRepository(private val context: Context) {
     private val repositoryScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _isBackgroundSyncing = MutableStateFlow(false)
     val isBackgroundSyncing: StateFlow<Boolean> = _isBackgroundSyncing.asStateFlow()
+    private val _serverSyncProgress = MutableStateFlow(ServerSyncProgress())
+    val serverSyncProgress: StateFlow<ServerSyncProgress> = _serverSyncProgress.asStateFlow()
     private val lastSeriesEpisodesFetchMs = ConcurrentHashMap<String, Long>()
     private val inFlightSeriesFetches = ConcurrentHashMap<String, kotlinx.coroutines.CompletableDeferred<com.example.data.network.XtreamSeriesRichResult>>()
     private val lastMeasuredQualityById = ConcurrentHashMap<String, String>()
@@ -109,8 +126,8 @@ class PlexoRepository(private val context: Context) {
                 if (list === lastMappedEntities) return@transformLatest
                 if (syncing && list.isNotEmpty() && lastMappedEntities != null) {
                     val elapsed = System.currentTimeMillis() - lastSyncEmitMs
-                    if (elapsed < 5_500L) {
-                        delay(5_500L - elapsed)
+                    if (elapsed < 1_200L) {
+                        delay(1_200L - elapsed)
                     }
                 }
                 val mapped = list.map { it.toDomain() }
@@ -431,15 +448,15 @@ class PlexoRepository(private val context: Context) {
             } else null
 
             if (existingServer != null && localM3uUri == null) {
+                val cachedIds = dao.getMediaIdsForServer(existingServer.id)
                 val updatedExisting = existingServer.copy(
                     name = resolvedName.ifBlank { existingServer.name },
                     password = effectivePassword.ifBlank { existingServer.password },
                     serverUrl = resolvedHiddenUrl.ifBlank { existingServer.serverUrl },
                     m3uUrl = normalizedM3uUrl.ifBlank { existingServer.m3uUrl },
-                    lastSyncedAt = System.currentTimeMillis(),
+                    lastSyncedAt = if (cachedIds.isNotEmpty()) existingServer.lastSyncedAt else System.currentTimeMillis(),
                 )
                 dao.updateServer(updatedExisting)
-                val cachedIds = dao.getMediaIdsForServer(existingServer.id)
                 activateSavedServer(
                     serverId = existingServer.id,
                     isArabic = isArabic,
@@ -657,10 +674,51 @@ class PlexoRepository(private val context: Context) {
             val previousIds = if (isFreshConnection) emptySet() else dao.getMediaIdsForServer(serverId).toHashSet()
             val syncedIds = java.util.Collections.synchronizedSet(HashSet<String>(previousIds.size + 64))
             val signaledFast = AtomicBoolean(false)
-            val progressiveBatchHandler: suspend (MediaType, List<MediaItemEntity>) -> Unit = { _, batch ->
+            val liveCounter = AtomicInteger(0)
+            val moviesCounter = AtomicInteger(0)
+            val seriesCounter = AtomicInteger(0)
+            val lastProgressEmitMs = AtomicLong(0L)
+            _serverSyncProgress.value = ServerSyncProgress(
+                isSyncing = true,
+                syncedCount = 0,
+                stageLabelAr = "جاري الاتصال بالسيرفر...",
+                stageLabelEn = "Connecting to server...",
+                percent = 6,
+            )
+            val progressiveBatchHandler: suspend (MediaType, List<MediaItemEntity>) -> Unit = { batchType, batch ->
                 if (batch.isNotEmpty()) {
                     batch.forEach { syncedIds.add(it.id) }
                     dao.appendMediaItemsChunked(batch)
+                    val l = if (batchType == MediaType.LIVE) liveCounter.addAndGet(batch.size) else liveCounter.get()
+                    val m = if (batchType == MediaType.MOVIE) moviesCounter.addAndGet(batch.size) else moviesCounter.get()
+                    val s = if (batchType == MediaType.SERIES) seriesCounter.addAndGet(batch.size) else seriesCounter.get()
+                    val totalNow = l + m + s
+                    val nowMs = System.currentTimeMillis()
+                    val prevEmit = lastProgressEmitMs.get()
+                    if (prevEmit == 0L || nowMs - prevEmit >= 120L) {
+                        lastProgressEmitMs.set(nowMs)
+                        val pct = (
+                            6f +
+                                (if (l > 0) 10f + (l / 350f).coerceAtMost(20f) else 0f) +
+                                (if (m > 0) 10f + (m / 750f).coerceAtMost(20f) else 0f) +
+                                (if (s > 0) 10f + (s / 350f).coerceAtMost(20f) else 0f)
+                            ).toInt().coerceIn(8, 96)
+                        val (stageAr, stageEn) = when (batchType) {
+                            MediaType.LIVE -> "جاري تحديث القنوات..." to "Syncing Live TV..."
+                            MediaType.MOVIE -> "جاري تحديث الأفلام..." to "Syncing Movies..."
+                            MediaType.SERIES -> "جاري تحديث المسلسلات..." to "Syncing Series..."
+                        }
+                        _serverSyncProgress.value = ServerSyncProgress(
+                            isSyncing = true,
+                            syncedCount = totalNow,
+                            liveCount = l,
+                            moviesCount = m,
+                            seriesCount = s,
+                            stageLabelAr = stageAr,
+                            stageLabelEn = stageEn,
+                            percent = pct,
+                        )
+                    }
                     if (signaledFast.compareAndSet(false, true)) {
                         onFastBatchReady?.invoke()
                     }
@@ -778,6 +836,13 @@ class PlexoRepository(private val context: Context) {
                 val syncTs = System.currentTimeMillis()
                 dao.updateServer(server.copy(id = serverId, lastSyncedAt = syncTs))
                 prefs.setLastAutoSyncMs(syncTs)
+                _serverSyncProgress.value = ServerSyncProgress(
+                    isSyncing = false,
+                    syncedCount = parsedTotal,
+                    stageLabelAr = "اكتمل التحديث",
+                    stageLabelEn = "Sync complete",
+                    percent = 100,
+                )
                 onFastBatchReady?.invoke()
                 return@withContext Result.success(parsedTotal)
             }
@@ -792,7 +857,7 @@ class PlexoRepository(private val context: Context) {
                 var activeUrl = server.serverUrl.trim()
                 if (activeUrl.isBlank()) {
                     activeUrl = xtreamClient.resolveHiddenServerUrl(server.username, server.password, isArabic).getOrThrow()
-                    dao.insertServer(server.copy(serverUrl = activeUrl, lastSyncedAt = System.currentTimeMillis()))
+                    dao.updateServer(server.copy(id = serverId, serverUrl = activeUrl, lastSyncedAt = System.currentTimeMillis()))
                 }
                 var catalogResult = xtreamClient.fetchXtreamCatalog(
                     serverId = serverId,
@@ -805,7 +870,8 @@ class PlexoRepository(private val context: Context) {
                     val reResolved = xtreamClient.resolveHiddenServerUrl(server.username, server.password, isArabic)
                     if (reResolved.isSuccess) {
                         val updatedUrl = reResolved.getOrThrow()
-                        dao.insertServer(server.copy(serverUrl = updatedUrl, lastSyncedAt = System.currentTimeMillis()))
+                        activeUrl = updatedUrl
+                        dao.updateServer(server.copy(id = serverId, serverUrl = updatedUrl, lastSyncedAt = System.currentTimeMillis()))
                         catalogResult = xtreamClient.fetchXtreamCatalog(
                             serverId = serverId,
                             rawServerUrl = updatedUrl,
@@ -825,6 +891,7 @@ class PlexoRepository(private val context: Context) {
                 dao.updateServer(
                     server.copy(
                         id = serverId,
+                        serverUrl = activeUrl,
                         expDateMs = catalog.expDateMs,
                         accountStatus = catalog.accountStatus,
                         lastSyncedAt = syncTs,
@@ -846,6 +913,13 @@ class PlexoRepository(private val context: Context) {
                 if (previousIds.isNotEmpty() && catalog.mediaItems.isNotEmpty()) {
                     emitNewAdditionNotifications(serverId, previousIds, catalog.mediaItems, isArabic)
                 }
+                _serverSyncProgress.value = ServerSyncProgress(
+                    isSyncing = false,
+                    syncedCount = catalog.totalSyncedCount,
+                    stageLabelAr = "اكتمل التحديث",
+                    stageLabelEn = "Sync complete",
+                    percent = 100,
+                )
                 onFastBatchReady?.invoke()
                 return@withContext Result.success(catalog.totalSyncedCount)
             }
@@ -896,10 +970,22 @@ class PlexoRepository(private val context: Context) {
             if (previousIds.isNotEmpty() && catalog.mediaItems.isNotEmpty()) {
                 emitNewAdditionNotifications(serverId, previousIds, catalog.mediaItems, isArabic)
             }
+            _serverSyncProgress.value = ServerSyncProgress(
+                isSyncing = false,
+                syncedCount = catalog.totalSyncedCount,
+                stageLabelAr = "اكتمل التحديث",
+                stageLabelEn = "Sync complete",
+                percent = 100,
+            )
             onFastBatchReady?.invoke()
             Result.success(catalog.totalSyncedCount)
         } catch (e: Exception) {
+            _serverSyncProgress.value = ServerSyncProgress(isSyncing = false)
             Result.failure(e)
+        } finally {
+            if (_serverSyncProgress.value.isSyncing) {
+                _serverSyncProgress.value = _serverSyncProgress.value.copy(isSyncing = false)
+            }
         }
     }
 

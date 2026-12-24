@@ -567,6 +567,7 @@ class PlexoViewModel @JvmOverloads constructor(
     private var detailLoadJob: Job? = null
 
     private val _isManualRefreshing = MutableStateFlow(false)
+    val serverSyncProgress: StateFlow<com.example.data.ServerSyncProgress> = repository.serverSyncProgress
     val isRefreshingCatalog: StateFlow<Boolean> = combine(_isManualRefreshing, repository.isBackgroundSyncing) { manual, bg ->
         manual || bg
     }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
@@ -674,19 +675,17 @@ class PlexoViewModel @JvmOverloads constructor(
             }
         }
         viewModelScope.launch {
-            _startupProgress.value = 0.22f
+            _startupProgress.value = 0.28f
             _startupStage.value = 0
             repository.prefs.appTheme.first()
             appLanguage.first()
-            delay(550L)
-            _startupProgress.value = 0.58f
-            _startupStage.value = 1
             val sid = activeServerId.first()
-            delay(if (sid != null) 950L else 850L)
-            _startupProgress.value = 0.88f
-            delay(420L)
+            delay(if (sid != null) 340L else 480L)
+            _startupProgress.value = 0.72f
+            _startupStage.value = 1
+            delay(if (sid != null) 420L else 620L)
             _startupProgress.value = 1f
-            delay(260L)
+            delay(200L)
             _isAppStartupReady.value = true
         }
         refreshWeatherInfo()

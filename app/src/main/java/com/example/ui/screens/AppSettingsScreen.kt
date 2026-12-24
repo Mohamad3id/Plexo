@@ -80,6 +80,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -153,7 +154,6 @@ import com.example.ui.theme.VibrantViolet
 private enum class SettingsSection {
     ACCOUNT,
     HOME,
-    PICTURE,
     AUDIO,
     PLAYER,
     THEMES,
@@ -179,6 +179,7 @@ fun AppSettingsScreen(
     notifNewEpisodesEnabled: Boolean = true,
     serverUpdateInterval: ServerUpdateInterval = ServerUpdateInterval.EVERY_12_HOURS,
     isRefreshingCatalog: Boolean,
+    serverSyncProgress: com.example.data.ServerSyncProgress = com.example.data.ServerSyncProgress(),
     refreshMessage: String?,
     serverSpeedReport: ServerSpeedReport = ServerSpeedReport(),
     parentalPin: String = "",
@@ -294,7 +295,6 @@ fun AppSettingsScreen(
             null -> strings.appSettingsTitle
             SettingsSection.ACCOUNT -> strings.settingsCategoryAccount
             SettingsSection.HOME -> strings.settingsCategoryHome
-            SettingsSection.PICTURE -> strings.settingsCategoryPicture
             SettingsSection.AUDIO -> strings.settingsCategoryAudio
             SettingsSection.PLAYER -> strings.settingsCategoryPlayer
             SettingsSection.THEMES -> strings.settingsCategoryThemes
@@ -412,15 +412,6 @@ fun AppSettingsScreen(
                         ),
                     ),
                     Triple(
-                        SettingsSection.PICTURE,
-                        Icons.Default.AutoAwesome,
-                        Triple(
-                            strings.settingsCategoryPicture,
-                            activeProfile?.picturePreset ?: PicturePreset.STANDARD.name,
-                            goldAccent,
-                        ),
-                    ),
-                    Triple(
                         SettingsSection.AUDIO,
                         Icons.Default.Audiotrack,
                         Triple(
@@ -434,7 +425,7 @@ fun AppSettingsScreen(
                         Icons.Default.PlayArrow,
                         Triple(
                             strings.settingsCategoryPlayer,
-                            "${playerEngine.name} • ${activeProfile?.defaultQuality ?: "Auto"}",
+                            "${playerEngine.name} • ${activeProfile?.defaultQuality ?: "Auto"} • ${activeProfile?.picturePreset ?: PicturePreset.STANDARD.name}",
                             skyAccent,
                         ),
                     ),
@@ -1632,10 +1623,7 @@ fun AppSettingsScreen(
                     }
                 }
             }
-            }
-
-            // 3B. Picture & HDR Enhancement Section
-            if (activeSection == SettingsSection.PICTURE) {
+            // 3B. Picture & HDR Enhancement Section (merged inside Player & Picture)
             item(key = "settings_picture_hdr") {
                 val currentPreset = PicturePreset.entries.firstOrNull { it.name == activeProfile?.picturePreset } ?: PicturePreset.STANDARD
                 Card(
@@ -1668,6 +1656,9 @@ fun AppSettingsScreen(
                                         containerColor = ElevatedSlate,
                                         labelColor = TextSecondary,
                                     ),
+                                    modifier = Modifier
+                                        .tvFocusHighlight(RoundedCornerShape(10.dp))
+                                        .testTag("settings_picture_${preset.name}"),
                                 )
                             }
                         }
@@ -1909,7 +1900,60 @@ fun AppSettingsScreen(
                                 Icon(Icons.Default.Refresh, contentDescription = null, tint = Color.White)
                             }
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text(strings.updateServerNowAction, color = Color.White, fontWeight = FontWeight.ExtraBold)
+                            Text(
+                                text = if (isRefreshingCatalog && serverSyncProgress.percent > 0) {
+                                    "${strings.updateServerNowAction} • ${serverSyncProgress.percent}%"
+                                } else {
+                                    strings.updateServerNowAction
+                                },
+                                color = Color.White,
+                                fontWeight = FontWeight.ExtraBold,
+                            )
+                        }
+
+                        if (isRefreshingCatalog) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(ElevatedSlate)
+                                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                                    .testTag("settings_refresh_counter_card"),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = serverSyncProgress.stageLabel(strings.isArabic)
+                                            .ifBlank { strings.homeRefreshingServerSubtitle },
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = TextPrimary,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                    Text(
+                                        text = if (strings.isArabic) {
+                                            "${serverSyncProgress.syncedCount} عنصر • ${serverSyncProgress.percent}%"
+                                        } else {
+                                            "${serverSyncProgress.syncedCount} items • ${serverSyncProgress.percent}%"
+                                        },
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = LiveEmerald,
+                                        fontWeight = FontWeight.ExtraBold,
+                                    )
+                                }
+                                LinearProgressIndicator(
+                                    progress = { (serverSyncProgress.percent / 100f).coerceIn(0.05f, 1f) },
+                                    color = LiveEmerald,
+                                    trackColor = ObsidianBlack,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(6.dp)
+                                        .clip(RoundedCornerShape(999.dp)),
+                                )
+                            }
                         }
 
                         Text(

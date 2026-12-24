@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
@@ -105,6 +106,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.example.data.ServerSyncProgress
 import com.example.data.local.ServerConnectionEntity
 import com.example.data.local.WatchHistoryEntity
 import com.example.data.network.WorldSportsService
@@ -185,6 +187,7 @@ fun HomeScreen(
     appUpdateInfo: AppUpdateInfo? = null,
     onRefreshWeather: () -> Unit = {},
     isRefreshingServer: Boolean = false,
+    serverSyncProgress: ServerSyncProgress = ServerSyncProgress(),
     refreshServerMessage: String? = null,
     onRefreshServerCatalog: () -> Unit = {},
     onOpenAppUpdateDialog: () -> Unit = {},
@@ -450,7 +453,13 @@ fun HomeScreen(
                     }
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = if (topToolsExpanded) strings.topToolsToggleHideLabel else strings.topToolsToggleShowLabel,
+                        text = when {
+                            isRefreshingServer && serverSyncProgress.percent > 0 ->
+                                if (strings.isArabic) "تحديث ${serverSyncProgress.percent}% (${serverSyncProgress.syncedCount})"
+                                else "Sync ${serverSyncProgress.percent}% (${serverSyncProgress.syncedCount})"
+                            topToolsExpanded -> strings.topToolsToggleHideLabel
+                            else -> strings.topToolsToggleShowLabel
+                        },
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.ExtraBold,
                         maxLines = 1,
@@ -581,9 +590,14 @@ fun HomeScreen(
                                             modifier = Modifier.size(20.dp),
                                         )
                                     }
-                                    Column {
+                                    Column(modifier = Modifier.widthIn(max = 220.dp)) {
+                                        val isActivelyCounting = isRefreshingServer && (serverSyncProgress.isSyncing || serverSyncProgress.percent > 0)
                                         Text(
-                                            text = strings.homeRefreshServerAction,
+                                            text = if (isActivelyCounting && serverSyncProgress.percent > 0) {
+                                                "${strings.homeRefreshServerAction} • ${serverSyncProgress.percent}%"
+                                            } else {
+                                                strings.homeRefreshServerAction
+                                            },
                                             style = MaterialTheme.typography.labelLarge,
                                             color = TextPrimary,
                                             fontWeight = FontWeight.Bold,
@@ -591,6 +605,12 @@ fun HomeScreen(
                                         )
                                         Text(
                                             text = when {
+                                                isActivelyCounting && serverSyncProgress.syncedCount > 0 ->
+                                                    if (strings.isArabic) {
+                                                        "${serverSyncProgress.stageLabelAr.ifBlank { strings.homeRefreshingServerSubtitle }} • ${serverSyncProgress.syncedCount} عنصر"
+                                                    } else {
+                                                        "${serverSyncProgress.stageLabelEn.ifBlank { strings.homeRefreshingServerSubtitle }} • ${serverSyncProgress.syncedCount} items"
+                                                    }
                                                 isRefreshingServer -> strings.homeRefreshingServerSubtitle
                                                 !refreshServerMessage.isNullOrBlank() -> refreshServerMessage
                                                 else -> strings.homeRefreshServerSubtitle
@@ -600,6 +620,19 @@ fun HomeScreen(
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
+                                        if (isActivelyCounting) {
+                                            Spacer(modifier = Modifier.height(4.dp))
+                                            LinearProgressIndicator(
+                                                progress = { (serverSyncProgress.percent / 100f).coerceIn(0.05f, 1f) },
+                                                color = LiveEmerald,
+                                                trackColor = ElevatedSlate,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(4.dp)
+                                                    .clip(RoundedCornerShape(999.dp))
+                                                    .testTag("home_refresh_progress_bar"),
+                                            )
+                                        }
                                     }
                                 }
                             }

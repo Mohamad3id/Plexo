@@ -233,7 +233,7 @@ class PlexoStrings(
     val settingsCategoryAccount: String = if (isArabic) "👤 الحساب والملفات" else "👤 Account & Profiles"
     val settingsCategoryPicture: String = if (isArabic) "🖼️ الصورة و HDR" else "🖼️ Picture & HDR"
     val settingsCategoryAudio: String = if (isArabic) "🔊 الصوت والترجمة" else "🔊 Audio & Subtitles"
-    val settingsCategoryPlayer: String = if (isArabic) "▶️ المشغل والجودة" else "▶️ Player & Quality"
+    val settingsCategoryPlayer: String = if (isArabic) "▶️ المشغل والصورة" else "▶️ Player & Picture"
     val settingsCategoryThemes: String = if (isArabic) "🎨 الثيمات واللغة" else "🎨 Themes & Language"
     val settingsCategoryRemote: String = if (isArabic) "🎛️ اختصارات الريموت" else "🎛️ Remote Shortcuts"
     val settingsCategoryChannels: String = if (isArabic) "📺 القنوات والرقابة" else "📺 Channels & Parental"

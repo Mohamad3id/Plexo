@@ -3,6 +3,9 @@
     <cache-path
         name="update_cache"
         path="updates/" />
+    <cache-path
+        name="tv_channel_art"
+        path="tv_channel_art/" />
     <files-path
         name="app_files"
         path="." />

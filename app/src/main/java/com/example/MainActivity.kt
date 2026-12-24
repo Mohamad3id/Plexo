@@ -416,6 +416,7 @@ fun PlexoRootApp(
     val isConnecting by viewModel.isConnecting.collectAsStateWithLifecycle()
     val authError by viewModel.authError.collectAsStateWithLifecycle()
     val isRefreshingCatalog by viewModel.isRefreshingCatalog.collectAsStateWithLifecycle()
+    val serverSyncProgress by viewModel.serverSyncProgress.collectAsStateWithLifecycle()
     val refreshMessage by viewModel.refreshMessage.collectAsStateWithLifecycle()
     val qrPairingState by viewModel.qrPairingState.collectAsStateWithLifecycle()
     val deviceMacAddress by viewModel.deviceMacAddress.collectAsStateWithLifecycle()
@@ -1163,6 +1164,7 @@ fun PlexoRootApp(
                         notifNewEpisodesEnabled = notifNewEpisodesEnabled,
                         serverUpdateInterval = serverUpdateInterval,
                         isRefreshingCatalog = isRefreshingCatalog,
+                        serverSyncProgress = serverSyncProgress,
                         refreshMessage = refreshMessage,
                         serverSpeedReport = serverSpeedReport,
                         parentalPin = parentalPin,
@@ -1726,6 +1728,7 @@ fun PlexoRootApp(
                                         appUpdateInfo = appUpdateInfo,
                                         onRefreshWeather = viewModel::refreshWeatherInfo,
                                         isRefreshingServer = isRefreshingCatalog,
+                                        serverSyncProgress = serverSyncProgress,
                                         refreshServerMessage = refreshMessage,
                                         onRefreshServerCatalog = viewModel::refreshServerCatalog,
                                         onOpenAppUpdateDialog = viewModel::openAppUpdateDialog,
