@@ -1216,35 +1216,43 @@ fun PlayerScreen(
                         }
                     }
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        runCatching {
-                            val isNeutral = kotlin.math.abs(effectiveBrightness) < 0.01f &&
-                                kotlin.math.abs(effectiveContrast - 1f) < 0.01f &&
-                                kotlin.math.abs(effectiveSaturation - 1f) < 0.01f
-                            if (isNeutral) {
-                                pv.setRenderEffect(null)
-                            } else {
-                                val cm = ColorMatrix()
-                                cm.setSaturation(effectiveSaturation)
-                                val t = (0.5f - 0.5f * effectiveContrast) * 255f + effectiveBrightness * 180f
-                                val contrastMatrix = ColorMatrix(
-                                    floatArrayOf(
-                                        effectiveContrast, 0f, 0f, 0f, t,
-                                        0f, effectiveContrast, 0f, 0f, t,
-                                        0f, 0f, effectiveContrast, 0f, t,
-                                        0f, 0f, 0f, 1f, 0f,
-                                    )
-                                )
-                                cm.postConcat(contrastMatrix)
-                                pv.setRenderEffect(
-                                    RenderEffect.createColorFilterEffect(ColorMatrixColorFilter(cm))
-                                )
-                            }
-                        }
+                        // Never apply RenderEffect directly onto a hardware HDR/4K PlayerView surface:
+                        // it forces an offscreen full-frame GPU pass that causes severe lag on controls and
+                        // native crashes on Android TV / Google TV GPUs.
+                        runCatching { pv.setRenderEffect(null) }
                     }
                     playerViewRef = pv
                 },
                 modifier = Modifier.fillMaxSize(),
             )
+            // Safe zero-overhead GPU tint/contrast veil for non-neutral picture presets (never touches HDR surface)
+            val tintAlpha = ((effectiveContrast - 1f) * 0.08f + (effectiveSaturation - 1f) * 0.05f).coerceIn(0f, 0.12f)
+            val brightnessAlpha = (effectiveBrightness * 0.22f).coerceIn(-0.18f, 0.16f)
+            if (brightnessAlpha > 0.01f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.White.copy(alpha = brightnessAlpha)),
+                )
+            } else if (brightnessAlpha < -0.01f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = -brightnessAlpha)),
+                )
+            }
+            if (isHdrActive || tintAlpha > 0.01f) {
+                val veilTint = if (picturePreset == PicturePreset.ULTRA_HDR) {
+                    Color(0xFF1A2A3A).copy(alpha = tintAlpha.coerceAtLeast(0.03f))
+                } else {
+                    Color(0xFF141824).copy(alpha = tintAlpha)
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(veilTint),
+                )
+            }
         } else if (effectiveEngine == PlayerEngineMode.SYSTEM) {
             SystemVideoSurface(
                 handle = systemHandle,
@@ -1584,11 +1592,11 @@ fun PlayerScreen(
             }
         }
 
-        // Player Controls Overlay
+        // Player Controls Overlay (snappy fade for instant response on 4K/HDR streams)
         AnimatedVisibility(
             visible = showControls && activeSheet == null && !isInPipMode,
-            enter = fadeIn(),
-            exit = fadeOut(),
+            enter = fadeIn(animationSpec = androidx.compose.animation.core.tween(durationMillis = 100)),
+            exit = fadeOut(animationSpec = androidx.compose.animation.core.tween(durationMillis = 80)),
             modifier = Modifier.fillMaxSize(),
         ) {
             Box(

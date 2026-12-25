@@ -389,7 +389,7 @@ fun SmartSearchScreen(
     }
 
     var fallbackIndex by remember { mutableStateOf<PreparedCatalogSearchIndex?>(null) }
-    val activeSearchIndex = remember(precomputedIndex, fallbackIndex, catalog) {
+    val activeSearchIndex = remember(precomputedIndex, fallbackIndex, catalog.size) {
         val currentFallback = fallbackIndex
         when {
             precomputedIndex != null && precomputedIndex.sourceCount == catalog.size -> precomputedIndex
@@ -398,7 +398,8 @@ fun SmartSearchScreen(
         }
     }
 
-    LaunchedEffect(catalog, precomputedIndex) {
+    // Avoid allocating a second duplicate index for huge catalogs while ViewModel's index is already building
+    LaunchedEffect(catalog.size, precomputedIndex) {
         if (catalog.isEmpty()) {
             fallbackIndex = null
             return@LaunchedEffect
@@ -408,20 +409,38 @@ fun SmartSearchScreen(
             fallbackIndex = null
             return@LaunchedEffect
         }
-        if (pre != null && pre.sourceCount > catalog.size) {
-            fallbackIndex = withContext(Dispatchers.Default) {
-                val allowedIds = HashSet<String>(catalog.size * 2)
-                catalog.forEach { allowedIds.add(it.id) }
-                PreparedCatalogSearchIndex(
-                    sourceCount = catalog.size,
-                    docs = pre.docs.filter { it.item.id in allowedIds },
-                    people = pre.people,
-                )
+        // Only build a local filtered view when precomputedIndex already exists (small slice),
+        // or build fresh index only for modest catalogs (< 10k items) to prevent OOM crashes.
+        if (pre != null && pre.sourceCount > catalog.size && catalog.size <= 12_000) {
+            val catalogSnapshot = catalog
+            val created = runCatching {
+                withContext(Dispatchers.Default) {
+                    val allowedIds = HashSet<String>(catalogSnapshot.size * 2)
+                    catalogSnapshot.forEach { allowedIds.add(it.id) }
+                    PreparedCatalogSearchIndex(
+                        sourceCount = catalogSnapshot.size,
+                        docs = pre.docs.filter { it.item.id in allowedIds },
+                        people = pre.people,
+                    )
+                }
+            }.getOrNull()
+            if (created != null) {
+                fallbackIndex = created
             }
             return@LaunchedEffect
         }
-        fallbackIndex = withContext(Dispatchers.Default) {
-            LocalMetadataTranslator.prepareCatalogSearchIndex(catalog)
+        if (pre == null && catalog.size <= 8_000) {
+            val catalogSnapshot = catalog
+            val created = runCatching {
+                withContext(Dispatchers.Default) {
+                    LocalMetadataTranslator.prepareCatalogSearchIndex(catalogSnapshot)
+                }
+            }.getOrNull()
+            if (created != null) {
+                fallbackIndex = created
+            }
+        } else {
+            fallbackIndex = null
         }
     }
 
@@ -438,10 +457,12 @@ fun SmartSearchScreen(
         searchTriggerNonce++
     }
 
-    // Instant single-pass bilingual search across both pre-indexed titles & actors/directors
+    // Instant single-pass bilingual search: auto-starts when 2+ characters are typed,
+    // ranks Arabic-script results first for Arabic queries and Latin/foreign first for foreign queries.
+    var lastManualSearchNonce by remember { mutableStateOf(0) }
     LaunchedEffect(
         activeSearchIndex,
-        catalog,
+        catalog.size,
         query,
         selectedMediaTypeFilter,
         selectedOrigin,
@@ -452,95 +473,132 @@ fun SmartSearchScreen(
         searchTriggerNonce,
     ) {
         val cleanQuery = query.trim()
-        val indexSnapshot = activeSearchIndex
-        val showSearchingIndicator = indexSnapshot == null && catalog.isNotEmpty()
-        isSearchingServer = showSearchingIndicator
-        if (cleanQuery.isNotEmpty() && indexSnapshot == null) {
-            delay(25)
+        val isManualTrigger = searchTriggerNonce != lastManualSearchNonce
+        if (isManualTrigger) {
+            lastManualSearchNonce = searchTriggerNonce
         }
-        val compiledQuery = LocalMetadataTranslator.compileSearchQuery(cleanQuery)
-        val (matchedItems, matchedPeople) = withContext(Dispatchers.Default) {
-            val itemsOut = if (!searchByPeople) {
-                if (indexSnapshot != null) {
-                    val scored = ArrayList<Pair<MediaItem, Int>>(180)
-                    val seenGroups = HashSet<String>(180)
-                    for (doc in indexSnapshot.docs) {
-                        val item = doc.item
-                        if (selectedMediaTypeFilter != null && item.type != selectedMediaTypeFilter) continue
-                        val score = compiledQuery.scorePrepared(doc)
-                        if (score <= 0) continue
-                        if (!CategoryOrderHelper.matchesOrigin(item, selectedOrigin)) continue
-                        if (!CategoryOrderHelper.matchesGenre(item, selectedGenre)) continue
-                        val matchesYear = when (selectedYearFilter) {
-                            "2024+" -> item.year >= 2024
-                            "2020-2023" -> item.year in 2020..2023
-                            "CLASSIC" -> item.year < 2020
-                            else -> true
-                        }
-                        if (!matchesYear || item.rating < minRating) continue
-                        if (seenGroups.add(item.groupKey)) {
-                            scored.add(item to score)
-                            if (cleanQuery.isEmpty() && scored.size >= 120) break
-                        }
-                    }
-                    if (cleanQuery.isEmpty()) {
-                        scored.map { it.first }
-                    } else {
-                        scored.sortByDescending { it.second }
-                        scored.take(120).map { it.first }
-                    }
-                } else {
-                    catalog
-                        .asSequence()
-                        .filter { item ->
-                            val matchesType = selectedMediaTypeFilter == null || item.type == selectedMediaTypeFilter
-                            val matchesQuery = compiledQuery.matchesItem(item)
-                            val matchesOrigin = CategoryOrderHelper.matchesOrigin(item, selectedOrigin)
-                            val matchesGenre = CategoryOrderHelper.matchesGenre(item, selectedGenre)
+
+        // Wait until at least 2 characters are typed for auto-search (manual Start Search always runs).
+        if (cleanQuery.length == 1 && !isManualTrigger) {
+            isSearchingServer = false
+            return@LaunchedEffect
+        }
+
+        if (cleanQuery.length >= 2 && !isManualTrigger) {
+            delay(180L)
+        }
+
+        val indexSnapshot = activeSearchIndex
+        val catalogSnapshot = catalog
+        isSearchingServer = cleanQuery.length >= 2 && indexSnapshot == null && catalogSnapshot.isNotEmpty()
+
+        val searchPair = runCatching {
+            withContext(Dispatchers.Default) {
+                val compiledQuery = LocalMetadataTranslator.compileSearchQuery(cleanQuery)
+                val queryScript = compiledQuery.script
+
+                val itemsOut = if (!searchByPeople) {
+                    if (indexSnapshot != null) {
+                        val scored = ArrayList<Triple<MediaItem, Int, Int>>(180)
+                        val seenGroups = HashSet<String>(180)
+                        for (doc in indexSnapshot.docs) {
+                            val item = doc.item
+                            if (selectedMediaTypeFilter != null && item.type != selectedMediaTypeFilter) continue
+                            val score = compiledQuery.scorePrepared(doc)
+                            if (score <= 0) continue
+                            if (!CategoryOrderHelper.matchesOrigin(item, selectedOrigin)) continue
+                            if (!CategoryOrderHelper.matchesGenre(item, selectedGenre)) continue
                             val matchesYear = when (selectedYearFilter) {
                                 "2024+" -> item.year >= 2024
                                 "2020-2023" -> item.year in 2020..2023
                                 "CLASSIC" -> item.year < 2020
                                 else -> true
                             }
-                            matchesType && matchesQuery && matchesOrigin && matchesGenre && matchesYear && item.rating >= minRating
+                            if (!matchesYear || item.rating < minRating) continue
+                            if (seenGroups.add(item.groupKey)) {
+                                val scriptPriority = LocalMetadataTranslator.itemScriptPriority(item, queryScript)
+                                scored.add(Triple(item, score, scriptPriority))
+                                if (cleanQuery.isEmpty() && scored.size >= 120) break
+                            }
                         }
-                        .distinctBy { it.groupKey }
-                        .take(120)
-                        .toList()
-                }
-            } else {
-                emptyList()
-            }
-
-            val peopleOut = if (!isChannelsOnly && indexSnapshot != null) {
-                val scoredPeople = ArrayList<Pair<PreparedPersonDoc, Int>>(64)
-                for (person in indexSnapshot.people) {
-                    if (selectedMediaTypeFilter != null && selectedMediaTypeFilter !in person.mediaTypes) continue
-                    val score = compiledQuery.scorePerson(person)
-                    if (score > 0) {
-                        scoredPeople.add(person to score)
-                        if (cleanQuery.isEmpty() && scoredPeople.size >= 60) break
+                        if (cleanQuery.isEmpty()) {
+                            scored.map { it.first }
+                        } else {
+                            scored.sortWith(compareBy<Triple<MediaItem, Int, Int>> { it.third }.thenByDescending { it.second })
+                            scored.take(120).map { it.first }
+                        }
+                    } else {
+                        val scored = ArrayList<Triple<MediaItem, Int, Int>>(180)
+                        val seenGroups = HashSet<String>(180)
+                        for (item in catalogSnapshot) {
+                            if (selectedMediaTypeFilter != null && item.type != selectedMediaTypeFilter) continue
+                            if (!CategoryOrderHelper.matchesOrigin(item, selectedOrigin)) continue
+                            if (!CategoryOrderHelper.matchesGenre(item, selectedGenre)) continue
+                            val matchesYear = when (selectedYearFilter) {
+                                "2024+" -> item.year >= 2024
+                                "2020-2023" -> item.year in 2020..2023
+                                "CLASSIC" -> item.year < 2020
+                                else -> true
+                            }
+                            if (!matchesYear || item.rating < minRating) continue
+                            if (!compiledQuery.matchesItem(item)) continue
+                            if (seenGroups.add(item.groupKey)) {
+                                val scriptPriority = LocalMetadataTranslator.itemScriptPriority(item, queryScript)
+                                val quickScore = when {
+                                    cleanQuery.isEmpty() -> 1
+                                    item.title.startsWith(cleanQuery, ignoreCase = true) -> 600
+                                    item.title.contains(cleanQuery, ignoreCase = true) -> 350
+                                    else -> 120
+                                }
+                                scored.add(Triple(item, quickScore, scriptPriority))
+                                if (scored.size >= 240 && cleanQuery.isNotEmpty()) break
+                                if (cleanQuery.isEmpty() && scored.size >= 120) break
+                            }
+                        }
+                        if (cleanQuery.isEmpty()) {
+                            scored.map { it.first }
+                        } else {
+                            scored.sortWith(compareBy<Triple<MediaItem, Int, Int>> { it.third }.thenByDescending { it.second })
+                            scored.take(120).map { it.first }
+                        }
                     }
-                }
-                if (cleanQuery.isEmpty()) {
-                    scoredPeople.map { it.first }
                 } else {
-                    scoredPeople.sortByDescending { it.second }
-                    scoredPeople.take(60).map { it.first }
+                    emptyList()
                 }
-            } else {
-                emptyList()
+
+                val peopleOut = if (!isChannelsOnly && indexSnapshot != null) {
+                    val scoredPeople = ArrayList<Triple<PreparedPersonDoc, Int, Int>>(64)
+                    for (person in indexSnapshot.people) {
+                        if (selectedMediaTypeFilter != null && selectedMediaTypeFilter !in person.mediaTypes) continue
+                        val score = compiledQuery.scorePerson(person)
+                        if (score > 0) {
+                            val scriptPriority = LocalMetadataTranslator.personScriptPriority(person.rawName, queryScript)
+                            scoredPeople.add(Triple(person, score, scriptPriority))
+                            if (cleanQuery.isEmpty() && scoredPeople.size >= 60) break
+                        }
+                    }
+                    if (cleanQuery.isEmpty()) {
+                        scoredPeople.map { it.first }
+                    } else {
+                        scoredPeople.sortWith(compareBy<Triple<PreparedPersonDoc, Int, Int>> { it.third }.thenByDescending { it.second })
+                        scoredPeople.take(60).map { it.first }
+                    }
+                } else {
+                    emptyList()
+                }
+                itemsOut to peopleOut
             }
-            itemsOut to peopleOut
-        }
+        }.getOrElse { emptyList<MediaItem>() to emptyList() }
+
+        val matchedItems = searchPair.first
+        val matchedPeople = searchPair.second
         filteredItems = matchedItems
         peopleList = matchedPeople
         isSearchingServer = false
 
         // Live online IMDb/Wikipedia title & actor cross-resolution when local quick-search hits < 3 items
-        if (!searchByPeople && cleanQuery.length >= 3 && matchedItems.size < 3 && catalog.isNotEmpty() && selectedMediaTypeFilter != MediaType.LIVE) {
-            delay(150)
+        if (!searchByPeople && cleanQuery.length >= 3 && matchedItems.size < 3 && catalogSnapshot.isNotEmpty() && selectedMediaTypeFilter != MediaType.LIVE) {
+            delay(180)
             isSearchingServer = true
             val onlineCandidates = kotlinx.coroutines.withTimeoutOrNull(2_200L) {
                 runCatching {
@@ -548,34 +606,43 @@ fun SmartSearchScreen(
                 }.getOrDefault(emptyList())
             }.orEmpty()
             if (onlineCandidates.isNotEmpty()) {
-                val boosted = withContext(Dispatchers.Default) {
-                    val existingIds = HashSet<String>(matchedItems.size * 2)
-                    val existingGroups = HashSet<String>(matchedItems.size * 2)
-                    matchedItems.forEach {
-                        existingIds.add(it.id)
-                        existingGroups.add(it.groupKey)
-                    }
-                    val normalizedOnlineTitles = onlineCandidates
-                        .map { ImdbArabicMetadataFetcher.cleanMediaQueryTitle(it.title).lowercase() }
-                        .filter { it.length >= 3 }
-                    val extras = ArrayList<MediaItem>(24)
-                    for (item in catalog) {
-                        if (item.id in existingIds || item.groupKey in existingGroups) continue
-                        if (selectedMediaTypeFilter != null && item.type != selectedMediaTypeFilter) continue
-                        if (item.type == MediaType.LIVE) continue
-                        val cleanT = ImdbArabicMetadataFetcher.cleanMediaQueryTitle(item.originalTitle.ifBlank { item.title }).lowercase()
-                        val cleanAlt = ImdbArabicMetadataFetcher.cleanMediaQueryTitle(item.title).lowercase()
-                        val hitsOnline = normalizedOnlineTitles.any { cand ->
-                            cleanT == cand || cleanAlt == cand ||
-                                (cand.length >= 5 && (cleanT.contains(cand) || cleanAlt.contains(cand)))
+                val boosted = runCatching {
+                    withContext(Dispatchers.Default) {
+                        val queryScript = LocalMetadataTranslator.detectQueryScript(cleanQuery)
+                        val existingIds = HashSet<String>(matchedItems.size * 2)
+                        val existingGroups = HashSet<String>(matchedItems.size * 2)
+                        matchedItems.forEach {
+                            existingIds.add(it.id)
+                            existingGroups.add(it.groupKey)
                         }
-                        if (hitsOnline && existingGroups.add(item.groupKey)) {
-                            extras.add(item)
-                            if (extras.size >= 24) break
+                        val normalizedOnlineTitles = onlineCandidates
+                            .map { ImdbArabicMetadataFetcher.cleanMediaQueryTitle(it.title).lowercase() }
+                            .filter { it.length >= 3 }
+                        val extras = ArrayList<MediaItem>(24)
+                        for (item in catalogSnapshot) {
+                            if (item.id in existingIds || item.groupKey in existingGroups) continue
+                            if (selectedMediaTypeFilter != null && item.type != selectedMediaTypeFilter) continue
+                            if (item.type == MediaType.LIVE) continue
+                            val cleanT = ImdbArabicMetadataFetcher.cleanMediaQueryTitle(item.originalTitle.ifBlank { item.title }).lowercase()
+                            val cleanAlt = ImdbArabicMetadataFetcher.cleanMediaQueryTitle(item.title).lowercase()
+                            val hitsOnline = normalizedOnlineTitles.any { cand ->
+                                cleanT == cand || cleanAlt == cand ||
+                                    (cand.length >= 5 && (cleanT.contains(cand) || cleanAlt.contains(cand)))
+                            }
+                            if (hitsOnline && existingGroups.add(item.groupKey)) {
+                                extras.add(item)
+                                if (extras.size >= 24) break
+                            }
+                        }
+                        if (extras.isEmpty()) {
+                            matchedItems
+                        } else {
+                            (matchedItems + extras)
+                                .sortedWith(compareBy { LocalMetadataTranslator.itemScriptPriority(it, queryScript) })
+                                .take(120)
                         }
                     }
-                    if (extras.isEmpty()) matchedItems else (matchedItems + extras).take(120)
-                }
+                }.getOrDefault(matchedItems)
                 filteredItems = boosted
             }
             isSearchingServer = false
@@ -896,6 +963,17 @@ fun SmartSearchScreen(
                     startSearchButton(Modifier.fillMaxWidth())
                 }
             }
+        }
+
+        if (query.trim().length == 1) {
+            Text(
+                text = if (strings.isArabic) "اكتب حرفين على الأقل ليبدأ البحث تلقائياً..." else "Type at least 2 characters to start searching...",
+                style = MaterialTheme.typography.labelSmall,
+                color = ElectricSky,
+                modifier = Modifier
+                    .padding(horizontal = 16.dp, vertical = 2.dp)
+                    .testTag("search_two_char_hint"),
+            )
         }
 
         if (!voiceStatusMessage.isNullOrBlank()) {

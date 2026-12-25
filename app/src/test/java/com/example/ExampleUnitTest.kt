@@ -2898,4 +2898,44 @@ class ExampleUnitTest {
         assertTrue(en.updateAppWillCloseWarning.lowercase().contains("close"))
         assertTrue(en.updateClosingNowMessage.lowercase().contains("close"))
     }
+
+    @Test
+    fun bilingualSearch_scriptDetectionAndLanguageFirstPriority() {
+        val arScript = com.example.data.translation.LocalMetadataTranslator.Companion.QueryScript.ARABIC
+        val latinScript = com.example.data.translation.LocalMetadataTranslator.Companion.QueryScript.LATIN
+        val neutralScript = com.example.data.translation.LocalMetadataTranslator.Companion.QueryScript.NEUTRAL
+
+        assertEquals(arScript, com.example.data.translation.LocalMetadataTranslator.detectQueryScript("اب"))
+        assertEquals(arScript, com.example.data.translation.LocalMetadataTranslator.detectQueryScript("  فيلم 2024"))
+        assertEquals(latinScript, com.example.data.translation.LocalMetadataTranslator.detectQueryScript("ab"))
+        assertEquals(latinScript, com.example.data.translation.LocalMetadataTranslator.detectQueryScript("The Matrix"))
+        assertEquals(neutralScript, com.example.data.translation.LocalMetadataTranslator.detectQueryScript("2024"))
+
+        val arabicMovie = sampleItem(
+            id = "ar_1",
+            title = "الأرض المفقودة",
+            category = "Arabic Movies",
+            type = MediaType.MOVIE,
+            genres = listOf("Drama"),
+        )
+        val englishMovie = sampleItem(
+            id = "en_1",
+            title = "Lost Land",
+            category = "English Movies",
+            type = MediaType.MOVIE,
+            genres = listOf("Drama"),
+        )
+
+        assertEquals(0, com.example.data.translation.LocalMetadataTranslator.itemScriptPriority(arabicMovie, arScript))
+        assertEquals(1, com.example.data.translation.LocalMetadataTranslator.itemScriptPriority(englishMovie, arScript))
+        assertEquals(0, com.example.data.translation.LocalMetadataTranslator.itemScriptPriority(englishMovie, latinScript))
+        assertEquals(1, com.example.data.translation.LocalMetadataTranslator.itemScriptPriority(arabicMovie, latinScript))
+
+        assertEquals(0, com.example.data.translation.LocalMetadataTranslator.personScriptPriority("عادل إمام", arScript))
+        assertEquals(1, com.example.data.translation.LocalMetadataTranslator.personScriptPriority("Tom Hanks", arScript))
+        assertEquals(0, com.example.data.translation.LocalMetadataTranslator.personScriptPriority("Tom Hanks", latinScript))
+        assertEquals(1, com.example.data.translation.LocalMetadataTranslator.personScriptPriority("عادل إمام", latinScript))
+    }
 }
+
+

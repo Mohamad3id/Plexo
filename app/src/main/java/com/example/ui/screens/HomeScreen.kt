@@ -523,6 +523,128 @@ fun HomeScreen(
                     }
                 }
 
+                // Always-visible live server loading / refresh counter banner (shown even when top tools are collapsed)
+                AnimatedVisibility(visible = isRefreshingServer || serverSyncProgress.isSyncing) {
+                    val showPercent = serverSyncProgress.percent > 0
+                    val stageText = serverSyncProgress.stageLabel(strings.isArabic)
+                        .ifBlank { strings.homeRefreshingServerSubtitle }
+                    val totalCount = serverSyncProgress.syncedCount
+                    val countText = if (strings.isArabic) {
+                        if (totalCount > 0 && showPercent) "$totalCount عنصر • ${serverSyncProgress.percent}%"
+                        else if (totalCount > 0) "$totalCount عنصر"
+                        else if (showPercent) "${serverSyncProgress.percent}%"
+                        else "جاري العد..."
+                    } else {
+                        if (totalCount > 0 && showPercent) "$totalCount items • ${serverSyncProgress.percent}%"
+                        else if (totalCount > 0) "$totalCount items"
+                        else if (showPercent) "${serverSyncProgress.percent}%"
+                        else "Counting..."
+                    }
+                    Surface(
+                        color = MidnightSurface.copy(alpha = 0.96f),
+                        border = BorderStroke(1.2.dp, LiveEmerald.copy(alpha = 0.65f)),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = horizontalGutter)
+                            .testTag("home_always_visible_sync_banner"),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    CircularProgressIndicator(
+                                        color = LiveEmerald,
+                                        strokeWidth = 2.5.dp,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Text(
+                                        text = stageText,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = TextPrimary,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = countText,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = LiveEmerald,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    modifier = Modifier.testTag("home_always_visible_sync_counter"),
+                                )
+                            }
+                            if (serverSyncProgress.liveCount > 0 || serverSyncProgress.moviesCount > 0 || serverSyncProgress.seriesCount > 0) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    if (serverSyncProgress.liveCount > 0) {
+                                        Text(
+                                            text = if (strings.isArabic) "القنوات: ${serverSyncProgress.liveCount}" else "Live: ${serverSyncProgress.liveCount}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = TextSecondary,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                    if (serverSyncProgress.moviesCount > 0) {
+                                        Text(
+                                            text = if (strings.isArabic) "الأفلام: ${serverSyncProgress.moviesCount}" else "Movies: ${serverSyncProgress.moviesCount}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = TextSecondary,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                    if (serverSyncProgress.seriesCount > 0) {
+                                        Text(
+                                            text = if (strings.isArabic) "المسلسلات: ${serverSyncProgress.seriesCount}" else "Series: ${serverSyncProgress.seriesCount}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = TextSecondary,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            }
+                            if (showPercent) {
+                                LinearProgressIndicator(
+                                    progress = { (serverSyncProgress.percent / 100f).coerceIn(0f, 1f) },
+                                    color = LiveEmerald,
+                                    trackColor = ElevatedSlate,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(5.dp)
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .testTag("home_always_visible_sync_progress"),
+                                )
+                            } else {
+                                LinearProgressIndicator(
+                                    color = LiveEmerald,
+                                    trackColor = ElevatedSlate,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(5.dp)
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .testTag("home_always_visible_sync_progress"),
+                                )
+                            }
+                        }
+                    }
+                }
+
                 AnimatedVisibility(visible = topToolsExpanded) {
                     LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -2072,8 +2194,10 @@ fun HomeScreen(
                             AsyncImage(
                                 model = clearReq,
                                 contentDescription = hero.title,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(ObsidianBlack),
                             )
                         } else {
                             Box(
@@ -2446,7 +2570,8 @@ fun HomeScreen(
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(110.dp),
+                                        .height(124.dp)
+                                        .background(ObsidianBlack),
                                 ) {
                                     val histCtx = LocalContext.current
                                     val memCfg = remember(histCtx) { com.example.util.DeviceMemoryProfile.of(histCtx) }
@@ -2461,7 +2586,7 @@ fun HomeScreen(
                                     AsyncImage(
                                         model = histReq,
                                         contentDescription = h.title,
-                                        contentScale = ContentScale.Crop,
+                                        contentScale = ContentScale.Fit,
                                         modifier = Modifier.fillMaxSize(),
                                     )
                                     Surface(

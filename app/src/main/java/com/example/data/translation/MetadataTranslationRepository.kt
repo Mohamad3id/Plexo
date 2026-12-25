@@ -424,6 +424,63 @@ class LocalMetadataTranslator : MetadataTranslationRepository {
             return variants.filter { it.isNotBlank() }.toList()
         }
 
+        enum class QueryScript {
+            ARABIC,
+            LATIN,
+            NEUTRAL,
+        }
+
+        fun detectQueryScript(query: String): QueryScript {
+            var checked = 0
+            var arCount = 0
+            var latinCount = 0
+            for (ch in query) {
+                if (ch in '\u0600'..'\u06FF' || ch in '\u0750'..'\u077F' || ch in '\u08A0'..'\u08FF') {
+                    arCount++
+                    checked++
+                } else if (ch.isLetter()) {
+                    latinCount++
+                    checked++
+                }
+                if (checked >= 2) break
+            }
+            return when {
+                arCount > 0 && arCount >= latinCount -> QueryScript.ARABIC
+                latinCount > 0 -> QueryScript.LATIN
+                else -> QueryScript.NEUTRAL
+            }
+        }
+
+        fun itemScriptPriority(item: MediaItem, queryScript: QueryScript): Int {
+            if (queryScript == QueryScript.NEUTRAL) return 0
+            val title = item.title
+            var hasAr = false
+            var hasLatin = false
+            for (ch in title) {
+                if (ch in '\u0600'..'\u06FF' || ch in '\u0750'..'\u077F' || ch in '\u08A0'..'\u08FF') {
+                    hasAr = true
+                    break
+                } else if (ch.isLetter()) {
+                    hasLatin = true
+                }
+            }
+            return when (queryScript) {
+                QueryScript.ARABIC -> if (hasAr) 0 else 1
+                QueryScript.LATIN -> if (!hasAr && hasLatin) 0 else 1
+                QueryScript.NEUTRAL -> 0
+            }
+        }
+
+        fun personScriptPriority(rawName: String, queryScript: QueryScript): Int {
+            if (queryScript == QueryScript.NEUTRAL) return 0
+            val hasAr = containsArabic(rawName)
+            return when (queryScript) {
+                QueryScript.ARABIC -> if (hasAr) 0 else 1
+                QueryScript.LATIN -> if (!hasAr) 0 else 1
+                QueryScript.NEUTRAL -> 0
+            }
+        }
+
         data class CompiledSearchQuery(
             val rawClean: String,
             val expandedVariants: List<String>,
@@ -431,6 +488,7 @@ class LocalMetadataTranslator : MetadataTranslationRepository {
             val phoneticTokens: List<String>,
             val yearQuery: Int?,
             val ratingQuery: Double?,
+            val script: QueryScript = detectQueryScript(rawClean),
         ) {
             fun scorePrepared(doc: PreparedSearchDoc): Int {
                 if (rawClean.isEmpty()) return 1
@@ -578,12 +636,16 @@ class LocalMetadataTranslator : MetadataTranslationRepository {
                     item.genres.any { matchesField(it) }
                 if (direct) return true
                 if (tokenVariantGroups.isEmpty()) return false
-                val haystackNorm = normalizeArabic(
-                    "${item.title} ${item.originalTitle} ${item.categoryName} ${item.director} ${item.cast.joinToString(" ")} ${item.genres.joinToString(" ")} ${item.overviewAr} ${item.overview}",
-                )
-                val haystackLower = "${item.title} ${item.originalTitle} ${item.categoryName} ${item.director} ${item.cast.joinToString(" ")} ${item.genres.joinToString(" ")} ${item.overviewAr} ${item.overview}".lowercase(Locale.ROOT)
                 val matched = tokenVariantGroups.count { grp ->
-                    grp.any { v -> haystackNorm.contains(v) || haystackLower.contains(v) }
+                    grp.any { v ->
+                        item.title.contains(v, ignoreCase = true) ||
+                            item.originalTitle.contains(v, ignoreCase = true) ||
+                            item.categoryName.contains(v, ignoreCase = true) ||
+                            item.director.contains(v, ignoreCase = true) ||
+                            item.cast.any { it.contains(v, ignoreCase = true) } ||
+                            item.genres.any { it.contains(v, ignoreCase = true) } ||
+                            normalizeArabic(item.title).contains(v)
+                    }
                 }
                 val required = if (tokenVariantGroups.size <= 1) 1 else ((tokenVariantGroups.size + 1) / 2).coerceAtLeast(1)
                 return matched >= required
@@ -711,14 +773,15 @@ class LocalMetadataTranslator : MetadataTranslationRepository {
 
         fun prepareSearchIndex(items: List<MediaItem>): List<PreparedSearchDoc> {
             val computePhonetic = items.size <= 400
+            val includeOverviews = items.size <= 12_000
             return items.map { item ->
                 val rawTitle = if (item.originalTitle.isNotBlank() && item.originalTitle != item.title) {
                     "${item.title} ${item.originalTitle}"
                 } else {
                     item.title
                 }
-                val realOv = item.overview.takeUnless { isSyntheticOverview(it, item.categoryName) }.orEmpty()
-                val realOvAr = item.overviewAr.takeUnless { isSyntheticOverview(it, item.categoryName) }.orEmpty()
+                val realOv = if (includeOverviews) item.overview.takeUnless { isSyntheticOverview(it, item.categoryName) }.orEmpty() else ""
+                val realOvAr = if (includeOverviews) item.overviewAr.takeUnless { isSyntheticOverview(it, item.categoryName) }.orEmpty() else ""
                 val hasExtraMeta = item.categoryName.isNotBlank() ||
                     item.director.isNotBlank() ||
                     item.cast.isNotEmpty() ||
@@ -728,7 +791,7 @@ class LocalMetadataTranslator : MetadataTranslationRepository {
                 val rawMeta = if (!hasExtraMeta) {
                     rawTitle
                 } else {
-                    buildString(128) {
+                    buildString(96) {
                         append(rawTitle)
                         if (item.categoryName.isNotBlank()) append(' ').append(item.categoryName)
                         if (item.director.isNotBlank()) append(' ').append(item.director)
@@ -743,9 +806,15 @@ class LocalMetadataTranslator : MetadataTranslationRepository {
                     }
                 }
                 val lowerTitle = rawTitle.lowercase(Locale.ROOT)
-                val normTitle = normalizeArabic(rawTitle)
+                val normTitleRaw = normalizeArabic(rawTitle)
+                val normTitle = if (normTitleRaw == lowerTitle) lowerTitle else normTitleRaw
                 val lowerText = if (rawMeta === rawTitle) lowerTitle else rawMeta.lowercase(Locale.ROOT)
-                val normText = if (rawMeta === rawTitle) normTitle else normalizeArabic(rawMeta)
+                val normText = if (rawMeta === rawTitle) {
+                    normTitle
+                } else {
+                    val nt = normalizeArabic(rawMeta)
+                    if (nt == lowerText) lowerText else nt
+                }
                 val ratingInt = (item.rating * 10.0).toInt()
                 PreparedSearchDoc(
                     item = item,
@@ -764,6 +833,7 @@ class LocalMetadataTranslator : MetadataTranslationRepository {
             val docs = prepareSearchIndex(items)
             val personMap = HashMap<String, Triple<String, Boolean, Pair<HashSet<String>, HashSet<MediaType>>>>()
             for (item in items) {
+                if (item.type == MediaType.LIVE) continue
                 val dir = item.director.trim()
                 if (dir.isNotEmpty()) {
                     val key = dir.lowercase(Locale.ROOT)

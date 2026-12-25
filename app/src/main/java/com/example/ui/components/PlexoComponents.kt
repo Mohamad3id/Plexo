@@ -976,16 +976,21 @@ fun MediaPosterCard(
         ThemeCardStyle.WIDESCREEN_CINEMA -> MaterialTheme.shapes.small
         else -> MaterialTheme.shapes.medium
     }
-    val posterAspect = when (cardStyle) {
-        ThemeCardStyle.WIDESCREEN_CINEMA -> 1.18f
-        ThemeCardStyle.GLASS_CAPSULE -> 0.78f
-        ThemeCardStyle.CUT_CRYSTAL -> 0.74f
-        ThemeCardStyle.FRAMED_ARTBOOK -> 0.74f
-        ThemeCardStyle.CLASSIC_POSTER -> 0.72f
+    val hasDistinctLandscapeBackdrop = cardStyle == ThemeCardStyle.WIDESCREEN_CINEMA &&
+        item.backdropUrl.isNotBlank() &&
+        item.backdropUrl != item.posterUrl
+    val posterAspect = when {
+        hasDistinctLandscapeBackdrop -> 1.18f
+        cardStyle == ThemeCardStyle.GLASS_CAPSULE -> 0.72f
+        cardStyle == ThemeCardStyle.CUT_CRYSTAL -> 0.70f
+        cardStyle == ThemeCardStyle.FRAMED_ARTBOOK -> 0.70f
+        cardStyle == ThemeCardStyle.WIDESCREEN_CINEMA -> 0.70f
+        else -> 0.68f
     }
-    val imageUrl = when (cardStyle) {
-        ThemeCardStyle.WIDESCREEN_CINEMA -> item.backdropUrl.ifBlank { item.posterUrl }
-        else -> item.posterUrl.ifBlank { item.backdropUrl }
+    val imageUrl = if (hasDistinctLandscapeBackdrop) {
+        item.backdropUrl
+    } else {
+        item.posterUrl.ifBlank { item.backdropUrl }
     }
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val localizedCategory = remember(item.categoryName, isRtl) {
@@ -1064,7 +1069,7 @@ fun MediaPosterCard(
                         if (cardStyle == ThemeCardStyle.FRAMED_ARTBOOK) MaterialTheme.shapes.medium
                         else RoundedCornerShape(0.dp)
                     )
-                    .background(MidnightSurface),
+                    .background(ObsidianBlack),
             ) {
                 val cardContext = LocalContext.current
                 val memCfg = remember(cardContext) { DeviceMemoryProfile.of(cardContext) }
@@ -1080,7 +1085,7 @@ fun MediaPosterCard(
                 AsyncImage(
                     model = posterRequest,
                     contentDescription = item.title,
-                    contentScale = ContentScale.Crop,
+                    contentScale = if (hasDistinctLandscapeBackdrop) ContentScale.Crop else ContentScale.Fit,
                     modifier = Modifier.fillMaxSize(),
                 )
                 if (cardStyle != ThemeCardStyle.FRAMED_ARTBOOK) {
