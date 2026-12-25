@@ -67,13 +67,16 @@ interface PlexoDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertMediaItems(items: List<MediaItemEntity>)
 
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertNewMediaItems(items: List<MediaItemEntity>)
+
     @Query("DELETE FROM media_items WHERE serverId = :serverId")
     suspend fun clearMediaForServer(serverId: Long)
 
     @Transaction
     suspend fun replaceServerMedia(serverId: Long, items: List<MediaItemEntity>) {
         clearMediaForServer(serverId)
-        items.chunked(4000).forEach { chunk ->
+        items.chunked(5000).forEach { chunk ->
             insertMediaItems(chunk)
         }
     }
@@ -81,8 +84,16 @@ interface PlexoDao {
     @Transaction
     suspend fun appendMediaItemsChunked(items: List<MediaItemEntity>) {
         if (items.isEmpty()) return
-        items.chunked(4000).forEach { chunk ->
+        items.chunked(5000).forEach { chunk ->
             insertMediaItems(chunk)
+        }
+    }
+
+    @Transaction
+    suspend fun appendNewMediaItemsChunked(items: List<MediaItemEntity>) {
+        if (items.isEmpty()) return
+        items.chunked(5000).forEach { chunk ->
+            insertNewMediaItems(chunk)
         }
     }
 
@@ -132,6 +143,14 @@ interface PlexoDao {
 
     @Query("DELETE FROM media_items WHERE serverId = :serverId AND id IN (:ids)")
     suspend fun deleteMediaItemsByIds(serverId: Long, ids: List<String>)
+
+    @Transaction
+    suspend fun deleteMediaItemsByIdsChunked(serverId: Long, ids: List<String>) {
+        if (ids.isEmpty()) return
+        ids.chunked(900).forEach { chunk ->
+            deleteMediaItemsByIds(serverId, chunk)
+        }
+    }
 
     // Favorites
     @Query("SELECT mediaId FROM favorites WHERE profileId = :profileId ORDER BY addedAt DESC")

@@ -18,6 +18,7 @@ import com.example.data.sync.ControlPanelService
 import com.example.model.AppLanguage
 import com.example.model.FollowedTeam
 import com.example.model.HomeSectionVisibility
+import com.example.model.NetworkProtectionConfig
 import com.example.model.PlayerEngineMode
 import com.example.model.PlexoAppTheme
 import com.example.model.RemoteColorAction
@@ -78,6 +79,7 @@ class PreferencesManager(private val context: Context) {
         val ADMIN_MESSAGES_HISTORY_JSON = stringPreferencesKey("admin_messages_history_json")
         val STANDARD_PICTURE_PRESET_DEFAULT_V1 = booleanPreferencesKey("standard_picture_preset_default_v1")
         val HOME_VISIBILITY_JSON = stringPreferencesKey("home_visibility_json")
+        val NETWORK_PROTECTION_JSON = stringPreferencesKey("network_protection_json")
     }
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -217,6 +219,12 @@ class PreferencesManager(private val context: Context) {
         val raw = prefs[Keys.HOME_VISIBILITY_JSON].orEmpty()
         if (raw.isBlank()) HomeSectionVisibility()
         else runCatching { json.decodeFromString<HomeSectionVisibility>(raw) }.getOrDefault(HomeSectionVisibility())
+    }
+
+    val networkProtectionConfig: Flow<NetworkProtectionConfig> = context.dataStore.data.map { prefs ->
+        val raw = prefs[Keys.NETWORK_PROTECTION_JSON].orEmpty()
+        if (raw.isBlank()) NetworkProtectionConfig()
+        else runCatching { json.decodeFromString<NetworkProtectionConfig>(raw) }.getOrDefault(NetworkProtectionConfig())
     }
 
     val serverUpdateInterval: Flow<ServerUpdateInterval> = context.dataStore.data.map { prefs ->
@@ -506,6 +514,12 @@ class PreferencesManager(private val context: Context) {
     suspend fun setHomeVisibility(config: HomeSectionVisibility) {
         context.dataStore.edit { prefs ->
             prefs[Keys.HOME_VISIBILITY_JSON] = json.encodeToString(config)
+        }
+    }
+
+    suspend fun setNetworkProtectionConfig(config: NetworkProtectionConfig) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.NETWORK_PROTECTION_JSON] = json.encodeToString(config)
         }
     }
 

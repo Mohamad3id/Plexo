@@ -407,3 +407,83 @@ data class HomeSectionVisibility(
         const val TOTAL_SECTIONS = 9
     }
 }
+
+@kotlinx.serialization.Serializable
+enum class AntiBlockMode {
+    OFF,
+    DOH_ANTI_BLOCK,
+    CUSTOM_PROXY,
+}
+
+@kotlinx.serialization.Serializable
+enum class DohProvider(
+    val labelAr: String,
+    val labelEn: String,
+    val host: String,
+    val queryUrl: String,
+    val bootstrapIps: List<String>,
+) {
+    CLOUDFLARE(
+        labelAr = "Cloudflare 1.1.1.1",
+        labelEn = "Cloudflare 1.1.1.1",
+        host = "cloudflare-dns.com",
+        queryUrl = "https://cloudflare-dns.com/dns-query",
+        bootstrapIps = listOf("1.1.1.1", "1.0.0.1"),
+    ),
+    GOOGLE(
+        labelAr = "Google 8.8.8.8",
+        labelEn = "Google 8.8.8.8",
+        host = "dns.google",
+        queryUrl = "https://dns.google/resolve",
+        bootstrapIps = listOf("8.8.8.8", "8.8.4.4"),
+    ),
+    QUAD9(
+        labelAr = "Quad9 9.9.9.9",
+        labelEn = "Quad9 9.9.9.9",
+        host = "dns.quad9.net",
+        queryUrl = "https://dns.quad9.net:5053/dns-query",
+        bootstrapIps = listOf("9.9.9.9", "149.112.112.112"),
+    ),
+    ADGUARD(
+        labelAr = "AdGuard DNS",
+        labelEn = "AdGuard DNS",
+        host = "dns.adguard-dns.com",
+        queryUrl = "https://dns.adguard-dns.com/resolve",
+        bootstrapIps = listOf("94.140.14.14", "94.140.15.15"),
+    ),
+}
+
+@kotlinx.serialization.Serializable
+enum class ProxyProtocol {
+    SOCKS5,
+    HTTP,
+}
+
+@kotlinx.serialization.Serializable
+data class NetworkProtectionConfig(
+    val mode: AntiBlockMode = AntiBlockMode.DOH_ANTI_BLOCK,
+    val dohProvider: DohProvider = DohProvider.CLOUDFLARE,
+    val proxyProtocol: ProxyProtocol = ProxyProtocol.SOCKS5,
+    val proxyHost: String = "",
+    val proxyPort: Int = 1080,
+    val proxyUsername: String = "",
+    val proxyPassword: String = "",
+    val bypassLocalAddresses: Boolean = true,
+) {
+    val isProxyConfigured: Boolean
+        get() = mode == AntiBlockMode.CUSTOM_PROXY &&
+            proxyHost.trim().isNotEmpty() &&
+            proxyPort in 1..65535
+}
+
+data class NetworkProtectionStatus(
+    val isSystemVpnActive: Boolean = false,
+    val isTesting: Boolean = false,
+    val lastTestOk: Boolean? = null,
+    val lastLatencyMs: Long = 0L,
+    val lastExitIp: String = "",
+    val lastCountryCode: String = "",
+    val lastMessageAr: String = "",
+    val lastMessageEn: String = "",
+)
+

@@ -61,12 +61,14 @@ import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SettingsRemote
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -196,7 +198,13 @@ fun AppSettingsScreen(
     screensaverIdleSeconds: Int = 120,
     screensaverSlideSeconds: Int = 8,
     homeVisibility: HomeSectionVisibility = HomeSectionVisibility(),
+    networkProtectionConfig: com.example.model.NetworkProtectionConfig = com.example.model.NetworkProtectionConfig(),
+    networkProtectionStatus: com.example.model.NetworkProtectionStatus = com.example.model.NetworkProtectionStatus(),
     cursorState: SettingsCursorState = remember { SettingsCursorState() },
+    onUpdateNetworkProtectionConfig: (com.example.model.NetworkProtectionConfig) -> Unit = {},
+    onTestNetworkProtection: () -> Unit = {},
+    onRefreshSystemVpnStatus: () -> Unit = {},
+    onOpenSystemVpnSettings: () -> Unit = {},
     onCheckForAppUpdate: () -> Unit = {},
     onOpenAppUpdateDialog: () -> Unit = {},
     onSetScreensaverEnabled: (Boolean) -> Unit = {},
@@ -458,11 +466,20 @@ fun AppSettingsScreen(
                     ),
                     Triple(
                         SettingsSection.NETWORK,
-                        Icons.Default.Speed,
+                        Icons.Default.Shield,
                         Triple(
                             strings.settingsCategoryNetwork,
-                            if (appUpdateInfo?.isUpdateAvailable == true) "v${appUpdateInfo.latestVersionName}" else "v${BuildConfig.VERSION_NAME}",
-                            skyAccent,
+                            when {
+                                networkProtectionStatus.isSystemVpnActive -> if (strings.isArabic) "VPN متصل" else "VPN ON"
+                                networkProtectionConfig.mode == com.example.model.AntiBlockMode.DOH_ANTI_BLOCK -> "DoH • ON"
+                                networkProtectionConfig.isProxyConfigured -> networkProtectionConfig.proxyProtocol.name
+                                appUpdateInfo?.isUpdateAvailable == true -> "v${appUpdateInfo.latestVersionName}"
+                                else -> "v${BuildConfig.VERSION_NAME}"
+                            },
+                            if (networkProtectionStatus.isSystemVpnActive ||
+                                networkProtectionConfig.mode == com.example.model.AntiBlockMode.DOH_ANTI_BLOCK ||
+                                networkProtectionConfig.isProxyConfigured
+                            ) emeraldAccent else skyAccent,
                         ),
                     ),
                 )
@@ -1732,6 +1749,446 @@ fun AppSettingsScreen(
                     }
                 }
             }
+            }
+
+            // 3.9 VPN & Anti-Blocking Protection Card (Encrypted DoH / Custom Proxy / System VPN)
+            if (activeSection == SettingsSection.NETWORK) {
+                item(key = "settings_vpn_protection") {
+                    var proxyHostDraft by remember(networkProtectionConfig.proxyHost) {
+                        mutableStateOf(networkProtectionConfig.proxyHost)
+                    }
+                    var proxyPortDraft by remember(networkProtectionConfig.proxyPort) {
+                        mutableStateOf(networkProtectionConfig.proxyPort.toString())
+                    }
+                    var proxyUserDraft by remember(networkProtectionConfig.proxyUsername) {
+                        mutableStateOf(networkProtectionConfig.proxyUsername)
+                    }
+                    var proxyPassDraft by remember(networkProtectionConfig.proxyPassword) {
+                        mutableStateOf(networkProtectionConfig.proxyPassword)
+                    }
+                    var proxyProtocolDraft by remember(networkProtectionConfig.proxyProtocol) {
+                        mutableStateOf(networkProtectionConfig.proxyProtocol)
+                    }
+
+                    val isProtected = networkProtectionStatus.isSystemVpnActive ||
+                        networkProtectionConfig.mode == com.example.model.AntiBlockMode.DOH_ANTI_BLOCK ||
+                        networkProtectionConfig.isProxyConfigured
+
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MidnightSurface),
+                        border = BorderStroke(
+                            width = 1.4.dp,
+                            color = if (isProtected) LiveEmerald.copy(alpha = 0.65f) else BorderSubtle,
+                        ),
+                        shape = RoundedCornerShape(18.dp),
+                        modifier = Modifier.testTag("settings_vpn_protection_card"),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Shield,
+                                        contentDescription = strings.vpnCardTitle,
+                                        tint = if (isProtected) LiveEmerald else ElectricSky,
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Column {
+                                        Text(
+                                            text = strings.vpnCardTitle,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = TextPrimary,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                        Text(
+                                            text = strings.vpnCardSubtitle,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = TextSecondary,
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Live System VPN Status + Quick Open System VPN Settings
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Surface(
+                                    color = if (networkProtectionStatus.isSystemVpnActive) {
+                                        LiveEmerald.copy(alpha = 0.16f)
+                                    } else {
+                                        ElevatedSlate
+                                    },
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (networkProtectionStatus.isSystemVpnActive) LiveEmerald else BorderSubtle,
+                                    ),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .clickable { onRefreshSystemVpnStatus() }
+                                        .tvFocusHighlight(RoundedCornerShape(10.dp))
+                                        .testTag("vpn_system_status_chip"),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.VpnKey,
+                                            contentDescription = null,
+                                            tint = if (networkProtectionStatus.isSystemVpnActive) LiveEmerald else TextSecondary,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                        Text(
+                                            text = if (networkProtectionStatus.isSystemVpnActive) {
+                                                strings.vpnSystemActiveBadge
+                                            } else {
+                                                strings.vpnSystemInactiveBadge
+                                            },
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = if (networkProtectionStatus.isSystemVpnActive) LiveEmerald else TextSecondary,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                    }
+                                }
+
+                                OutlinedButton(
+                                    onClick = {
+                                        onOpenSystemVpnSettings()
+                                        onRefreshSystemVpnStatus()
+                                    },
+                                    border = BorderStroke(1.dp, ElectricSky.copy(alpha = 0.7f)),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .tvFocusHighlight(RoundedCornerShape(12.dp))
+                                        .testTag("vpn_open_system_settings_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.LockOpen,
+                                        contentDescription = null,
+                                        tint = ElectricSky,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = strings.vpnOpenSystemSettingsAction,
+                                        color = ElectricSky,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                            }
+
+                            HorizontalDivider(color = BorderSubtle.copy(alpha = 0.55f))
+
+                            // Anti-Block Mode Chips
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                val modes = listOf(
+                                    com.example.model.AntiBlockMode.OFF to strings.vpnModeOffLabel,
+                                    com.example.model.AntiBlockMode.DOH_ANTI_BLOCK to strings.vpnModeDohLabel,
+                                    com.example.model.AntiBlockMode.CUSTOM_PROXY to strings.vpnModeProxyLabel,
+                                )
+                                modes.forEach { (mode, label) ->
+                                    val selected = networkProtectionConfig.mode == mode
+                                    FilterChip(
+                                        selected = selected,
+                                        onClick = {
+                                            onUpdateNetworkProtectionConfig(
+                                                networkProtectionConfig.copy(mode = mode)
+                                            )
+                                        },
+                                        label = {
+                                            Text(
+                                                text = label,
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.Bold,
+                                            )
+                                        },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = if (mode == com.example.model.AntiBlockMode.OFF) RoyalGold else LiveEmerald,
+                                            selectedLabelColor = ObsidianBlack,
+                                            containerColor = ElevatedSlate,
+                                            labelColor = TextPrimary,
+                                        ),
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .tvFocusHighlight(RoundedCornerShape(10.dp))
+                                            .testTag("vpn_mode_${mode.name}"),
+                                    )
+                                }
+                            }
+
+                            // DoH Provider Selector
+                            if (networkProtectionConfig.mode == com.example.model.AntiBlockMode.DOH_ANTI_BLOCK) {
+                                Text(
+                                    text = strings.vpnDohProviderTitle,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = TextPrimary,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    com.example.model.DohProvider.entries.forEach { provider ->
+                                        val selected = networkProtectionConfig.dohProvider == provider
+                                        FilterChip(
+                                            selected = selected,
+                                            onClick = {
+                                                onUpdateNetworkProtectionConfig(
+                                                    networkProtectionConfig.copy(dohProvider = provider)
+                                                )
+                                            },
+                                            label = {
+                                                Text(
+                                                    text = if (strings.isArabic) provider.labelAr else provider.labelEn,
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                )
+                                            },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = ElectricSky,
+                                                selectedLabelColor = ObsidianBlack,
+                                                containerColor = ElevatedSlate,
+                                                labelColor = TextSecondary,
+                                            ),
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .tvFocusHighlight(RoundedCornerShape(10.dp))
+                                                .testTag("vpn_doh_${provider.name}"),
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Custom SOCKS5 / HTTP Proxy Configuration Form
+                            if (networkProtectionConfig.mode == com.example.model.AntiBlockMode.CUSTOM_PROXY) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    com.example.model.ProxyProtocol.entries.forEach { proto ->
+                                        val selected = proxyProtocolDraft == proto
+                                        FilterChip(
+                                            selected = selected,
+                                            onClick = { proxyProtocolDraft = proto },
+                                            label = { Text(proto.name, fontWeight = FontWeight.Bold) },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = ElectricSky,
+                                                selectedLabelColor = ObsidianBlack,
+                                                containerColor = ElevatedSlate,
+                                                labelColor = TextSecondary,
+                                            ),
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .tvFocusHighlight(RoundedCornerShape(10.dp))
+                                                .testTag("vpn_proxy_proto_${proto.name}"),
+                                        )
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    OutlinedTextField(
+                                        value = proxyHostDraft,
+                                        onValueChange = { proxyHostDraft = it },
+                                        label = { Text(strings.vpnProxyHostLabel) },
+                                        singleLine = true,
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedBorderColor = LiveEmerald,
+                                            unfocusedBorderColor = BorderSubtle,
+                                            focusedTextColor = TextPrimary,
+                                            unfocusedTextColor = TextPrimary,
+                                        ),
+                                        modifier = Modifier
+                                            .weight(0.7f)
+                                            .testTag("vpn_proxy_host_input"),
+                                    )
+                                    OutlinedTextField(
+                                        value = proxyPortDraft,
+                                        onValueChange = { input ->
+                                            proxyPortDraft = input.filter { it.isDigit() }.take(5)
+                                        },
+                                        label = { Text(strings.vpnProxyPortLabel) },
+                                        singleLine = true,
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedBorderColor = LiveEmerald,
+                                            unfocusedBorderColor = BorderSubtle,
+                                            focusedTextColor = TextPrimary,
+                                            unfocusedTextColor = TextPrimary,
+                                        ),
+                                        modifier = Modifier
+                                            .weight(0.3f)
+                                            .testTag("vpn_proxy_port_input"),
+                                    )
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    OutlinedTextField(
+                                        value = proxyUserDraft,
+                                        onValueChange = { proxyUserDraft = it },
+                                        label = { Text(strings.vpnProxyUserLabel) },
+                                        singleLine = true,
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedBorderColor = LiveEmerald,
+                                            unfocusedBorderColor = BorderSubtle,
+                                            focusedTextColor = TextPrimary,
+                                            unfocusedTextColor = TextPrimary,
+                                        ),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("vpn_proxy_user_input"),
+                                    )
+                                    OutlinedTextField(
+                                        value = proxyPassDraft,
+                                        onValueChange = { proxyPassDraft = it },
+                                        label = { Text(strings.vpnProxyPassLabel) },
+                                        singleLine = true,
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedBorderColor = LiveEmerald,
+                                            unfocusedBorderColor = BorderSubtle,
+                                            focusedTextColor = TextPrimary,
+                                            unfocusedTextColor = TextPrimary,
+                                        ),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("vpn_proxy_pass_input"),
+                                    )
+                                }
+
+                                Button(
+                                    onClick = {
+                                        val parsedPort = proxyPortDraft.toIntOrNull()?.coerceIn(1, 65535) ?: 1080
+                                        onUpdateNetworkProtectionConfig(
+                                            networkProtectionConfig.copy(
+                                                mode = com.example.model.AntiBlockMode.CUSTOM_PROXY,
+                                                proxyProtocol = proxyProtocolDraft,
+                                                proxyHost = proxyHostDraft.trim(),
+                                                proxyPort = parsedPort,
+                                                proxyUsername = proxyUserDraft.trim(),
+                                                proxyPassword = proxyPassDraft,
+                                            )
+                                        )
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = LiveEmerald),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .tvFocusHighlight(RoundedCornerShape(12.dp))
+                                        .testTag("vpn_save_proxy_button"),
+                                ) {
+                                    Text(
+                                        text = strings.vpnSaveProxyAction,
+                                        color = ObsidianBlack,
+                                        fontWeight = FontWeight.ExtraBold,
+                                    )
+                                }
+                            }
+
+                            // Real Connection Test Button
+                            Button(
+                                onClick = onTestNetworkProtection,
+                                enabled = !networkProtectionStatus.isTesting,
+                                colors = ButtonDefaults.buttonColors(containerColor = ElevatedSlate),
+                                border = BorderStroke(1.dp, LiveEmerald.copy(alpha = 0.65f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .tvFocusHighlight(RoundedCornerShape(12.dp))
+                                    .testTag("vpn_test_connection_button"),
+                            ) {
+                                if (networkProtectionStatus.isTesting) {
+                                    CircularProgressIndicator(
+                                        color = LiveEmerald,
+                                        strokeWidth = 2.dp,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Default.Speed,
+                                        contentDescription = null,
+                                        tint = LiveEmerald,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = if (networkProtectionStatus.isTesting) {
+                                        strings.vpnTestingLabel
+                                    } else {
+                                        strings.vpnTestConnectionAction
+                                    },
+                                    color = TextPrimary,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+
+                            val statusMsg = if (strings.isArabic) {
+                                networkProtectionStatus.lastMessageAr
+                            } else {
+                                networkProtectionStatus.lastMessageEn
+                            }
+                            if (statusMsg.isNotBlank()) {
+                                val ok = networkProtectionStatus.lastTestOk == true
+                                Surface(
+                                    color = if (ok) LiveEmerald.copy(alpha = 0.14f) else ErrorRose.copy(alpha = 0.14f),
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (ok) LiveEmerald.copy(alpha = 0.55f) else ErrorRose.copy(alpha = 0.55f),
+                                    ),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                                    ) {
+                                        Text(
+                                            text = statusMsg,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = if (ok) LiveEmerald else ErrorRose,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                        if (networkProtectionStatus.lastExitIp.isNotBlank()) {
+                                            val cc = networkProtectionStatus.lastCountryCode.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
+                                            Text(
+                                                text = "IP: ${networkProtectionStatus.lastExitIp}$cc",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = TextSecondary,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            Text(
+                                text = strings.vpnHonestNote,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextSecondary,
+                            )
+                        }
+                    }
+                }
             }
 
             // 4. Server Sync, Notifications & History Cleanup

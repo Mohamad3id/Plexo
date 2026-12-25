@@ -6,36 +6,49 @@ import com.example.model.MediaType
 import java.util.Locale
 
 object MediaGroupingUtils {
-    private val qualityPatterns = listOf(
-        Regex("\\b(8k|4320p)\\b", RegexOption.IGNORE_CASE) to "8K UHD",
-        Regex("\\b(4k|uhd|2160p)\\b", RegexOption.IGNORE_CASE) to "4K UHD",
-        Regex("\\b(fhd|1080p|full\\s*hd)\\b", RegexOption.IGNORE_CASE) to "FHD 1080p",
-        Regex("\\b(hd|720p)\\b", RegexOption.IGNORE_CASE) to "HD 720p",
-        Regex("\\b(sd|480p|360p)\\b", RegexOption.IGNORE_CASE) to "SD 480p",
-        Regex("\\b(hevc|h265|x265)\\b", RegexOption.IGNORE_CASE) to "FHD HEVC",
+    private val noiseWords = hashSetOf(
+        "8k", "4320p", "4k", "uhd", "2160p", "fhd", "1080p", "hd", "720p",
+        "sd", "480p", "hevc", "h265", "x265", "x264", "bluray", "web", "dl",
+        "webrip", "multi", "dual", "sub", "dub", "ar", "en", "fr",
+        "مترجم", "مدبلج", "نسخة", "عالية",
     )
 
-    private val nonAlnumRegex = Regex("[^\\p{L}\\p{Nd}\\s]")
-    private val multiSpaceRegex = Regex("\\s+")
-    private val yearRegex = Regex("\\b(19\\d{2}|20[0-2]\\d)\\b")
+    private fun isWordChar(c: Char): Boolean = c.isLetterOrDigit()
 
-    private val noiseRegex = Regex(
-        """(\[.*?]|\(.*?\)|\b(8k|4320p|4k|uhd|2160p|fhd|1080p|hd|720p|sd|480p|hevc|h265|x265|x264|bluray|web-dl|webrip|multi|dual|sub|dub|ar|en|fr|مترجم|مدبلج|جودة عالية|نسخة)\b)""",
-        RegexOption.IGNORE_CASE
-    )
+    private fun hasWordToken(lower: String, token: String): Boolean {
+        val tLen = token.length
+        val sLen = lower.length
+        var idx = 0
+        while (idx <= sLen - tLen) {
+            val found = lower.indexOf(token, idx)
+            if (found < 0) return false
+            val beforeOk = found == 0 || !isWordChar(lower[found - 1])
+            val afterPos = found + tLen
+            val afterOk = afterPos >= sLen || !isWordChar(lower[afterPos])
+            if (beforeOk && afterOk) return true
+            idx = found + 1
+        }
+        return false
+    }
 
     fun extractQuality(title: String, category: String = ""): String {
         val combined = if (category.isEmpty()) title else "$title $category"
         val lower = combined.lowercase(Locale.ROOT)
         if (!lower.contains('k') && !lower.contains("hd") && !lower.contains("sd") &&
-            !lower.contains("p") && !lower.contains("hevc") && !lower.contains("265")
+            !lower.contains('p') && !lower.contains("hevc") && !lower.contains("265")
         ) {
             return ""
         }
-        for ((regex, label) in qualityPatterns) {
-            if (regex.containsMatchIn(combined)) return label
+        return when {
+            hasWordToken(lower, "8k") || hasWordToken(lower, "4320p") -> "8K UHD"
+            hasWordToken(lower, "4k") || hasWordToken(lower, "uhd") || hasWordToken(lower, "2160p") -> "4K UHD"
+            hasWordToken(lower, "fhd") || hasWordToken(lower, "1080p") ||
+                lower.contains("full hd") || lower.contains("full  hd") -> "FHD 1080p"
+            hasWordToken(lower, "hd") || hasWordToken(lower, "720p") -> "HD 720p"
+            hasWordToken(lower, "sd") || hasWordToken(lower, "480p") || hasWordToken(lower, "360p") -> "SD 480p"
+            hasWordToken(lower, "hevc") || hasWordToken(lower, "h265") || hasWordToken(lower, "x265") -> "FHD HEVC"
+            else -> ""
         }
-        return ""
     }
 
     fun formatResolutionLabel(width: Int, height: Int): String {
@@ -92,18 +105,67 @@ object MediaGroupingUtils {
     }
 
     fun normalizeGroupKey(title: String): String {
-        val cleaned = noiseRegex.replace(title, " ")
-            .replace(nonAlnumRegex, " ")
-            .replace(multiSpaceRegex, " ")
-            .trim()
-            .lowercase(Locale.ROOT)
-        return cleaned.ifBlank { title.trim().lowercase(Locale.ROOT) }
+        val len = title.length
+        if (len == 0) return ""
+        val out = StringBuilder(len)
+        val token = StringBuilder(16)
+        var bracketDepth = 0
+        var parenDepth = 0
+
+        fun flushToken() {
+            if (token.isEmpty()) return
+            val tok = token.toString()
+            token.setLength(0)
+            if (tok == "جودة" || tok in noiseWords) return
+            if (out.isNotEmpty()) out.append(' ')
+            out.append(tok)
+        }
+
+        for (i in 0 until len) {
+            val c = title[i]
+            when {
+                c == '[' -> {
+                    flushToken()
+                    bracketDepth++
+                }
+                c == ']' && bracketDepth > 0 -> bracketDepth--
+                c == '(' -> {
+                    flushToken()
+                    parenDepth++
+                }
+                c == ')' && parenDepth > 0 -> parenDepth--
+                bracketDepth > 0 || parenDepth > 0 -> Unit
+                c.isLetterOrDigit() -> token.append(c.lowercaseChar())
+                else -> flushToken()
+            }
+        }
+        flushToken()
+        return if (out.isNotEmpty()) out.toString() else title.trim().lowercase(Locale.ROOT)
     }
 
     fun extractYear(title: String, fallbackYear: Int = 2024): Int {
-        if (title.length < 4 || (!title.contains("19") && !title.contains("20"))) return fallbackYear
-        val match = yearRegex.find(title)
-        return match?.value?.toIntOrNull() ?: fallbackYear
+        val len = title.length
+        if (len < 4 || (!title.contains("19") && !title.contains("20"))) return fallbackYear
+        var i = 0
+        while (i <= len - 4) {
+            val c0 = title[i]
+            val c1 = title[i + 1]
+            if ((c0 == '1' && c1 == '9') || (c0 == '2' && c1 == '0')) {
+                val c2 = title[i + 2]
+                val c3 = title[i + 3]
+                val c2Valid = if (c0 == '1') c2 in '0'..'9' else c2 in '0'..'2'
+                if (c2Valid && c3 in '0'..'9') {
+                    val beforeOk = i == 0 || !isWordChar(title[i - 1])
+                    val afterIdx = i + 4
+                    val afterOk = afterIdx >= len || !isWordChar(title[afterIdx])
+                    if (beforeOk && afterOk) {
+                        return (c0 - '0') * 1000 + (c1 - '0') * 100 + (c2 - '0') * 10 + (c3 - '0')
+                    }
+                }
+            }
+            i++
+        }
+        return fallbackYear
     }
 }
 

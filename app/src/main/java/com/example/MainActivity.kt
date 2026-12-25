@@ -346,6 +346,8 @@ fun PlexoRootApp(
     val screensaverIdleSeconds by viewModel.screensaverIdleSeconds.collectAsStateWithLifecycle()
     val screensaverSlideSeconds by viewModel.screensaverSlideSeconds.collectAsStateWithLifecycle()
     val homeVisibility by viewModel.homeVisibility.collectAsStateWithLifecycle()
+    val networkProtectionConfig by viewModel.networkProtectionConfig.collectAsStateWithLifecycle()
+    val networkProtectionStatus by viewModel.networkProtectionStatus.collectAsStateWithLifecycle()
     val lastLiveChannelId by viewModel.lastLiveChannelId.collectAsStateWithLifecycle()
     val lastLiveCategory by viewModel.lastLiveCategory.collectAsStateWithLifecycle()
     val lastMovieCategory by viewModel.lastMovieCategory.collectAsStateWithLifecycle()
@@ -1186,7 +1188,15 @@ fun PlexoRootApp(
                         screensaverIdleSeconds = screensaverIdleSeconds,
                         screensaverSlideSeconds = screensaverSlideSeconds,
                         homeVisibility = homeVisibility,
+                        networkProtectionConfig = networkProtectionConfig,
+                        networkProtectionStatus = networkProtectionStatus,
                         cursorState = settingsCursorState,
+                        onUpdateNetworkProtectionConfig = viewModel::updateNetworkProtectionConfig,
+                        onTestNetworkProtection = viewModel::testNetworkProtection,
+                        onRefreshSystemVpnStatus = viewModel::refreshSystemVpnStatus,
+                        onOpenSystemVpnSettings = {
+                            com.example.data.network.NetworkProtectionManager.openSystemVpnSettings(context)
+                        },
                         onCheckForAppUpdate = { viewModel.checkForAppUpdate(manual = true) },
                         onOpenAppUpdateDialog = viewModel::openAppUpdateDialog,
                         onSetScreensaverEnabled = viewModel::setScreensaverEnabled,

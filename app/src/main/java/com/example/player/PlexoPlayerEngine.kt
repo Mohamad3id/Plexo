@@ -388,23 +388,24 @@ object PlexoPlayerFactory {
             rawSpec
         }
 
-        val okHttpClient = baseOkHttpClient.newBuilder()
-            .connectTimeout(spec.connectTimeoutSec, TimeUnit.SECONDS)
-            .readTimeout(spec.readTimeoutSec, TimeUnit.SECONDS)
-            .addInterceptor { chain ->
-                val original = chain.request()
-                val builder = original.newBuilder()
-                    .header("User-Agent", activeUserAgent.get())
-                    .header("Accept", "*/*")
-                if (original.header("Authorization") == null && original.url.username.isNotEmpty()) {
-                    builder.header(
-                        "Authorization",
-                        Credentials.basic(original.url.username, original.url.password),
-                    )
+        val okHttpClient = com.example.data.network.NetworkProtectionManager.applyTo(
+            baseOkHttpClient.newBuilder()
+                .connectTimeout(spec.connectTimeoutSec, TimeUnit.SECONDS)
+                .readTimeout(spec.readTimeoutSec, TimeUnit.SECONDS)
+                .addInterceptor { chain ->
+                    val original = chain.request()
+                    val builder = original.newBuilder()
+                        .header("User-Agent", activeUserAgent.get())
+                        .header("Accept", "*/*")
+                    if (original.header("Authorization") == null && original.url.username.isNotEmpty()) {
+                        builder.header(
+                            "Authorization",
+                            Credentials.basic(original.url.username, original.url.password),
+                        )
+                    }
+                    chain.proceed(builder.build())
                 }
-                chain.proceed(builder.build())
-            }
-            .build()
+        ).build()
 
         val httpFactory = OkHttpDataSource.Factory(okHttpClient)
             .setUserAgent(UA_IPTV_SMARTERS)

@@ -68,6 +68,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -95,6 +96,7 @@ class PlexoRepository(private val context: Context) {
     val translator: MetadataTranslationRepository = LocalMetadataTranslator()
     val notificationHelper = PlexoNotificationHelper(context)
     private val repositoryScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val activeSyncCount = AtomicInteger(0)
     private val _isBackgroundSyncing = MutableStateFlow(false)
     val isBackgroundSyncing: StateFlow<Boolean> = _isBackgroundSyncing.asStateFlow()
     private val _serverSyncProgress = MutableStateFlow(ServerSyncProgress())
@@ -116,7 +118,6 @@ class PlexoRepository(private val context: Context) {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     fun observeCatalog(serverId: Long): Flow<List<MediaItem>> = flow {
-        var lastSyncEmitMs = 0L
         var lastMappedEntities: List<MediaItemEntity>? = null
         combine(
             dao.observeMediaForServer(serverId).conflate(),
@@ -125,15 +126,12 @@ class PlexoRepository(private val context: Context) {
             .transformLatest { (list, syncing) ->
                 if (list === lastMappedEntities) return@transformLatest
                 if (syncing && list.isNotEmpty() && lastMappedEntities != null) {
-                    val elapsed = System.currentTimeMillis() - lastSyncEmitMs
-                    val minIntervalMs = if (list.size > 10_000) 3_000L else 1_600L
-                    if (elapsed < minIntervalMs) {
-                        delay(minIntervalMs - elapsed)
-                    }
+                    // Avoid redundant full-table reads/mappings while a huge sync is writing;
+                    // the final complete snapshot emits immediately once syncing flips to false.
+                    return@transformLatest
                 }
                 val mapped = list.map { it.toDomain() }
                 lastMappedEntities = list
-                lastSyncEmitMs = System.currentTimeMillis()
                 emit(mapped)
             }
             .flowOn(Dispatchers.Default)
@@ -487,7 +485,6 @@ class PlexoRepository(private val context: Context) {
                 val firstBatchDeferred = CompletableDeferred<Unit>()
                 val gotAnyBatch = AtomicBoolean(false)
                 val syncDeferred = repositoryScope.async {
-                    _isBackgroundSyncing.value = true
                     try {
                         syncServerCatalog(
                             serverId = serverId,
@@ -501,7 +498,6 @@ class PlexoRepository(private val context: Context) {
                             },
                         )
                     } finally {
-                        _isBackgroundSyncing.value = false
                         if (!firstBatchDeferred.isCompleted) {
                             firstBatchDeferred.complete(Unit)
                         }
@@ -579,7 +575,6 @@ class PlexoRepository(private val context: Context) {
             val firstBatchDeferred = CompletableDeferred<Unit>()
             val gotAnyBatch = AtomicBoolean(false)
             val syncDeferred = repositoryScope.async {
-                _isBackgroundSyncing.value = true
                 try {
                     syncServerCatalog(
                         serverId = serverId,
@@ -593,7 +588,6 @@ class PlexoRepository(private val context: Context) {
                         },
                     )
                 } finally {
-                    _isBackgroundSyncing.value = false
                     if (!firstBatchDeferred.isCompleted) {
                         firstBatchDeferred.complete(Unit)
                     }
@@ -645,6 +639,8 @@ class PlexoRepository(private val context: Context) {
         isFreshConnection: Boolean = false,
         onFastBatchReady: (() -> Unit)? = null,
     ): Result<Int> = withContext(Dispatchers.IO) {
+        activeSyncCount.incrementAndGet()
+        _isBackgroundSyncing.value = true
         try {
             if (server.isDemo) {
                 val items = OpenDemoCatalog.buildMediaItems(serverId)
@@ -672,9 +668,23 @@ class PlexoRepository(private val context: Context) {
                 return@withContext Result.success(items.size)
             }
 
-            val previousIds = if (isFreshConnection) emptySet() else dao.getMediaIdsForServer(serverId).toHashSet()
-            val syncedIds = java.util.Collections.synchronizedSet(HashSet<String>(previousIds.size + 64))
+            val previousIds: Set<String> = if (isFreshConnection) {
+                emptySet()
+            } else {
+                dao.getMediaIdsForServer(serverId).toHashSet()
+            }
+            val hasExistingCache = previousIds.isNotEmpty()
+            val syncedIds = if (hasExistingCache) {
+                ConcurrentHashMap.newKeySet<String>(previousIds.size + 128)
+            } else {
+                ConcurrentHashMap.newKeySet<String>(64)
+            }
+            val newSampleItems = Collections.synchronizedList(ArrayList<MediaItemEntity>(12))
+            val newAddedCounter = AtomicInteger(0)
             val signaledFast = AtomicBoolean(false)
+            if (hasExistingCache && signaledFast.compareAndSet(false, true)) {
+                onFastBatchReady?.invoke()
+            }
             val liveCounter = AtomicInteger(0)
             val moviesCounter = AtomicInteger(0)
             val seriesCounter = AtomicInteger(0)
@@ -686,41 +696,66 @@ class PlexoRepository(private val context: Context) {
                 stageLabelEn = "Connecting to server...",
                 percent = 6,
             )
+            val emitSyncProgress: (MediaType, Int, Int, Int) -> Unit = { batchType, l, m, s ->
+                val totalNow = l + m + s
+                val pct = (
+                    6f +
+                        (if (l > 0) 10f + (l / 350f).coerceAtMost(20f) else 0f) +
+                        (if (m > 0) 10f + (m / 750f).coerceAtMost(20f) else 0f) +
+                        (if (s > 0) 10f + (s / 350f).coerceAtMost(20f) else 0f)
+                    ).toInt().coerceIn(8, 96)
+                val (stageAr, stageEn) = when (batchType) {
+                    MediaType.LIVE -> "جاري تحديث القنوات..." to "Syncing Live TV..."
+                    MediaType.MOVIE -> "جاري تحديث الأفلام..." to "Syncing Movies..."
+                    MediaType.SERIES -> "جاري تحديث المسلسلات..." to "Syncing Series..."
+                }
+                _serverSyncProgress.value = ServerSyncProgress(
+                    isSyncing = true,
+                    syncedCount = totalNow,
+                    liveCount = l,
+                    moviesCount = m,
+                    seriesCount = s,
+                    stageLabelAr = stageAr,
+                    stageLabelEn = stageEn,
+                    percent = pct,
+                )
+            }
             val progressiveBatchHandler: suspend (MediaType, List<MediaItemEntity>) -> Unit = { batchType, batch ->
                 if (batch.isNotEmpty()) {
-                    batch.forEach { syncedIds.add(it.id) }
-                    dao.appendMediaItemsChunked(batch)
+                    if (hasExistingCache) {
+                        val batchIds = ArrayList<String>(batch.size)
+                        val newOnly = ArrayList<MediaItemEntity>(64)
+                        for (item in batch) {
+                            batchIds.add(item.id)
+                            if (item.id !in previousIds) {
+                                newOnly.add(item)
+                            }
+                        }
+                        syncedIds.addAll(batchIds)
+                        if (newOnly.isNotEmpty()) {
+                            dao.appendNewMediaItemsChunked(newOnly)
+                            newAddedCounter.addAndGet(newOnly.size)
+                            synchronized(newSampleItems) {
+                                for (it in newOnly) {
+                                    if (it.type != MediaType.LIVE.name && newSampleItems.size < 8) {
+                                        newSampleItems.add(it)
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        dao.appendMediaItemsChunked(batch)
+                    }
                     val l = if (batchType == MediaType.LIVE) liveCounter.addAndGet(batch.size) else liveCounter.get()
                     val m = if (batchType == MediaType.MOVIE) moviesCounter.addAndGet(batch.size) else moviesCounter.get()
                     val s = if (batchType == MediaType.SERIES) seriesCounter.addAndGet(batch.size) else seriesCounter.get()
-                    val totalNow = l + m + s
                     val nowMs = System.currentTimeMillis()
                     val prevEmit = lastProgressEmitMs.get()
                     if (prevEmit == 0L || nowMs - prevEmit >= 120L) {
                         lastProgressEmitMs.set(nowMs)
-                        val pct = (
-                            6f +
-                                (if (l > 0) 10f + (l / 350f).coerceAtMost(20f) else 0f) +
-                                (if (m > 0) 10f + (m / 750f).coerceAtMost(20f) else 0f) +
-                                (if (s > 0) 10f + (s / 350f).coerceAtMost(20f) else 0f)
-                            ).toInt().coerceIn(8, 96)
-                        val (stageAr, stageEn) = when (batchType) {
-                            MediaType.LIVE -> "جاري تحديث القنوات..." to "Syncing Live TV..."
-                            MediaType.MOVIE -> "جاري تحديث الأفلام..." to "Syncing Movies..."
-                            MediaType.SERIES -> "جاري تحديث المسلسلات..." to "Syncing Series..."
-                        }
-                        _serverSyncProgress.value = ServerSyncProgress(
-                            isSyncing = true,
-                            syncedCount = totalNow,
-                            liveCount = l,
-                            moviesCount = m,
-                            seriesCount = s,
-                            stageLabelAr = stageAr,
-                            stageLabelEn = stageEn,
-                            percent = pct,
-                        )
+                        emitSyncProgress(batchType, l, m, s)
                     }
-                    if (signaledFast.compareAndSet(false, true)) {
+                    if (!hasExistingCache && signaledFast.compareAndSet(false, true)) {
                         onFastBatchReady?.invoke()
                     }
                 }
@@ -792,6 +827,8 @@ class PlexoRepository(private val context: Context) {
                                 rawServerUrl = xtreamPair.first,
                                 username = xtreamPair.second,
                                 password = xtreamPair.third,
+                                hasExistingCache = hasExistingCache,
+                                onProgress = emitSyncProgress,
                                 onBatchReady = progressiveBatchHandler,
                             )
                             if (fallbackCatalog.isSuccess && fallbackCatalog.getOrThrow().totalSyncedCount > 0) {
@@ -828,10 +865,10 @@ class PlexoRepository(private val context: Context) {
                         dao.insertEpisodes(epChunk)
                     }
                 }
-                if (previousIds.isNotEmpty() && syncedIds.isNotEmpty()) {
+                if (hasExistingCache && syncedIds.size >= (previousIds.size / 2)) {
                     val staleIds = previousIds.filter { it !in syncedIds }
-                    staleIds.chunked(500).forEach { chunk ->
-                        dao.deleteMediaItemsByIds(serverId, chunk)
+                    if (staleIds.isNotEmpty()) {
+                        dao.deleteMediaItemsByIdsChunked(serverId, staleIds)
                     }
                 }
                 val syncTs = System.currentTimeMillis()
@@ -865,6 +902,8 @@ class PlexoRepository(private val context: Context) {
                     rawServerUrl = activeUrl,
                     username = server.username,
                     password = server.password,
+                    hasExistingCache = hasExistingCache,
+                    onProgress = emitSyncProgress,
                     onBatchReady = progressiveBatchHandler,
                 )
                 if (catalogResult.isFailure) {
@@ -878,6 +917,8 @@ class PlexoRepository(private val context: Context) {
                             rawServerUrl = updatedUrl,
                             username = server.username,
                             password = server.password,
+                            hasExistingCache = hasExistingCache,
+                            onProgress = emitSyncProgress,
                             onBatchReady = progressiveBatchHandler,
                         )
                     }
@@ -898,21 +939,15 @@ class PlexoRepository(private val context: Context) {
                         lastSyncedAt = syncTs,
                     )
                 )
-                if (catalog.mediaItems.isNotEmpty()) {
-                    if (syncedIds.isEmpty()) {
-                        dao.appendMediaItemsChunked(catalog.mediaItems)
-                    }
-                    catalog.mediaItems.forEach { syncedIds.add(it.id) }
-                    if (previousIds.isNotEmpty()) {
-                        val staleIds = previousIds.filter { it !in syncedIds }
-                        staleIds.chunked(500).forEach { chunk ->
-                            dao.deleteMediaItemsByIds(serverId, chunk)
-                        }
+                if (hasExistingCache && syncedIds.size >= (previousIds.size / 2)) {
+                    val staleIds = previousIds.filter { it !in syncedIds }
+                    if (staleIds.isNotEmpty()) {
+                        dao.deleteMediaItemsByIdsChunked(serverId, staleIds)
                     }
                 }
                 prefs.setLastAutoSyncMs(syncTs)
-                if (previousIds.isNotEmpty() && catalog.mediaItems.isNotEmpty()) {
-                    emitNewAdditionNotifications(serverId, previousIds, catalog.mediaItems, isArabic)
+                if (hasExistingCache && newSampleItems.isNotEmpty()) {
+                    emitNewAdditionNotifications(serverId, previousIds, newSampleItems.toList(), isArabic)
                 }
                 _serverSyncProgress.value = ServerSyncProgress(
                     isSyncing = false,
@@ -942,6 +977,8 @@ class PlexoRepository(private val context: Context) {
                 rawServerUrl = targetUrl,
                 username = server.username,
                 password = server.password,
+                hasExistingCache = hasExistingCache,
+                onProgress = emitSyncProgress,
                 onBatchReady = progressiveBatchHandler,
             ).getOrThrow()
 
@@ -955,21 +992,15 @@ class PlexoRepository(private val context: Context) {
                     lastSyncedAt = syncTs,
                 )
             )
-            if (catalog.mediaItems.isNotEmpty()) {
-                if (syncedIds.isEmpty()) {
-                    dao.appendMediaItemsChunked(catalog.mediaItems)
-                }
-                catalog.mediaItems.forEach { syncedIds.add(it.id) }
-                if (previousIds.isNotEmpty()) {
-                    val staleIds = previousIds.filter { it !in syncedIds }
-                    staleIds.chunked(500).forEach { chunk ->
-                        dao.deleteMediaItemsByIds(serverId, chunk)
-                    }
+            if (hasExistingCache && syncedIds.size >= (previousIds.size / 2)) {
+                val staleIds = previousIds.filter { it !in syncedIds }
+                if (staleIds.isNotEmpty()) {
+                    dao.deleteMediaItemsByIdsChunked(serverId, staleIds)
                 }
             }
             prefs.setLastAutoSyncMs(syncTs)
-            if (previousIds.isNotEmpty() && catalog.mediaItems.isNotEmpty()) {
-                emitNewAdditionNotifications(serverId, previousIds, catalog.mediaItems, isArabic)
+            if (hasExistingCache && newSampleItems.isNotEmpty()) {
+                emitNewAdditionNotifications(serverId, previousIds, newSampleItems.toList(), isArabic)
             }
             _serverSyncProgress.value = ServerSyncProgress(
                 isSyncing = false,
@@ -984,6 +1015,10 @@ class PlexoRepository(private val context: Context) {
             _serverSyncProgress.value = ServerSyncProgress(isSyncing = false)
             Result.failure(e)
         } finally {
+            if (activeSyncCount.decrementAndGet() <= 0) {
+                activeSyncCount.set(0)
+                _isBackgroundSyncing.value = false
+            }
             if (_serverSyncProgress.value.isSyncing) {
                 _serverSyncProgress.value = _serverSyncProgress.value.copy(isSyncing = false)
             }

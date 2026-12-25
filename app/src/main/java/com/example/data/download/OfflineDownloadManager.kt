@@ -573,7 +573,7 @@ class OfflineDownloadManager(
                         .build()
 
                     val attemptWorked = try {
-                        httpClient.newCall(req).execute().use { response ->
+                        com.example.data.network.NetworkProtectionManager.clientFor(httpClient).newCall(req).execute().use { response ->
                             if (!response.isSuccessful) {
                                 lastError = IllegalStateException("HTTP ${response.code}")
                                 return@use false
@@ -955,7 +955,7 @@ class OfflineDownloadManager(
                                 .header("Range", "bytes=$rangeStart-$end")
                                 .build()
                             try {
-                                httpClient.newCall(req).execute().use { resp ->
+                                com.example.data.network.NetworkProtectionManager.clientFor(httpClient).newCall(req).execute().use { resp ->
                                     if (resp.code != 206) {
                                         if (attempt >= 3) throw IllegalStateException("Range rejected HTTP ${resp.code}")
                                         delay(400L * attempt)
@@ -1096,7 +1096,7 @@ class OfflineDownloadManager(
                 reqBuilder.header("Range", "bytes=$existing-")
             }
             try {
-                httpClient.newCall(reqBuilder.build()).execute().use { resp ->
+                com.example.data.network.NetworkProtectionManager.clientFor(httpClient).newCall(reqBuilder.build()).execute().use { resp ->
                     if (!resp.isSuccessful && resp.code != 206) {
                         if (resp.code == 416 && existing > 0L && (totalLength == 0L || existing >= totalLength)) {
                             commitPartFile(partFile, finalFile)
@@ -1223,7 +1223,7 @@ class OfflineDownloadManager(
                 .url(mediaPlaylistUrl)
                 .header("User-Agent", userAgent)
                 .build()
-            mediaPlaylistText = httpClient.newCall(varReq).execute().use { resp ->
+            mediaPlaylistText = com.example.data.network.NetworkProtectionManager.clientFor(httpClient).newCall(varReq).execute().use { resp ->
                 if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
                 resp.body?.string().orEmpty()
             }
@@ -1255,7 +1255,7 @@ class OfflineDownloadManager(
                 .url(key.uri)
                 .header("User-Agent", userAgent)
                 .build()
-            val bytes = httpClient.newCall(keyReq).execute().use { resp ->
+            val bytes = com.example.data.network.NetworkProtectionManager.clientFor(httpClient).newCall(keyReq).execute().use { resp ->
                 if (!resp.isSuccessful) throw IllegalStateException("Key HTTP ${resp.code}")
                 resp.body?.bytes() ?: throw IllegalStateException("Empty AES key")
             }
@@ -1416,7 +1416,7 @@ class OfflineDownloadManager(
             .url(url)
             .header("User-Agent", userAgent)
             .build()
-        val raw = httpClient.newCall(req).execute().use { resp ->
+        val raw = com.example.data.network.NetworkProtectionManager.clientFor(httpClient).newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) throw IllegalStateException("Segment HTTP ${resp.code}")
             resp.body?.bytes() ?: throw IllegalStateException("Empty segment body")
         }

@@ -2936,6 +2936,71 @@ class ExampleUnitTest {
         assertEquals(0, com.example.data.translation.LocalMetadataTranslator.personScriptPriority("Tom Hanks", latinScript))
         assertEquals(1, com.example.data.translation.LocalMetadataTranslator.personScriptPriority("عادل إمام", latinScript))
     }
+
+    @Test
+    fun mediaGroupingUtils_fastNonRegexHelpersMatchExpectedResults() {
+        assertEquals("dune", MediaGroupingUtils.normalizeGroupKey("Dune [4K] (2021) BluRay x265"))
+        assertEquals("فيلم الارض", MediaGroupingUtils.normalizeGroupKey("فيلم الارض (مترجم) FHD 1080p"))
+        assertEquals(2024, MediaGroupingUtils.extractYear("Kingdom (2024) 4K"))
+        assertEquals(1999, MediaGroupingUtils.extractYear("The Matrix 1999 Remastered"))
+        assertEquals(2024, MediaGroupingUtils.extractYear("No Year Movie"))
+        assertEquals("8K UHD", MediaGroupingUtils.extractQuality("Demo Channel 8K"))
+        assertEquals("FHD 1080p", MediaGroupingUtils.extractQuality("Movie Full HD"))
+        assertEquals("HD 720p", MediaGroupingUtils.extractQuality("News HD"))
+        assertEquals("SD 480p", MediaGroupingUtils.extractQuality("Channel 480p"))
+        assertEquals("FHD HEVC", MediaGroupingUtils.extractQuality("Channel H265"))
+    }
+
+    @Test
+    fun networkProtectionManager_parsesDohAndTraceAndBuildsVlcProxyOptions() {
+        val mgr = com.example.data.network.NetworkProtectionManager
+        assertTrue(mgr.shouldBypassHost("127.0.0.1"))
+        assertTrue(mgr.shouldBypassHost("192.168.1.50"))
+        assertTrue(mgr.shouldBypassHost("localhost"))
+        assertFalse(mgr.shouldBypassHost("iptv.example.com"))
+        assertTrue(mgr.isLocalOrPrivateHost("10.0.0.5"))
+        assertTrue(mgr.isLocalOrPrivateHost("172.16.4.2"))
+        assertFalse(mgr.isLocalOrPrivateHost("8.8.8.8"))
+
+        val sampleDoh = """{"Status":0,"Answer":[{"name":"test.com","type":1,"TTL":120,"data":"104.21.1.2"}]}"""
+        val ips = mgr.parseDohJsonIps(sampleDoh)
+        assertEquals(1, ips.size)
+        assertEquals("104.21.1.2", ips[0].hostAddress)
+
+        val trace = "fl=123\nip=203.0.113.42\nloc=DE\n"
+        val (ip, loc) = mgr.parseCloudflareTrace(trace)
+        assertEquals("203.0.113.42", ip)
+        assertEquals("DE", loc)
+
+        val socksOpts = mgr.getVlcProxyOptions(
+            com.example.model.NetworkProtectionConfig(
+                mode = com.example.model.AntiBlockMode.CUSTOM_PROXY,
+                proxyProtocol = com.example.model.ProxyProtocol.SOCKS5,
+                proxyHost = "127.0.0.1",
+                proxyPort = 10808,
+                proxyUsername = "u1",
+                proxyPassword = "p1",
+            )
+        )
+        assertEquals(listOf("--socks=127.0.0.1:10808", "--socks-user=u1", "--socks-pwd=p1"), socksOpts)
+
+        val httpOpts = mgr.getVlcProxyOptions(
+            com.example.model.NetworkProtectionConfig(
+                mode = com.example.model.AntiBlockMode.CUSTOM_PROXY,
+                proxyProtocol = com.example.model.ProxyProtocol.HTTP,
+                proxyHost = "proxy.example.com",
+                proxyPort = 8080,
+            )
+        )
+        assertEquals(listOf("--http-proxy=http://proxy.example.com:8080"), httpOpts)
+        assertTrue(
+            mgr.getVlcProxyOptions(
+                com.example.model.NetworkProtectionConfig(mode = com.example.model.AntiBlockMode.DOH_ANTI_BLOCK)
+            ).isEmpty()
+        )
+    }
 }
+
+
 
 

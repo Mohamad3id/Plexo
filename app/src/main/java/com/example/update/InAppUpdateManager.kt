@@ -324,7 +324,7 @@ object InAppUpdateManager {
 
             body.byteStream().use { input ->
                 FileOutputStream(tempApk).use { output ->
-                    val buffer = ByteArray(16 * 1024)
+                    val buffer = ByteArray(128 * 1024)
                     var read: Int
                     var lastEmitMs = 0L
                     while (input.read(buffer).also { read = it } != -1) {
@@ -339,7 +339,7 @@ object InAppUpdateManager {
                         output.write(buffer, 0, read)
                         downloadedBytes += read
                         val now = System.currentTimeMillis()
-                        if (now - lastEmitMs >= 100L) {
+                        if (now - lastEmitMs >= 150L) {
                             lastEmitMs = now
                             val progress = if (totalBytes > 0L) {
                                 (downloadedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)

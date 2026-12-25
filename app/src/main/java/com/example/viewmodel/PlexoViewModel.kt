@@ -49,6 +49,8 @@ import com.example.model.FollowedTeam
 import com.example.model.HomeSectionVisibility
 import com.example.model.MediaItem
 import com.example.model.MediaType
+import com.example.model.NetworkProtectionConfig
+import com.example.model.NetworkProtectionStatus
 import com.example.model.PersonCredits
 import com.example.model.PicturePreset
 import com.example.screensaver.DreamSlideEntry
@@ -209,6 +211,16 @@ class PlexoViewModel @JvmOverloads constructor(
 
     val homeVisibility: StateFlow<HomeSectionVisibility> = repository.prefs.homeVisibility
         .stateIn(viewModelScope, SharingStarted.Eagerly, HomeSectionVisibility())
+
+    val networkProtectionConfig: StateFlow<NetworkProtectionConfig> = repository.prefs.networkProtectionConfig
+        .stateIn(viewModelScope, SharingStarted.Eagerly, NetworkProtectionConfig())
+
+    private val _networkProtectionStatus = MutableStateFlow(
+        NetworkProtectionStatus(
+            isSystemVpnActive = com.example.data.network.NetworkProtectionManager.isSystemVpnActive(application),
+        )
+    )
+    val networkProtectionStatus: StateFlow<NetworkProtectionStatus> = _networkProtectionStatus.asStateFlow()
 
     val lastLiveChannelId: StateFlow<String?> = repository.prefs.lastLiveChannelId
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
@@ -691,6 +703,11 @@ class PlexoViewModel @JvmOverloads constructor(
         }
         refreshWeatherInfo()
         checkForAppUpdate(manual = false)
+        viewModelScope.launch {
+            repository.prefs.networkProtectionConfig.collect { cfg ->
+                com.example.data.network.NetworkProtectionManager.updateConfig(cfg)
+            }
+        }
         viewModelScope.launch {
             activeServerId.collectLatest { sid ->
                 _optimisticProfileId.value = null
@@ -2829,6 +2846,40 @@ class PlexoViewModel @JvmOverloads constructor(
     fun resetAiSearchChat() {
         aiConversationHistory.clear()
         _aiSearchChatState.value = AiSearchChatUiState()
+    }
+
+    fun updateNetworkProtectionConfig(config: NetworkProtectionConfig) {
+        com.example.data.network.NetworkProtectionManager.updateConfig(config)
+        viewModelScope.launch {
+            repository.prefs.setNetworkProtectionConfig(config)
+            _networkProtectionStatus.value = _networkProtectionStatus.value.copy(
+                isSystemVpnActive = com.example.data.network.NetworkProtectionManager.isSystemVpnActive(getApplication()),
+                lastTestOk = null,
+                lastMessageAr = "",
+                lastMessageEn = "",
+            )
+        }
+    }
+
+    fun refreshSystemVpnStatus() {
+        val active = com.example.data.network.NetworkProtectionManager.isSystemVpnActive(getApplication())
+        _networkProtectionStatus.value = _networkProtectionStatus.value.copy(isSystemVpnActive = active)
+    }
+
+    fun testNetworkProtection() {
+        if (_networkProtectionStatus.value.isTesting) return
+        val activeUrl = activeServer.value?.serverUrl
+        viewModelScope.launch {
+            _networkProtectionStatus.value = _networkProtectionStatus.value.copy(
+                isTesting = true,
+                isSystemVpnActive = com.example.data.network.NetworkProtectionManager.isSystemVpnActive(getApplication()),
+            )
+            val result = com.example.data.network.NetworkProtectionManager.testConnection(
+                context = getApplication(),
+                targetServerUrl = activeUrl,
+            )
+            _networkProtectionStatus.value = result
+        }
     }
 
     fun trimMemoryCaches(aggressive: Boolean) {

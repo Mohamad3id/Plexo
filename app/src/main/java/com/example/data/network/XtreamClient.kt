@@ -282,9 +282,15 @@ class XtreamClient {
     private fun parseAddedTimestamp(rawValue: String?, fallbackId: String): Long {
         val clean = rawValue?.trim().orEmpty()
         if (clean.isNotEmpty() && clean != "null") {
-            clean.toDoubleOrNull()?.toLong()?.let { num ->
+            clean.toLongOrNull()?.let { num ->
                 if (num > 1_000_000_000_000L) return num
                 if (num > 0L) return num * 1000L
+            }
+            if (clean.indexOf('.') >= 0) {
+                clean.toDoubleOrNull()?.toLong()?.let { num ->
+                    if (num > 1_000_000_000_000L) return num
+                    if (num > 0L) return num * 1000L
+                }
             }
             if (clean.length >= 10 && clean[4] == '-' && clean[7] == '-') {
                 val fmt = if (clean.length >= 19) dateTimeFormatter.get() else dateOnlyFormatter.get()
@@ -487,7 +493,7 @@ class XtreamClient {
                 .url(url)
                 .header("User-Agent", IPTV_USER_AGENT)
                 .build()
-            probeClient.newCall(req).execute().use { resp ->
+            NetworkProtectionManager.clientFor(probeClient).newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return null
                 val body = resp.body?.string().orEmpty()
                 if (body.isBlank()) return null
@@ -540,7 +546,7 @@ class XtreamClient {
                         .header("Accept", "*/*")
                         .build()
 
-                    m3uHttpClient.newCall(req).execute().use { resp ->
+                    NetworkProtectionManager.clientFor(m3uHttpClient).newCall(req).execute().use { resp ->
                         if (!resp.isSuccessful) {
                             lastHttpCode = resp.code
                             if (resp.code == 403 || resp.code == 520 || resp.code == 521 || resp.code == 522) {
@@ -641,6 +647,8 @@ class XtreamClient {
         rawServerUrl: String,
         username: String,
         password: String,
+        hasExistingCache: Boolean = false,
+        onProgress: ((MediaType, Int, Int, Int) -> Unit)? = null,
         onBatchReady: (suspend (MediaType, List<MediaItemEntity>) -> Unit)? = null,
     ): Result<XtreamCatalogResult> = withContext(Dispatchers.IO) {
         try {
@@ -684,7 +692,28 @@ class XtreamClient {
             val serverInfo = authJson.optJSONObject("server_info")
             val serverTitle = serverInfo?.optString("url")?.takeIf { it.isNotBlank() } ?: baseUrl
 
-            val pendingFlushChannel = kotlinx.coroutines.channels.Channel<Pair<MediaType, List<MediaItemEntity>>>(capacity = 32)
+            val batchFlushSize = if (hasExistingCache) 8000 else 4500
+            val liveProgress = java.util.concurrent.atomic.AtomicInteger(0)
+            val vodProgress = java.util.concurrent.atomic.AtomicInteger(0)
+            val seriesProgress = java.util.concurrent.atomic.AtomicInteger(0)
+            val lastProgressMs = java.util.concurrent.atomic.AtomicLong(0L)
+            fun reportProgress(type: MediaType, countNow: Int) {
+                if (onProgress == null) return
+                when (type) {
+                    MediaType.LIVE -> liveProgress.set(countNow)
+                    MediaType.MOVIE -> vodProgress.set(countNow)
+                    MediaType.SERIES -> seriesProgress.set(countNow)
+                }
+                val nowMs = System.currentTimeMillis()
+                val prev = lastProgressMs.get()
+                if (prev == 0L || nowMs - prev >= 120L) {
+                    if (lastProgressMs.compareAndSet(prev, nowMs)) {
+                        onProgress(type, liveProgress.get(), vodProgress.get(), seriesProgress.get())
+                    }
+                }
+            }
+
+            val pendingFlushChannel = kotlinx.coroutines.channels.Channel<Pair<MediaType, List<MediaItemEntity>>>(capacity = 64)
             val items = coroutineScope {
                 val collectorJob = launch(Dispatchers.IO) {
                     for ((batchType, batchItems) in pendingFlushChannel) {
@@ -696,8 +725,8 @@ class XtreamClient {
                 val liveDeferred = async(Dispatchers.IO) {
                     val cats = getCategoryMap("$baseUrl/player_api.php?username=$encUser&password=$encPass&action=get_live_categories")
                     val catRankMap = cats.keys.withIndex().associate { it.value to it.index }
-                    val chunk = ArrayList<MediaItemEntity>(300)
-                    var emittedInitial = false
+                    val chunk = ArrayList<MediaItemEntity>(if (hasExistingCache) 512 else 300)
+                    var emittedInitial = hasExistingCache
                     var totalCount = 0
                     var rawIndex = 0
                     streamJsonArrayObjects(
@@ -751,7 +780,8 @@ class XtreamClient {
                             )
                         )
                         totalCount++
-                        val threshold = if (!emittedInitial) 80 else 3500
+                        if ((totalCount and 127) == 0) reportProgress(MediaType.LIVE, totalCount)
+                        val threshold = if (!emittedInitial) 100 else batchFlushSize
                         if (chunk.size >= threshold) {
                             emittedInitial = true
                             val batch = chunk.toList()
@@ -761,6 +791,7 @@ class XtreamClient {
                             chunk.clear()
                         }
                     }
+                    reportProgress(MediaType.LIVE, totalCount)
                     if (chunk.isNotEmpty()) {
                         pendingFlushChannel.send(MediaType.LIVE to chunk.toList())
                         chunk.clear()
@@ -771,8 +802,8 @@ class XtreamClient {
                 val vodDeferred = async(Dispatchers.IO) {
                     val cats = getCategoryMap("$baseUrl/player_api.php?username=$encUser&password=$encPass&action=get_vod_categories")
                     val catRankMap = cats.keys.withIndex().associate { it.value to it.index }
-                    val chunk = ArrayList<MediaItemEntity>(300)
-                    var emittedInitial = false
+                    val chunk = ArrayList<MediaItemEntity>(if (hasExistingCache) 512 else 300)
+                    var emittedInitial = hasExistingCache
                     var totalCount = 0
                     var rawIndex = 0
                     streamJsonArrayObjects(
@@ -845,7 +876,8 @@ class XtreamClient {
                             )
                         )
                         totalCount++
-                        val threshold = if (!emittedInitial) 80 else 3500
+                        if ((totalCount and 127) == 0) reportProgress(MediaType.MOVIE, totalCount)
+                        val threshold = if (!emittedInitial) 100 else batchFlushSize
                         if (chunk.size >= threshold) {
                             emittedInitial = true
                             val batch = chunk.toList()
@@ -855,6 +887,7 @@ class XtreamClient {
                             chunk.clear()
                         }
                     }
+                    reportProgress(MediaType.MOVIE, totalCount)
                     if (chunk.isNotEmpty()) {
                         pendingFlushChannel.send(MediaType.MOVIE to chunk.toList())
                         chunk.clear()
@@ -865,8 +898,8 @@ class XtreamClient {
                 val seriesDeferred = async(Dispatchers.IO) {
                     val cats = getCategoryMap("$baseUrl/player_api.php?username=$encUser&password=$encPass&action=get_series_categories")
                     val catRankMap = cats.keys.withIndex().associate { it.value to it.index }
-                    val chunk = ArrayList<MediaItemEntity>(300)
-                    var emittedInitial = false
+                    val chunk = ArrayList<MediaItemEntity>(if (hasExistingCache) 512 else 300)
+                    var emittedInitial = hasExistingCache
                     var totalCount = 0
                     var rawIndex = 0
                     streamJsonArrayObjects(
@@ -926,7 +959,8 @@ class XtreamClient {
                             )
                         )
                         totalCount++
-                        val threshold = if (!emittedInitial) 80 else 3500
+                        if ((totalCount and 127) == 0) reportProgress(MediaType.SERIES, totalCount)
+                        val threshold = if (!emittedInitial) 100 else batchFlushSize
                         if (chunk.size >= threshold) {
                             emittedInitial = true
                             val batch = chunk.toList()
@@ -936,6 +970,7 @@ class XtreamClient {
                             chunk.clear()
                         }
                     }
+                    reportProgress(MediaType.SERIES, totalCount)
                     if (chunk.isNotEmpty()) {
                         pendingFlushChannel.send(MediaType.SERIES to chunk.toList())
                         chunk.clear()
@@ -975,7 +1010,7 @@ class XtreamClient {
             .url(url)
             .header("User-Agent", IPTV_USER_AGENT)
             .build()
-        httpClient.newCall(req).execute().use { resp ->
+        NetworkProtectionManager.clientFor(httpClient).newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) return
             val body = resp.body ?: return
             try {
@@ -1137,7 +1172,7 @@ class XtreamClient {
                 .header("User-Agent", IPTV_USER_AGENT)
                 .header("Connection", "keep-alive")
                 .build()
-            val parsedResult = seriesInfoClient.newCall(req).execute().use { resp ->
+            val parsedResult = NetworkProtectionManager.clientFor(seriesInfoClient).newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return@use XtreamSeriesRichResult(null, emptyList())
                 val body = resp.body ?: return@use XtreamSeriesRichResult(null, emptyList())
                 val streamParsed = runCatching {
@@ -1781,7 +1816,7 @@ class XtreamClient {
             .url(url)
             .header("User-Agent", IPTV_USER_AGENT)
             .build()
-        return httpClient.newCall(req).execute().use { resp ->
+        return NetworkProtectionManager.clientFor(httpClient).newCall(req).execute().use { resp ->
             if (resp.isSuccessful) resp.body?.string() else null
         }
     }

@@ -138,7 +138,8 @@ fun VlcVideoSurface(
     val vlcLock = remember { Any() }
     val pendingResumeMs = remember { AtomicLong(0L) }
 
-    val libVlc = remember {
+    val protectionVersion = com.example.data.network.NetworkProtectionManager.configVersion.get()
+    val libVlc = remember(protectionVersion) {
         val lowRam = com.example.util.DeviceMemoryProfile.isLowRam(context)
         val options = if (lowRam) {
             arrayListOf(
@@ -168,6 +169,7 @@ fun VlcVideoSurface(
                 "--no-stats",
             )
         }
+        options.addAll(com.example.data.network.NetworkProtectionManager.getVlcProxyOptions())
         LibVLC(context, options)
     }
     val mediaPlayer = remember(libVlc) { MediaPlayer(libVlc) }
