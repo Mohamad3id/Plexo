@@ -116,6 +116,12 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+enum class LoginActivationMode {
+    MAC_ADDRESS,
+    USER_PASSWORD,
+    SERVER_DETAILS,
+}
+
 @Composable
 fun LoginScreen(
     strings: PlexoStrings,
@@ -130,6 +136,8 @@ fun LoginScreen(
     onActivateViaControlPanel: () -> Unit = {},
     onPollControlPanelSilent: suspend () -> Boolean = { false },
     onSaveControlPanelRemoteUrl: (String) -> Unit = {},
+    onConnectUserPass: (username: String, password: String) -> Unit = { _, _ -> },
+    onConnectServerDetails: (serverName: String, serverUrl: String, username: String, password: String) -> Unit = { _, _, _, _ -> },
     onManualLoginAfterActivation: (serverName: String, serverUrl: String, username: String, password: String) -> Unit = { _, _, _, _ -> },
     onOpenQrPairing: () -> Unit = {},
     onRegenerateActivationKey: () -> Unit = {},
@@ -145,6 +153,7 @@ fun LoginScreen(
     val clipboardManager = LocalClipboardManager.current
     var showGuide by remember { mutableStateOf(false) }
     var serverPendingDelete by remember { mutableStateOf<ServerConnectionEntity?>(null) }
+    var selectedActivationMode by remember { mutableStateOf(LoginActivationMode.MAC_ADDRESS) }
     var manualServerName by remember { mutableStateOf("") }
     var manualServerUrl by remember { mutableStateOf("") }
     var manualUsername by remember { mutableStateOf("") }
@@ -394,436 +403,567 @@ fun LoginScreen(
                                 }
                             }
 
-                            // Exclusive External Control Panel MAC + Device ID Card
+                            // 3-Way Activation Type Selector: MAC / User & Pass / Server Details
                             Card(
-                                colors = CardDefaults.cardColors(containerColor = MidnightSurface.copy(alpha = 0.93f)),
-                                border = BorderStroke(1.5.dp, RoyalGold.copy(alpha = 0.65f)),
-                                shape = MaterialTheme.shapes.large,
+                                colors = CardDefaults.cardColors(containerColor = MidnightSurface.copy(alpha = 0.92f)),
+                                border = BorderStroke(1.2.dp, ElectricSky.copy(alpha = 0.45f)),
+                                shape = RoundedCornerShape(18.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .testTag("login_device_identity_card"),
+                                    .testTag("login_activation_mode_selector"),
                             ) {
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                                        .padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
+                                    Text(
+                                        text = if (strings.isArabic) "اختر نوع التفعيل" else "Choose Activation Method",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = RoyalGold,
+                                        fontWeight = FontWeight.ExtraBold,
+                                    )
                                     Row(
-                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
-                                        Icon(Icons.Default.Lock, contentDescription = null, tint = RoyalGold, modifier = Modifier.size(20.dp))
-                                        Text(
-                                            text = strings.exclusivePanelNoticeTitle,
-                                            style = MaterialTheme.typography.titleMedium,
-                                            color = RoyalGold,
-                                            fontWeight = FontWeight.ExtraBold,
+                                        val modeOptions = listOf(
+                                            Triple(
+                                                LoginActivationMode.MAC_ADDRESS,
+                                                if (strings.isArabic) "الماك" else "MAC",
+                                                Icons.Default.Key,
+                                            ),
+                                            Triple(
+                                                LoginActivationMode.USER_PASSWORD,
+                                                if (strings.isArabic) "الاسم وكلمة السر" else "User & Pass",
+                                                Icons.Default.Person,
+                                            ),
+                                            Triple(
+                                                LoginActivationMode.SERVER_DETAILS,
+                                                if (strings.isArabic) "بيانات السيرفر" else "Server Info",
+                                                Icons.Default.Dns,
+                                            ),
                                         )
-                                    }
-
-                                    Text(
-                                        text = strings.exclusivePanelNoticeBody,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = TextSecondary,
-                                    )
-
-                                    // Prominent MAC Address Tile
-                                    Surface(
-                                        color = ElevatedSlate.copy(alpha = 0.95f),
-                                        border = BorderStroke(1.dp, ElectricSky.copy(alpha = 0.55f)),
-                                        shape = RoundedCornerShape(14.dp),
-                                        modifier = Modifier.fillMaxWidth(),
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                        ) {
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = strings.macAddressLabel,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = TextSecondary,
-                                                )
-                                                Spacer(modifier = Modifier.height(2.dp))
-                                                Text(
-                                                    text = deviceMacAddress.ifBlank { "--:--:--:--:--:--" },
-                                                    style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Monospace),
-                                                    color = ElectricSky,
-                                                    fontWeight = FontWeight.ExtraBold,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    modifier = Modifier.testTag("login_mac_address_value"),
-                                                )
-                                            }
-                                            IconButton(
+                                        modeOptions.forEach { (modeOption, label, icon) ->
+                                            val isSelected = selectedActivationMode == modeOption
+                                            Surface(
                                                 onClick = {
-                                                    if (deviceMacAddress.isNotBlank()) {
-                                                        clipboardManager.setText(AnnotatedString(deviceMacAddress))
-                                                        Toast.makeText(context, strings.copiedFeedback, Toast.LENGTH_SHORT).show()
-                                                    }
+                                                    onClearError()
+                                                    selectedActivationMode = modeOption
                                                 },
+                                                color = if (isSelected) PlexoCrimson else ElevatedSlate.copy(alpha = 0.92f),
+                                                border = BorderStroke(
+                                                    width = if (isSelected) 2.dp else 1.dp,
+                                                    color = if (isSelected) RoyalGold else BorderSubtle,
+                                                ),
+                                                shape = RoundedCornerShape(14.dp),
                                                 modifier = Modifier
-                                                    .size(48.dp)
-                                                    .tvFocusHighlight(CircleShape)
-                                                    .testTag("login_copy_mac_button"),
+                                                    .weight(1f)
+                                                    .heightIn(min = 52.dp)
+                                                    .tvFocusHighlight(RoundedCornerShape(14.dp), borderColor = RoyalGold)
+                                                    .testTag("login_mode_${modeOption.name.lowercase()}"),
                                             ) {
-                                                Icon(Icons.Default.ContentCopy, contentDescription = strings.copyAction, tint = ElectricSky, modifier = Modifier.size(20.dp))
-                                            }
-                                        }
-                                    }
-
-                                    // Prominent Device ID Tile
-                                    Surface(
-                                        color = ElevatedSlate.copy(alpha = 0.95f),
-                                        border = BorderStroke(1.dp, LiveEmerald.copy(alpha = 0.55f)),
-                                        shape = RoundedCornerShape(14.dp),
-                                        modifier = Modifier.fillMaxWidth(),
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                        ) {
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = strings.activationKeyLabel,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = TextSecondary,
-                                                )
-                                                Spacer(modifier = Modifier.height(2.dp))
-                                                Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                Column(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(horizontal = 6.dp, vertical = 8.dp),
+                                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                                    verticalArrangement = Arrangement.spacedBy(4.dp),
                                                 ) {
-                                                    Icon(Icons.Default.Key, contentDescription = null, tint = RoyalGold, modifier = Modifier.size(16.dp))
+                                                    Icon(
+                                                        imageVector = icon,
+                                                        contentDescription = label,
+                                                        tint = if (isSelected) Color.White else ElectricSky,
+                                                        modifier = Modifier.size(18.dp),
+                                                    )
                                                     Text(
-                                                        text = deviceActivationKey.ifBlank { "------" },
-                                                        style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Monospace),
-                                                        color = LiveEmerald,
-                                                        fontWeight = FontWeight.ExtraBold,
+                                                        text = label,
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        color = if (isSelected) Color.White else TextPrimary,
+                                                        fontWeight = FontWeight.Bold,
                                                         maxLines = 1,
-                                                        modifier = Modifier.testTag("login_activation_key_value"),
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        textAlign = TextAlign.Center,
                                                     )
                                                 }
                                             }
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                                IconButton(
-                                                    onClick = {
-                                                        if (deviceActivationKey.isNotBlank()) {
-                                                            val idText = "MAC: $deviceMacAddress | ID: $deviceActivationKey"
-                                                            clipboardManager.setText(AnnotatedString(idText))
-                                                            Toast.makeText(context, strings.copiedFeedback, Toast.LENGTH_SHORT).show()
-                                                        }
-                                                    },
-                                                    modifier = Modifier
-                                                        .size(48.dp)
-                                                        .tvFocusHighlight(CircleShape)
-                                                        .testTag("login_copy_key_button"),
-                                                ) {
-                                                    Icon(Icons.Default.ContentCopy, contentDescription = strings.copyAction, tint = LiveEmerald, modifier = Modifier.size(20.dp))
-                                                }
-                                                IconButton(
-                                                    onClick = onRegenerateActivationKey,
-                                                    modifier = Modifier
-                                                        .size(48.dp)
-                                                        .tvFocusHighlight(CircleShape)
-                                                        .testTag("login_regenerate_key_button"),
-                                                ) {
-                                                    Icon(Icons.Default.Refresh, contentDescription = strings.regenerateKeyAction, tint = RoyalGold, modifier = Modifier.size(20.dp))
-                                                }
-                                            }
                                         }
-                                    }
-
-                                    if (!isPanelActivated && controlPanelRemoteUrl.isNotBlank()) {
-                                        Text(
-                                            text = strings.panelAutoWaitingLabel,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = LiveEmerald,
-                                            modifier = Modifier.padding(horizontal = 4.dp),
-                                        )
-                                    }
-
-                                    if (!authError.isNullOrBlank()) {
-                                        Surface(
-                                            color = ErrorRose.copy(alpha = 0.14f),
-                                            border = BorderStroke(1.dp, ErrorRose.copy(alpha = 0.5f)),
-                                            shape = RoundedCornerShape(10.dp),
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .testTag("auth_error_banner"),
-                                        ) {
-                                            Text(
-                                                text = authError,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = ErrorRose,
-                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                            )
-                                        }
-                                    }
-
-                                    AquaButton(
-                                        onClick = {
-                                            onClearError()
-                                            onActivateViaControlPanel()
-                                        },
-                                        enabled = !isConnecting,
-                                        style = AquaStyle.CORAL,
-                                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .heightIn(min = 52.dp)
-                                            .testTag("login_panel_sync_button"),
-                                    ) {
-                                        if (isConnecting) {
-                                            CircularProgressIndicator(
-                                                color = Color.White,
-                                                modifier = Modifier.size(22.dp),
-                                                strokeWidth = 2.dp,
-                                            )
-                                        } else {
-                                            Icon(Icons.Default.CloudSync, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
-                                            Spacer(modifier = Modifier.width(8.dp))
-                                            Text(
-                                                text = strings.syncFromControlPanelAction,
-                                                style = MaterialTheme.typography.labelLarge,
-                                                color = Color.White,
-                                                fontWeight = FontWeight.ExtraBold,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
-                                    }
-
-                                    AquaButton(
-                                        onClick = onOpenQrPairing,
-                                        enabled = !isConnecting,
-                                        style = AquaStyle.SKY,
-                                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .heightIn(min = 48.dp)
-                                            .testTag("login_qr_pairing_button"),
-                                    ) {
-                                        Icon(Icons.Default.QrCode2, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(
-                                            text = strings.qrLoginButton,
-                                            color = Color.White,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
                                     }
                                 }
                             }
 
-                            AnimatedVisibility(visible = isPanelActivated) {
-                                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    Surface(
-                                        color = LiveEmerald.copy(alpha = 0.14f),
-                                        border = BorderStroke(1.5.dp, LiveEmerald.copy(alpha = 0.72f)),
-                                        shape = RoundedCornerShape(14.dp),
+                            if (!authError.isNullOrBlank()) {
+                                Surface(
+                                    color = ErrorRose.copy(alpha = 0.14f),
+                                    border = BorderStroke(1.dp, ErrorRose.copy(alpha = 0.5f)),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("auth_error_banner"),
+                                ) {
+                                    Text(
+                                        text = authError,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = ErrorRose,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    )
+                                }
+                            }
+
+                            when (selectedActivationMode) {
+                                LoginActivationMode.MAC_ADDRESS -> {
+                                    Card(
+                                        colors = CardDefaults.cardColors(containerColor = MidnightSurface.copy(alpha = 0.93f)),
+                                        border = BorderStroke(1.5.dp, RoyalGold.copy(alpha = 0.65f)),
+                                        shape = MaterialTheme.shapes.large,
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .testTag("panel_activated_badge"),
+                                            .testTag("login_device_identity_card"),
                                     ) {
-                                        Row(
-                                            modifier = Modifier.padding(14.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.CheckCircle,
-                                                contentDescription = strings.panelActivatedUnlockBadge,
-                                                tint = LiveEmerald,
-                                                modifier = Modifier.size(22.dp),
-                                            )
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = strings.panelActivatedUnlockBadge,
-                                                    style = MaterialTheme.typography.titleSmall,
-                                                    color = LiveEmerald,
-                                                    fontWeight = FontWeight.ExtraBold,
-                                                )
-                                                Spacer(modifier = Modifier.height(2.dp))
-                                                Text(
-                                                    text = strings.panelActivatedUnlockHint,
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = TextPrimary,
-                                                )
-                                            }
-                                        }
-                                    }
-
-                                    if (allowManualUserPass) {
-                                        Card(
-                                            colors = CardDefaults.cardColors(containerColor = MidnightSurface.copy(alpha = 0.94f)),
-                                            border = BorderStroke(1.5.dp, LiveEmerald.copy(alpha = 0.6f)),
-                                            shape = MaterialTheme.shapes.large,
+                                        Column(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .testTag("manual_login_card"),
+                                                .padding(16.dp),
+                                            verticalArrangement = Arrangement.spacedBy(12.dp),
                                         ) {
-                                            Column(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(16.dp),
-                                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                Icon(Icons.Default.Lock, contentDescription = null, tint = RoyalGold, modifier = Modifier.size(20.dp))
+                                                Text(
+                                                    text = if (strings.isArabic) "تفعيل عبر عنوان الماك (MAC)" else "Activate via MAC Address",
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    color = RoyalGold,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                )
+                                            }
+
+                                            Text(
+                                                text = strings.exclusivePanelNoticeBody,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = TextSecondary,
+                                            )
+
+                                            Surface(
+                                                color = ElevatedSlate.copy(alpha = 0.95f),
+                                                border = BorderStroke(1.dp, ElectricSky.copy(alpha = 0.55f)),
+                                                shape = RoundedCornerShape(14.dp),
+                                                modifier = Modifier.fillMaxWidth(),
                                             ) {
                                                 Row(
+                                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                                                     verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
                                                 ) {
-                                                    Icon(
-                                                        imageVector = Icons.Default.Person,
-                                                        contentDescription = null,
-                                                        tint = LiveEmerald,
-                                                        modifier = Modifier.size(20.dp),
-                                                    )
-                                                    Text(
-                                                        text = strings.manualLoginCardTitle,
-                                                        style = MaterialTheme.typography.titleMedium,
-                                                        color = LiveEmerald,
-                                                        fontWeight = FontWeight.ExtraBold,
-                                                    )
-                                                }
-
-                                                OutlinedTextField(
-                                                    value = manualUsername,
-                                                    onValueChange = {
-                                                        onClearError()
-                                                        manualUsername = it
-                                                    },
-                                                    label = { Text(strings.usernameHint) },
-                                                    singleLine = true,
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .testTag("manual_username_input"),
-                                                )
-
-                                                OutlinedTextField(
-                                                    value = manualPassword,
-                                                    onValueChange = {
-                                                        onClearError()
-                                                        manualPassword = it
-                                                    },
-                                                    label = { Text(strings.passwordHint) },
-                                                    singleLine = true,
-                                                    visualTransformation = if (showManualPassword) {
-                                                        VisualTransformation.None
-                                                    } else {
-                                                        PasswordVisualTransformation()
-                                                    },
-                                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                                                    trailingIcon = {
-                                                        IconButton(
-                                                            onClick = { showManualPassword = !showManualPassword },
-                                                            modifier = Modifier.size(48.dp),
-                                                        ) {
-                                                            Icon(
-                                                                imageVector = if (showManualPassword) {
-                                                                    Icons.Default.VisibilityOff
-                                                                } else {
-                                                                    Icons.Default.Visibility
-                                                                },
-                                                                contentDescription = if (showManualPassword) {
-                                                                    strings.hidePasswordDesc
-                                                                } else {
-                                                                    strings.showPasswordDesc
-                                                                },
-                                                                tint = TextSecondary,
-                                                            )
-                                                        }
-                                                    },
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .testTag("manual_password_input"),
-                                                )
-
-                                                OutlinedTextField(
-                                                    value = manualServerUrl,
-                                                    onValueChange = {
-                                                        onClearError()
-                                                        manualServerUrl = it
-                                                    },
-                                                    label = { Text(strings.serverUrlHint) },
-                                                    singleLine = true,
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .testTag("manual_server_url_input"),
-                                                )
-
-                                                OutlinedTextField(
-                                                    value = manualServerName,
-                                                    onValueChange = { manualServerName = it },
-                                                    label = { Text(strings.serverNameHint) },
-                                                    singleLine = true,
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .testTag("manual_server_name_input"),
-                                                )
-
-                                                AquaButton(
-                                                    onClick = {
-                                                        onClearError()
-                                                        onManualLoginAfterActivation(
-                                                            manualServerName,
-                                                            manualServerUrl,
-                                                            manualUsername,
-                                                            manualPassword,
-                                                        )
-                                                    },
-                                                    enabled = !isConnecting && manualUsername.isNotBlank() && manualPassword.isNotBlank(),
-                                                    style = AquaStyle.LAGOON,
-                                                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .heightIn(min = 50.dp)
-                                                        .testTag("manual_login_submit_button"),
-                                                ) {
-                                                    if (isConnecting) {
-                                                        CircularProgressIndicator(
-                                                            color = Color.White,
-                                                            modifier = Modifier.size(22.dp),
-                                                            strokeWidth = 2.dp,
-                                                        )
-                                                    } else {
+                                                    Column(modifier = Modifier.weight(1f)) {
                                                         Text(
-                                                            text = strings.connectButton,
-                                                            color = Color.White,
-                                                            style = MaterialTheme.typography.labelLarge,
-                                                            fontWeight = FontWeight.ExtraBold,
+                                                            text = strings.macAddressLabel,
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = TextSecondary,
                                                         )
+                                                        Spacer(modifier = Modifier.height(2.dp))
+                                                        Text(
+                                                            text = deviceMacAddress.ifBlank { "--:--:--:--:--:--" },
+                                                            style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Monospace),
+                                                            color = ElectricSky,
+                                                            fontWeight = FontWeight.ExtraBold,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            modifier = Modifier.testTag("login_mac_address_value"),
+                                                        )
+                                                    }
+                                                    IconButton(
+                                                        onClick = {
+                                                            if (deviceMacAddress.isNotBlank()) {
+                                                                clipboardManager.setText(AnnotatedString(deviceMacAddress))
+                                                                Toast.makeText(context, strings.copiedFeedback, Toast.LENGTH_SHORT).show()
+                                                            }
+                                                        },
+                                                        modifier = Modifier
+                                                            .size(48.dp)
+                                                            .tvFocusHighlight(CircleShape)
+                                                            .testTag("login_copy_mac_button"),
+                                                    ) {
+                                                        Icon(Icons.Default.ContentCopy, contentDescription = strings.copyAction, tint = ElectricSky, modifier = Modifier.size(20.dp))
                                                     }
                                                 }
                                             }
+
+                                            Surface(
+                                                color = ElevatedSlate.copy(alpha = 0.95f),
+                                                border = BorderStroke(1.dp, LiveEmerald.copy(alpha = 0.55f)),
+                                                shape = RoundedCornerShape(14.dp),
+                                                modifier = Modifier.fillMaxWidth(),
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                ) {
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(
+                                                            text = strings.activationKeyLabel,
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = TextSecondary,
+                                                        )
+                                                        Spacer(modifier = Modifier.height(2.dp))
+                                                        Row(
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                        ) {
+                                                            Icon(Icons.Default.Key, contentDescription = null, tint = RoyalGold, modifier = Modifier.size(16.dp))
+                                                            Text(
+                                                                text = deviceActivationKey.ifBlank { "------" },
+                                                                style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Monospace),
+                                                                color = LiveEmerald,
+                                                                fontWeight = FontWeight.ExtraBold,
+                                                                maxLines = 1,
+                                                                modifier = Modifier.testTag("login_activation_key_value"),
+                                                            )
+                                                        }
+                                                    }
+                                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                                        IconButton(
+                                                            onClick = {
+                                                                if (deviceActivationKey.isNotBlank()) {
+                                                                    val idText = "MAC: $deviceMacAddress | ID: $deviceActivationKey"
+                                                                    clipboardManager.setText(AnnotatedString(idText))
+                                                                    Toast.makeText(context, strings.copiedFeedback, Toast.LENGTH_SHORT).show()
+                                                                }
+                                                            },
+                                                            modifier = Modifier
+                                                                .size(48.dp)
+                                                                .tvFocusHighlight(CircleShape)
+                                                                .testTag("login_copy_key_button"),
+                                                        ) {
+                                                            Icon(Icons.Default.ContentCopy, contentDescription = strings.copyAction, tint = LiveEmerald, modifier = Modifier.size(20.dp))
+                                                        }
+                                                        IconButton(
+                                                            onClick = onRegenerateActivationKey,
+                                                            modifier = Modifier
+                                                                .size(48.dp)
+                                                                .tvFocusHighlight(CircleShape)
+                                                                .testTag("login_regenerate_key_button"),
+                                                        ) {
+                                                            Icon(Icons.Default.Refresh, contentDescription = strings.regenerateKeyAction, tint = RoyalGold, modifier = Modifier.size(20.dp))
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            if (isPanelActivated) {
+                                                Surface(
+                                                    color = LiveEmerald.copy(alpha = 0.14f),
+                                                    border = BorderStroke(1.dp, LiveEmerald.copy(alpha = 0.65f)),
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .testTag("panel_activated_badge"),
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.padding(10.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                    ) {
+                                                        Icon(Icons.Default.CheckCircle, contentDescription = null, tint = LiveEmerald, modifier = Modifier.size(18.dp))
+                                                        Text(
+                                                            text = strings.panelActivatedUnlockBadge,
+                                                            style = MaterialTheme.typography.labelLarge,
+                                                            color = LiveEmerald,
+                                                            fontWeight = FontWeight.Bold,
+                                                        )
+                                                    }
+                                                }
+                                            } else if (controlPanelRemoteUrl.isNotBlank()) {
+                                                Text(
+                                                    text = strings.panelAutoWaitingLabel,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = LiveEmerald,
+                                                    modifier = Modifier.padding(horizontal = 4.dp),
+                                                )
+                                            }
+
+                                            AquaButton(
+                                                onClick = {
+                                                    onClearError()
+                                                    onActivateViaControlPanel()
+                                                },
+                                                enabled = !isConnecting,
+                                                style = AquaStyle.CORAL,
+                                                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .heightIn(min = 52.dp)
+                                                    .testTag("login_panel_sync_button"),
+                                            ) {
+                                                if (isConnecting) {
+                                                    CircularProgressIndicator(color = Color.White, modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                                                } else {
+                                                    Icon(Icons.Default.CloudSync, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                                                    Spacer(modifier = Modifier.width(8.dp))
+                                                    Text(
+                                                        text = strings.syncFromControlPanelAction,
+                                                        style = MaterialTheme.typography.labelLarge,
+                                                        color = Color.White,
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                }
+                                            }
+
+                                            AquaButton(
+                                                onClick = onOpenQrPairing,
+                                                enabled = !isConnecting,
+                                                style = AquaStyle.SKY,
+                                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .heightIn(min = 48.dp)
+                                                    .testTag("login_qr_pairing_button"),
+                                            ) {
+                                                Icon(Icons.Default.QrCode2, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text(
+                                                    text = strings.qrLoginButton,
+                                                    color = Color.White,
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
                                         }
                                     }
+                                }
 
-                                    AquaButton(
-                                        onClick = onOpenQrPairing,
-                                        enabled = !isConnecting,
-                                        style = AquaStyle.SKY,
-                                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                                LoginActivationMode.USER_PASSWORD -> {
+                                    Card(
+                                        colors = CardDefaults.cardColors(containerColor = MidnightSurface.copy(alpha = 0.94f)),
+                                        border = BorderStroke(1.5.dp, LiveEmerald.copy(alpha = 0.65f)),
+                                        shape = MaterialTheme.shapes.large,
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .heightIn(min = 48.dp)
-                                            .testTag("login_qr_pairing_button_activated"),
+                                            .testTag("user_pass_login_card"),
                                     ) {
-                                        Icon(Icons.Default.QrCode2, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(
-                                            text = strings.qrLoginButton,
-                                            color = Color.White,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(16.dp),
+                                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                Icon(Icons.Default.Person, contentDescription = null, tint = LiveEmerald, modifier = Modifier.size(20.dp))
+                                                Text(
+                                                    text = if (strings.isArabic) "الدخول بالاسم وكلمة السر" else "Sign In with Username & Password",
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    color = LiveEmerald,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                )
+                                            }
+
+                                            OutlinedTextField(
+                                                value = manualUsername,
+                                                onValueChange = {
+                                                    onClearError()
+                                                    manualUsername = it
+                                                },
+                                                label = { Text(strings.usernameHint) },
+                                                singleLine = true,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .testTag("manual_username_input"),
+                                            )
+
+                                            OutlinedTextField(
+                                                value = manualPassword,
+                                                onValueChange = {
+                                                    onClearError()
+                                                    manualPassword = it
+                                                },
+                                                label = { Text(strings.passwordHint) },
+                                                singleLine = true,
+                                                visualTransformation = if (showManualPassword) {
+                                                    VisualTransformation.None
+                                                } else {
+                                                    PasswordVisualTransformation()
+                                                },
+                                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                                                trailingIcon = {
+                                                    IconButton(
+                                                        onClick = { showManualPassword = !showManualPassword },
+                                                        modifier = Modifier.size(48.dp),
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = if (showManualPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                                            contentDescription = if (showManualPassword) strings.hidePasswordDesc else strings.showPasswordDesc,
+                                                            tint = TextSecondary,
+                                                        )
+                                                    }
+                                                },
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .testTag("manual_password_input"),
+                                            )
+
+                                            AquaButton(
+                                                onClick = {
+                                                    onClearError()
+                                                    onConnectUserPass(manualUsername, manualPassword)
+                                                },
+                                                enabled = !isConnecting && manualUsername.isNotBlank() && manualPassword.isNotBlank(),
+                                                style = AquaStyle.LAGOON,
+                                                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .heightIn(min = 52.dp)
+                                                    .testTag("user_pass_submit_button"),
+                                            ) {
+                                                if (isConnecting) {
+                                                    CircularProgressIndicator(color = Color.White, modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                                                } else {
+                                                    Text(
+                                                        text = strings.connectButton,
+                                                        color = Color.White,
+                                                        style = MaterialTheme.typography.labelLarge,
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                LoginActivationMode.SERVER_DETAILS -> {
+                                    Card(
+                                        colors = CardDefaults.cardColors(containerColor = MidnightSurface.copy(alpha = 0.94f)),
+                                        border = BorderStroke(1.5.dp, ElectricSky.copy(alpha = 0.65f)),
+                                        shape = MaterialTheme.shapes.large,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("server_details_login_card"),
+                                    ) {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(16.dp),
+                                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                Icon(Icons.Default.Dns, contentDescription = null, tint = ElectricSky, modifier = Modifier.size(20.dp))
+                                                Text(
+                                                    text = if (strings.isArabic) "الدخول ببيانات السيرفر" else "Sign In with Server Details",
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    color = ElectricSky,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                )
+                                            }
+
+                                            OutlinedTextField(
+                                                value = manualServerName,
+                                                onValueChange = { manualServerName = it },
+                                                label = { Text(strings.serverNameHint) },
+                                                singleLine = true,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .testTag("manual_server_name_input"),
+                                            )
+
+                                            OutlinedTextField(
+                                                value = manualServerUrl,
+                                                onValueChange = {
+                                                    onClearError()
+                                                    manualServerUrl = it
+                                                },
+                                                label = { Text(strings.serverUrlHint) },
+                                                singleLine = true,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .testTag("manual_server_url_input"),
+                                            )
+
+                                            OutlinedTextField(
+                                                value = manualUsername,
+                                                onValueChange = {
+                                                    onClearError()
+                                                    manualUsername = it
+                                                },
+                                                label = { Text(strings.usernameHint) },
+                                                singleLine = true,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .testTag("server_username_input"),
+                                            )
+
+                                            OutlinedTextField(
+                                                value = manualPassword,
+                                                onValueChange = {
+                                                    onClearError()
+                                                    manualPassword = it
+                                                },
+                                                label = { Text(strings.passwordHint) },
+                                                singleLine = true,
+                                                visualTransformation = if (showManualPassword) {
+                                                    VisualTransformation.None
+                                                } else {
+                                                    PasswordVisualTransformation()
+                                                },
+                                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                                                trailingIcon = {
+                                                    IconButton(
+                                                        onClick = { showManualPassword = !showManualPassword },
+                                                        modifier = Modifier.size(48.dp),
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = if (showManualPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                                            contentDescription = if (showManualPassword) strings.hidePasswordDesc else strings.showPasswordDesc,
+                                                            tint = TextSecondary,
+                                                        )
+                                                    }
+                                                },
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .testTag("server_password_input"),
+                                            )
+
+                                            AquaButton(
+                                                onClick = {
+                                                    onClearError()
+                                                    onConnectServerDetails(
+                                                        manualServerName,
+                                                        manualServerUrl,
+                                                        manualUsername,
+                                                        manualPassword,
+                                                    )
+                                                },
+                                                enabled = !isConnecting && manualServerUrl.isNotBlank() && manualUsername.isNotBlank() && manualPassword.isNotBlank(),
+                                                style = AquaStyle.OCEAN,
+                                                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .heightIn(min = 52.dp)
+                                                    .testTag("manual_login_submit_button"),
+                                            ) {
+                                                if (isConnecting) {
+                                                    CircularProgressIndicator(color = Color.White, modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                                                } else {
+                                                    Text(
+                                                        text = strings.connectButton,
+                                                        color = Color.White,
+                                                        style = MaterialTheme.typography.labelLarge,
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                    )
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }

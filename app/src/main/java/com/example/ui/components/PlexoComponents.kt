@@ -199,21 +199,7 @@ fun Modifier.tvFocusHighlight(
         ),
         label = "tv_focus_scale",
     )
-    val neonPulse = if (isFocused) {
-        val transition = rememberInfiniteTransition(label = "tv_neon_focus_pulse")
-        val p by transition.animateFloat(
-            initialValue = 0.38f,
-            targetValue = 1.0f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 520, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "tv_neon_focus_alpha",
-        )
-        p
-    } else {
-        0f
-    }
+    val resolvedBorderColor = borderColor ?: neon.midFill
     this
         .graphicsLayer {
             scaleX = scale
@@ -223,18 +209,18 @@ fun Modifier.tvFocusHighlight(
         .then(
             if (isFocused) {
                 val glowModifier = Modifier.shadow(
-                    elevation = (6f + 6f * neonPulse).dp,
+                    elevation = 8.dp,
                     shape = resolvedShape,
-                    ambientColor = neon.midFill.copy(alpha = 0.55f + 0.35f * neonPulse),
-                    spotColor = neon.topGloss.copy(alpha = 0.65f + 0.35f * neonPulse),
+                    ambientColor = resolvedBorderColor.copy(alpha = 0.75f),
+                    spotColor = resolvedBorderColor.copy(alpha = 0.85f),
                 )
                 val fillModifier = if (fillOnFocus) {
                     Modifier.background(
                         brush = Brush.verticalGradient(
                             listOf(
-                                neon.topGloss.copy(alpha = 0.24f + 0.22f * neonPulse),
-                                neon.midFill.copy(alpha = 0.28f + 0.24f * neonPulse),
-                                neon.bottomDepth.copy(alpha = 0.22f + 0.16f * neonPulse),
+                                resolvedBorderColor.copy(alpha = 0.28f),
+                                resolvedBorderColor.copy(alpha = 0.18f),
+                                resolvedBorderColor.copy(alpha = 0.12f),
                             )
                         ),
                         shape = resolvedShape,
@@ -245,14 +231,8 @@ fun Modifier.tvFocusHighlight(
                 glowModifier
                     .then(fillModifier)
                     .border(
-                        width = (2.6f + 1.0f * neonPulse).dp,
-                        brush = Brush.linearGradient(
-                            listOf(
-                                lerp(neon.midFill, Color.White, 0.35f + 0.65f * neonPulse),
-                                neon.midFill.copy(alpha = 0.78f + 0.22f * neonPulse),
-                                neon.bottomGlow.copy(alpha = 0.68f + 0.32f * neonPulse),
-                            )
-                        ),
+                        width = 2.8.dp,
+                        color = resolvedBorderColor,
                         shape = resolvedShape,
                     )
             } else {
@@ -644,25 +624,12 @@ fun PlexoTopBar(
                         )
                     }
 
-                    // Dedicated always-visible Smart Search icon + actions toggle on End
+                    // Actions toggle on End (Smart Search removed)
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.align(Alignment.CenterEnd),
                     ) {
-                        AquaIconButton(
-                            onClick = {
-                                actionsExpanded = false
-                                onOpenSearch()
-                            },
-                            icon = Icons.Default.AutoAwesome,
-                            contentDescription = strings.smartSearchShortLabel,
-                            style = AquaStyle.AMBER,
-                            visualSize = 42.dp,
-                            iconSize = 21.dp,
-                            modifier = Modifier.testTag("topbar_smart_search_button"),
-                        )
-
                         val toggleShape = RoundedCornerShape(999.dp)
                         val toggleAqua = if (actionsExpanded) {
                             AquaPalette.spec(AquaStyle.CORAL)
@@ -802,31 +769,7 @@ fun PlexoTopBar(
                         }
                     }
 
-                    TopBarMenuActionPill(
-                        icon = Icons.Default.AutoAwesome,
-                        label = strings.smartSearchShortLabel,
-                        tint = RoyalGold,
-                        iconStyle = iconStyle,
-                        testTag = "nav_search",
-                        onClick = {
-                            actionsExpanded = false
-                            onOpenSearch()
-                        },
-                    )
-
-                    if (onVoiceSearch != null) {
-                        TopBarMenuActionPill(
-                            icon = Icons.Default.Mic,
-                            label = strings.voiceSearchLabel,
-                            tint = PlexoCrimson,
-                            iconStyle = iconStyle,
-                            testTag = "topbar_voice_search_button",
-                            onClick = {
-                                actionsExpanded = false
-                                onVoiceSearch()
-                            },
-                        )
-                    }
+                    Spacer(modifier = Modifier.width(0.dp))
 
                     TopBarMenuActionPill(
                         icon = Icons.Default.QrCode2,

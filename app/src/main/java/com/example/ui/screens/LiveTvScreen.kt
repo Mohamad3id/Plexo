@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -49,7 +50,6 @@ import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsActive
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SportsSoccer
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
@@ -66,6 +66,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -84,10 +85,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.PlaybackException
@@ -504,86 +507,105 @@ fun LiveTvScreen(
         onPlayChannel(ch)
     }
 
+    val innerLayoutDirection = LocalLayoutDirection.current
+    val previewVideoSurface: @Composable (Modifier, Boolean) -> Unit = { mod, isFullScreenMode ->
+        val player = previewController?.player
+        Box(
+            modifier = mod
+                .background(ObsidianBlack)
+                .testTag(if (isFullScreenMode) "live_fullscreen_preview_box" else "live_inline_preview_box"),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (!isTransitioningToFullscreen &&
+                player != null &&
+                currentChannel != null &&
+                currentChannel.streamUrl.isNotBlank() &&
+                !previewError
+            ) {
+                AndroidView(
+                    factory = { ctx ->
+                        PlayerView(ctx).apply {
+                            useController = false
+                            keepScreenOn = true
+                            isFocusable = false
+                            isFocusableInTouchMode = false
+                            descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+                            resizeMode = if (isFullScreenMode) {
+                                AspectRatioFrameLayout.RESIZE_MODE_FILL
+                            } else {
+                                AspectRatioFrameLayout.RESIZE_MODE_FIT
+                            }
+                            layoutParams = ViewGroup.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                            )
+                            this.player = player
+                        }
+                    },
+                    update = { pv ->
+                        if (pv.player !== player) pv.player = player
+                        pv.resizeMode = if (isFullScreenMode) {
+                            AspectRatioFrameLayout.RESIZE_MODE_FILL
+                        } else {
+                            AspectRatioFrameLayout.RESIZE_MODE_FIT
+                        }
+                    },
+                    onRelease = { pv ->
+                        pv.player = null
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else if (currentChannel != null) {
+                val previewBackdrop = currentChannel.posterUrl.ifBlank { currentChannel.backdropUrl }
+                if (previewBackdrop.isNotBlank()) {
+                    AsyncImage(
+                        model = ImageRequest.Builder(context)
+                            .data(previewBackdrop)
+                            .size(640, 360)
+                            .crossfade(false)
+                            .build(),
+                        contentDescription = currentChannel.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Default.LiveTv,
+                        contentDescription = currentChannel.title,
+                        tint = PlexoCrimson.copy(alpha = 0.65f),
+                        modifier = Modifier.size(48.dp),
+                    )
+                }
+            }
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(ObsidianBlack),
-    ) {
-        // Layer 1: Fullscreen Live Video Background across entire screen behind transparent lists
-        val player = previewController?.player
-        if (!isTransitioningToFullscreen &&
-            player != null &&
-            currentChannel != null &&
-            currentChannel.streamUrl.isNotBlank() &&
-            !previewError
-        ) {
-            AndroidView(
-                factory = { ctx ->
-                    PlayerView(ctx).apply {
-                        useController = false
-                        keepScreenOn = true
-                        isFocusable = false
-                        isFocusableInTouchMode = false
-                        descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
-                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
-                        layoutParams = ViewGroup.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                        )
-                        this.player = player
-                    }
-                },
-                update = { pv ->
-                    if (pv.player !== player) pv.player = player
-                },
-                onRelease = { pv ->
-                    pv.player = null
-                },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .testTag("live_inline_preview_box"),
-            )
-        } else if (currentChannel != null) {
-            val previewBackdrop = currentChannel.posterUrl.ifBlank { currentChannel.backdropUrl }
-            if (previewBackdrop.isNotBlank()) {
-                AsyncImage(
-                    model = ImageRequest.Builder(context)
-                        .data(previewBackdrop)
-                        .size(640, 360)
-                        .crossfade(false)
-                        .build(),
-                    contentDescription = currentChannel.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .testTag("live_inline_preview_box"),
-                )
-            }
-        }
-
-        // Subtle dark readability vignette so transparent lists never wash out
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.horizontalGradient(
-                        listOf(
-                            ObsidianBlack.copy(alpha = 0.56f),
-                            ObsidianBlack.copy(alpha = 0.36f),
-                            ObsidianBlack.copy(alpha = 0.24f),
-                        )
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        Color(0xFF071322),
+                        ObsidianBlack,
+                        Color(0xFF050C16),
                     )
                 )
-        )
+            ),
+    ) {
+        // Expand video to full screen only when lists overlay is hidden
+        if (!showListsOverlay) {
+            previewVideoSurface(Modifier.fillMaxSize(), true)
+        }
 
-        // Layer 2: Full-Screen Transparent Overlays (Compact Back Header + Vertical Bouquets + Channels + Preview EPG)
+        // Full-Screen Live TV Layout: small preview window anchored on the physical LEFT side
         Column(modifier = Modifier.fillMaxSize()) {
             if (showListsOverlay) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(ObsidianBlack.copy(alpha = 0.50f))
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                        .background(ObsidianBlack.copy(alpha = 0.68f))
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
@@ -595,7 +617,7 @@ fun LiveTvScreen(
                         modifier = Modifier
                             .size(48.dp)
                             .clip(CircleShape)
-                            .background(MidnightSurface.copy(alpha = 0.72f))
+                            .background(MidnightSurface.copy(alpha = 0.78f))
                             .rememberPageFocus("live_back_button", restoreFocusKey, restoreFocusRequester, rememberLiveFocus)
                             .tvFocusHighlight(CircleShape, borderColor = LiveEmerald)
                             .testTag("live_back_button"),
@@ -613,38 +635,14 @@ fun LiveTvScreen(
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.weight(1f),
                     )
-                    Surface(
-                        onClick = {
-                            rememberLiveFocus("live_smart_search_button")
-                            onOpenSmartSearch()
-                        },
-                        color = MidnightSurface.copy(alpha = 0.85f),
-                        border = BorderStroke(1.dp, ElectricSky.copy(alpha = 0.65f)),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .rememberPageFocus("live_smart_search_button", restoreFocusKey, restoreFocusRequester, rememberLiveFocus)
-                            .tvFocusHighlight(RoundedCornerShape(12.dp), borderColor = LiveEmerald)
-                            .testTag("live_smart_search_button"),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Search,
-                                contentDescription = strings.smartSearchActionLabel,
-                                tint = ElectricSky,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Text(
-                                text = strings.smartSearchActionLabel,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = TextPrimary,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                            )
-                        }
+                    if (currentChannel != null) {
+                        Text(
+                            text = currentChannel.title,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
             }
@@ -1002,15 +1000,74 @@ fun LiveTvScreen(
                     }
                 }
 
-                // Transparent Live Preview Info + EPG Overlay Pane (leaves live background video clear & visible)
+                // Live Preview Pane (Physical LEFT side): small framed 16:9 live preview + Info + EPG
                 val previewOverlayPane: @Composable (Modifier, Boolean) -> Unit = { mod, compactMode ->
                     Column(
                         modifier = mod
+                            .background(Color(0xD9050F1D))
                             .then(if (!compactMode) Modifier.verticalScroll(rememberScrollState()) else Modifier)
                             .padding(10.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        // Aqua Crystal Live Channel Info Card: Big Channel Name + Bouquet & Real Displayed Resolution Underneath
+                        if (!compactMode && showListsOverlay) {
+                            Surface(
+                                onClick = {
+                                    currentChannel?.let { openFullscreenChannel(it) }
+                                },
+                                color = ObsidianBlack,
+                                border = BorderStroke(1.5.dp, AquaPalette.ocean.topGloss.copy(alpha = 0.72f)),
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(16f / 9f)
+                                    .tvFocusHighlight(RoundedCornerShape(16.dp), borderColor = RoyalGold)
+                                    .testTag("live_small_preview_card"),
+                            ) {
+                                Box(modifier = Modifier.fillMaxSize()) {
+                                    previewVideoSurface(Modifier.fillMaxSize(), false)
+                                    Row(
+                                        modifier = Modifier
+                                            .align(Alignment.TopStart)
+                                            .padding(8.dp)
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(ObsidianBlack.copy(alpha = 0.72f))
+                                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(7.dp)
+                                                .clip(CircleShape)
+                                                .background(if (previewError) ErrorRose else LiveEmerald),
+                                        )
+                                        Text(
+                                            text = strings.livePreviewBadge,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color.White,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .padding(6.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(ObsidianBlack.copy(alpha = 0.65f))
+                                            .padding(4.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Fullscreen,
+                                            contentDescription = strings.fullscreenModeLabel,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Aqua Crystal Live Channel Info Card: Channel Name + Bouquet & Real Displayed Resolution
                         val measuredMap = LocalMeasuredResolutions.current
                         val displayedResText = remember(previewTelemetry, currentChannel?.id, measuredMap) {
                             previewTelemetry.resolutionLabel.ifBlank {
@@ -1398,32 +1455,113 @@ fun LiveTvScreen(
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     if (isWide) {
-                        Row(modifier = Modifier.fillMaxSize()) {
-                            bouquetsPane(
-                                Modifier
-                                    .width(bouquetPaneWidth)
-                                    .fillMaxHeight()
-                            )
-                            VerticalDivider(color = BorderSubtle.copy(alpha = 0.35f), thickness = 1.dp)
-                            channelsPane(
-                                Modifier
-                                    .weight(1.05f)
-                                    .fillMaxHeight()
-                            )
-                            VerticalDivider(color = BorderSubtle.copy(alpha = 0.35f), thickness = 1.dp)
-                            previewOverlayPane(
-                                Modifier
-                                    .weight(0.95f)
-                                    .fillMaxHeight(),
-                                false,
-                            )
+                        // Always keep the small live preview window anchored on the physical LEFT side
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            Row(modifier = Modifier.fillMaxSize()) {
+                                CompositionLocalProvider(LocalLayoutDirection provides innerLayoutDirection) {
+                                    previewOverlayPane(
+                                        Modifier
+                                            .weight(0.92f)
+                                            .fillMaxHeight(),
+                                        false,
+                                    )
+                                }
+                                VerticalDivider(color = BorderSubtle.copy(alpha = 0.45f), thickness = 1.dp)
+                                if (strings.isArabic) {
+                                    CompositionLocalProvider(LocalLayoutDirection provides innerLayoutDirection) {
+                                        channelsPane(
+                                            Modifier
+                                                .weight(1.08f)
+                                                .fillMaxHeight()
+                                        )
+                                    }
+                                    VerticalDivider(color = BorderSubtle.copy(alpha = 0.40f), thickness = 1.dp)
+                                    CompositionLocalProvider(LocalLayoutDirection provides innerLayoutDirection) {
+                                        bouquetsPane(
+                                            Modifier
+                                                .width(bouquetPaneWidth)
+                                                .fillMaxHeight()
+                                        )
+                                    }
+                                } else {
+                                    CompositionLocalProvider(LocalLayoutDirection provides innerLayoutDirection) {
+                                        bouquetsPane(
+                                            Modifier
+                                                .width(bouquetPaneWidth)
+                                                .fillMaxHeight()
+                                        )
+                                    }
+                                    VerticalDivider(color = BorderSubtle.copy(alpha = 0.40f), thickness = 1.dp)
+                                    CompositionLocalProvider(LocalLayoutDirection provides innerLayoutDirection) {
+                                        channelsPane(
+                                            Modifier
+                                                .weight(1.08f)
+                                                .fillMaxHeight()
+                                        )
+                                    }
+                                }
+                            }
                         }
                     } else {
                         Column(modifier = Modifier.fillMaxSize()) {
-                            previewOverlayPane(
-                                Modifier.fillMaxWidth(),
-                                true,
-                            )
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(Color(0xD9050F1D))
+                                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Surface(
+                                        onClick = { currentChannel?.let { openFullscreenChannel(it) } },
+                                        color = ObsidianBlack,
+                                        border = BorderStroke(1.2.dp, AquaPalette.ocean.topGloss.copy(alpha = 0.7f)),
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier
+                                            .width(156.dp)
+                                            .aspectRatio(16f / 9f)
+                                            .testTag("live_small_preview_card"),
+                                    ) {
+                                        previewVideoSurface(Modifier.fillMaxSize(), false)
+                                    }
+                                    CompositionLocalProvider(LocalLayoutDirection provides innerLayoutDirection) {
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
+                                            Text(
+                                                text = currentChannel?.title ?: strings.navLive,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = Color.White,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                AquaIconButton(
+                                                    onClick = { isPreviewMuted = !isPreviewMuted },
+                                                    icon = if (isPreviewMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                                                    contentDescription = strings.audioVolumeLabel,
+                                                    style = if (isPreviewMuted) AquaStyle.CORAL else AquaStyle.AMBER,
+                                                    visualSize = 36.dp,
+                                                    iconSize = 16.dp,
+                                                )
+                                                if (currentChannel != null) {
+                                                    AquaIconButton(
+                                                        onClick = { openFullscreenChannel(currentChannel) },
+                                                        icon = Icons.Default.Fullscreen,
+                                                        contentDescription = strings.fullscreenModeLabel,
+                                                        style = AquaStyle.CORAL,
+                                                        visualSize = 36.dp,
+                                                        iconSize = 16.dp,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             HorizontalDivider(color = BorderSubtle.copy(alpha = 0.35f), thickness = 1.dp)
                             Row(
                                 modifier = Modifier

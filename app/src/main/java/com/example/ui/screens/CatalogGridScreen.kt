@@ -502,22 +502,7 @@ fun CatalogGridScreen(
                     )
                 }
 
-                // Glossy circular Aqua Search icon
-                AquaIconButton(
-                    onClick = {
-                        rememberCatalogFocus("top_search")
-                        onOpenSmartSearch(mediaType)
-                    },
-                    icon = Icons.Default.Search,
-                    contentDescription = if (isMovies) strings.moviesSearchOnlyTitle else strings.seriesSearchOnlyTitle,
-                    style = AquaStyle.SKY,
-                    visualSize = 40.dp,
-                    iconSize = 20.dp,
-                    modifier = Modifier
-                        .let { if (effectiveRestoreKey == "top_search") it.focusRequester(restoreFocusRequester) else it }
-                        .onFocusChanged { if (it.isFocused || it.hasFocus) rememberCatalogFocus("top_search") }
-                        .testTag(if (isMovies) "movies_smart_search_button" else "series_smart_search_button"),
-                )
+                // Smart Search removed per user request
 
                 // SINGLE UNIFIED FILTER AQUA BUTTON
                 AquaButton(

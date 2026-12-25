@@ -698,16 +698,22 @@ class PlexoRepository(private val context: Context) {
             )
             val emitSyncProgress: (MediaType, Int, Int, Int) -> Unit = { batchType, l, m, s ->
                 val totalNow = l + m + s
-                val pct = (
-                    6f +
-                        (if (l > 0) 10f + (l / 350f).coerceAtMost(20f) else 0f) +
-                        (if (m > 0) 10f + (m / 750f).coerceAtMost(20f) else 0f) +
-                        (if (s > 0) 10f + (s / 350f).coerceAtMost(20f) else 0f)
-                    ).toInt().coerceIn(8, 96)
-                val (stageAr, stageEn) = when (batchType) {
-                    MediaType.LIVE -> "جاري تحديث القنوات..." to "Syncing Live TV..."
-                    MediaType.MOVIE -> "جاري تحديث الأفلام..." to "Syncing Movies..."
-                    MediaType.SERIES -> "جاري تحديث المسلسلات..." to "Syncing Series..."
+                val (pct, stageAr, stageEn) = when (batchType) {
+                    MediaType.LIVE -> Triple(
+                        (6f + (l / 250f).coerceAtMost(32f)).toInt().coerceIn(6, 38),
+                        "1/3 جاري جلب القنوات...",
+                        "1/3 Syncing Live TV...",
+                    )
+                    MediaType.SERIES -> Triple(
+                        (38f + (s / 250f).coerceAtMost(30f)).toInt().coerceIn(38, 68),
+                        "2/3 جاري جلب المسلسلات...",
+                        "2/3 Syncing Series...",
+                    )
+                    MediaType.MOVIE -> Triple(
+                        (68f + (m / 550f).coerceAtMost(30f)).toInt().coerceIn(68, 98),
+                        "3/3 جاري جلب الأفلام...",
+                        "3/3 Syncing Movies...",
+                    )
                 }
                 _serverSyncProgress.value = ServerSyncProgress(
                     isSyncing = true,

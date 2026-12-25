@@ -209,27 +209,12 @@ fun Modifier.aquaLiquidSurface(
         ),
         label = "aqua_focus_scale",
     )
-    val neonPulse = if (isFocused) {
-        val transition = rememberInfiniteTransition(label = "aqua_neon_pulse")
-        val p by transition.animateFloat(
-            initialValue = 0.42f,
-            targetValue = 1.0f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 520, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "aqua_neon_pulse_alpha",
-        )
-        p
-    } else {
-        0f
-    }
     val neon = AquaPalette.neonFocus
-    val activeTop = if (isFocused) lerp(neon.midFill, neon.topGloss, 0.35f + 0.55f * neonPulse) else colors.topGloss
-    val activeMid = if (isFocused) lerp(neon.bottomDepth, neon.midFill, 0.58f + 0.42f * neonPulse) else colors.midFill
-    val activeBottom = if (isFocused) lerp(Color(0xFF008A38), neon.bottomDepth, 0.5f + 0.5f * neonPulse) else colors.bottomDepth
-    val activeRim = if (isFocused) lerp(neon.midFill, Color.White, 0.35f + 0.65f * neonPulse) else colors.rimLight.copy(alpha = 0.92f)
-    val activeGlow = if (isFocused) lerp(neon.bottomGlow, neon.topGloss, neonPulse) else colors.bottomGlow
+    val activeTop = if (isFocused) lerp(neon.midFill, neon.topGloss, 0.72f) else colors.topGloss
+    val activeMid = if (isFocused) lerp(neon.bottomDepth, neon.midFill, 0.85f) else colors.midFill
+    val activeBottom = if (isFocused) neon.bottomDepth else colors.bottomDepth
+    val activeRim = if (isFocused) Color.White else colors.rimLight.copy(alpha = 0.92f)
+    val activeGlow = if (isFocused) neon.topGloss else colors.bottomGlow
 
     this
         .graphicsLayer {
@@ -244,10 +229,10 @@ fun Modifier.aquaLiquidSurface(
             }
         }
         .shadow(
-            elevation = if (isFocused) shadowElevation + (5f + 6f * neonPulse).dp else shadowElevation,
+            elevation = if (isFocused) shadowElevation + 8.dp else shadowElevation,
             shape = shape,
-            ambientColor = if (isFocused) neon.midFill.copy(alpha = 0.65f + 0.30f * neonPulse) else colors.midFill.copy(alpha = 0.65f),
-            spotColor = if (isFocused) neon.topGloss.copy(alpha = 0.72f + 0.28f * neonPulse) else colors.topGloss.copy(alpha = 0.72f),
+            ambientColor = if (isFocused) neon.midFill.copy(alpha = 0.85f) else colors.midFill.copy(alpha = 0.65f),
+            spotColor = if (isFocused) neon.topGloss.copy(alpha = 0.90f) else colors.topGloss.copy(alpha = 0.72f),
         )
         .clip(shape)
         .background(
@@ -265,7 +250,7 @@ fun Modifier.aquaLiquidSurface(
             val sheenHeight = (h * 0.44f).coerceAtLeast(6f)
             val sheenInsetX = (w * 0.045f).coerceAtMost(10f)
             val sheenTop = (h * 0.07f).coerceAtMost(4f)
-            val sheenTopAlpha = if (isFocused) 0.55f + 0.35f * neonPulse else 0.62f
+            val sheenTopAlpha = if (isFocused) 0.72f else 0.62f
             drawRoundRect(
                 brush = Brush.verticalGradient(
                     colors = listOf(
@@ -285,7 +270,7 @@ fun Modifier.aquaLiquidSurface(
                 brush = Brush.verticalGradient(
                     colors = listOf(
                         Color.Transparent,
-                        activeGlow.copy(alpha = if (isFocused) 0.45f + 0.40f * neonPulse else 0.34f),
+                        activeGlow.copy(alpha = if (isFocused) 0.65f else 0.34f),
                     ),
                     startY = h - causticHeight,
                     endY = h,
@@ -297,12 +282,12 @@ fun Modifier.aquaLiquidSurface(
         }
         .border(
             border = BorderStroke(
-                width = if (isFocused) (2.4f + 0.9f * neonPulse).dp else borderWidth,
+                width = if (isFocused) 2.8.dp else borderWidth,
                 brush = Brush.verticalGradient(
                     listOf(
                         activeRim,
-                        if (isFocused) lerp(neon.midFill, neon.topGloss, neonPulse) else colors.midFill.copy(alpha = 0.65f),
-                        activeGlow.copy(alpha = if (isFocused) 0.72f + 0.28f * neonPulse else 0.72f),
+                        if (isFocused) neon.midFill else colors.midFill.copy(alpha = 0.65f),
+                        activeGlow.copy(alpha = if (isFocused) 0.90f else 0.72f),
                     )
                 ),
             ),
@@ -463,21 +448,6 @@ fun Modifier.aquaGlassFrame(
         ),
         label = "aqua_frame_scale",
     )
-    val neonPulse = if (isFocused) {
-        val transition = rememberInfiniteTransition(label = "aqua_frame_neon_pulse")
-        val p by transition.animateFloat(
-            initialValue = 0.42f,
-            targetValue = 1.0f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 520, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "aqua_frame_neon_alpha",
-        )
-        p
-    } else {
-        0f
-    }
     val neon = AquaPalette.neonFocus
     this
         .graphicsLayer {
@@ -489,8 +459,8 @@ fun Modifier.aquaGlassFrame(
         .background(
             brush = Brush.verticalGradient(
                 listOf(
-                    if (isFocused) lerp(containerColor, neon.midFill, 0.24f + 0.18f * neonPulse) else lerp(containerColor, accent, 0.14f),
-                    if (isFocused) lerp(containerColor, neon.bottomDepth, 0.18f + 0.12f * neonPulse) else containerColor,
+                    if (isFocused) lerp(containerColor, neon.midFill, 0.30f) else lerp(containerColor, accent, 0.14f),
+                    if (isFocused) lerp(containerColor, neon.bottomDepth, 0.22f) else containerColor,
                     lerp(containerColor, Color(0xFF020C16), 0.35f),
                 )
             ),
@@ -502,7 +472,7 @@ fun Modifier.aquaGlassFrame(
             drawRect(
                 brush = Brush.verticalGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = if (isFocused) 0.16f + 0.12f * neonPulse else 0.12f),
+                        Color.White.copy(alpha = if (isFocused) 0.20f else 0.12f),
                         Color.Transparent,
                     ),
                     startY = 0f,
@@ -512,13 +482,13 @@ fun Modifier.aquaGlassFrame(
         }
         .border(
             border = BorderStroke(
-                width = if (isFocused) (2.3f + 0.9f * neonPulse).dp else borderWidth,
+                width = if (isFocused) 2.6.dp else borderWidth,
                 brush = Brush.linearGradient(
                     if (isFocused) {
                         listOf(
-                            lerp(neon.midFill, Color.White, 0.35f + 0.65f * neonPulse),
-                            neon.midFill.copy(alpha = 0.72f + 0.28f * neonPulse),
-                            neon.bottomGlow.copy(alpha = 0.65f + 0.35f * neonPulse),
+                            Color.White,
+                            neon.midFill,
+                            neon.bottomGlow,
                         )
                     } else {
                         listOf(

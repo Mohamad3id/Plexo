@@ -2510,7 +2510,46 @@ class PlexoViewModel @JvmOverloads constructor(
         }
     }
 
-    fun connectManualUserPassAfterActivation(
+    fun connectDirectUserPass(
+        username: String,
+        password: String,
+        onConnected: () -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            val isAr = strings.value.isArabic
+            val cleanUser = username.trim()
+            val cleanPass = password.trim()
+            if (cleanUser.isBlank() || cleanPass.isBlank()) {
+                _authError.value = if (isAr) "يرجى إدخال اسم المستخدم وكلمة المرور" else "Please enter username and password"
+                return@launch
+            }
+            _isConnecting.value = true
+            _authError.value = null
+            val res = repository.connectWithCredentials(
+                method = AuthMethod.USERNAME_PASSWORD,
+                serverName = "",
+                serverUrl = "",
+                username = cleanUser,
+                password = cleanPass,
+                activationCode = "",
+                m3uUrl = "",
+                localM3uUri = null,
+                isArabic = isAr,
+            )
+            _isConnecting.value = false
+            res.onSuccess {
+                _manualThemeOverrideInSpecialMode.value = null
+                _showModeSelector.value = true
+                performControlPanelHeartbeatAndPoll()
+                onConnected()
+            }.onFailure { err ->
+                _authError.value = err.localizedMessage
+                    ?: if (isAr) "تعذر تسجيل الدخول بهذه البيانات" else "Login failed with these credentials"
+            }
+        }
+    }
+
+    fun connectDirectServerDetails(
         serverName: String,
         serverUrl: String,
         username: String,
@@ -2519,22 +2558,21 @@ class PlexoViewModel @JvmOverloads constructor(
     ) {
         viewModelScope.launch {
             val isAr = strings.value.isArabic
-            if (!isPanelActivated.value) {
-                _authError.value = strings.value.panelNotFoundMsg
-                return@launch
-            }
             val cleanUrl = serverUrl.trim()
             val cleanUser = username.trim()
             val cleanPass = password.trim()
-            if (cleanUser.isBlank() || cleanPass.isBlank()) {
-                _authError.value = if (isAr) "يرجى إدخال اسم المستخدم وكلمة المرور" else "Please enter username and password"
+            if (cleanUrl.isBlank() || cleanUser.isBlank() || cleanPass.isBlank()) {
+                _authError.value = if (isAr) {
+                    "يرجى إدخال رابط السيرفر واسم المستخدم وكلمة المرور"
+                } else {
+                    "Please enter server URL, username, and password"
+                }
                 return@launch
             }
-            val method = if (cleanUrl.isNotBlank()) AuthMethod.XTREAM_SERVER else AuthMethod.USERNAME_PASSWORD
             _isConnecting.value = true
             _authError.value = null
             val res = repository.connectWithCredentials(
-                method = method,
+                method = AuthMethod.XTREAM_SERVER,
                 serverName = serverName.trim(),
                 serverUrl = cleanUrl,
                 username = cleanUser,
@@ -2551,9 +2589,23 @@ class PlexoViewModel @JvmOverloads constructor(
                 performControlPanelHeartbeatAndPoll()
                 onConnected()
             }.onFailure { err ->
-                val msg = err.localizedMessage ?: if (isAr) "تعذر تسجيل الدخول بهذه البيانات" else "Login failed with these credentials"
-                _authError.value = msg
+                _authError.value = err.localizedMessage
+                    ?: if (isAr) "تعذر الاتصال ببيانات السيرفر" else "Failed to connect with these server details"
             }
+        }
+    }
+
+    fun connectManualUserPassAfterActivation(
+        serverName: String,
+        serverUrl: String,
+        username: String,
+        password: String,
+        onConnected: () -> Unit = {},
+    ) {
+        if (serverUrl.isNotBlank()) {
+            connectDirectServerDetails(serverName, serverUrl, username, password, onConnected)
+        } else {
+            connectDirectUserPass(username, password, onConnected)
         }
     }
 

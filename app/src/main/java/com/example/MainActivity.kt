@@ -776,14 +776,7 @@ fun PlexoRootApp(
                 }
             }
             RemoteColorAction.OPEN_SEARCH -> {
-                if (activeServerId != null) {
-                    viewModel.closePlayer()
-                    showDetailScreen = false
-                    showSettingsScreen = false
-                    showDownloadsScreen = false
-                    showProfileDetailsScreen = false
-                    openSmartSearch(null)
-                }
+                // Smart Search removed per user request
             }
             RemoteColorAction.OPEN_SETTINGS -> {
                 if (activeServerId != null) {
@@ -925,15 +918,7 @@ fun PlexoRootApp(
                                     nativeCode == android.view.KeyEvent.KEYCODE_ASSIST
                                 )
                         ) {
-                            showDetailScreen = false
-                            showSettingsScreen = false
-                            showDownloadsScreen = false
-                            showProfileDetailsScreen = false
-                            showProfileSheet = false
-                            showNotificationsSheet = false
-                            showQrPairingSheet = false
-                            openSmartSearch(null)
-                            voiceSearchTriggerNonce++
+                            // Smart Search removed per user request
                             return@onPreviewKeyEvent true
                         }
                         val colorBtn = when (nativeCode) {
@@ -1021,6 +1006,16 @@ fun PlexoRootApp(
                         },
                         onPollControlPanelSilent = viewModel::trySilentControlPanelActivation,
                         onSaveControlPanelRemoteUrl = viewModel::saveRemoteControlPanelUrl,
+                        onConnectUserPass = { user, pass ->
+                            viewModel.connectDirectUserPass(user, pass) {
+                                currentTab = PlexoTab.HOME
+                            }
+                        },
+                        onConnectServerDetails = { srvName, srvUrl, user, pass ->
+                            viewModel.connectDirectServerDetails(srvName, srvUrl, user, pass) {
+                                currentTab = PlexoTab.HOME
+                            }
+                        },
                         onManualLoginAfterActivation = { srvName, srvUrl, user, pass ->
                             viewModel.connectManualUserPassAfterActivation(srvName, srvUrl, user, pass) {
                                 currentTab = PlexoTab.HOME
@@ -1309,52 +1304,6 @@ fun PlexoRootApp(
                     )
                 }
             }
-        } else if (showSearchScreen) {
-            val catalogSearchIndex by viewModel.catalogSearchIndex.collectAsStateWithLifecycle()
-            val aiSearchChatState by viewModel.aiSearchChatState.collectAsStateWithLifecycle()
-            BackHandler {
-                closeSmartSearch()
-            }
-            Scaffold(containerColor = ObsidianBlack) { innerPadding ->
-                val searchCatalog = remember(unlockedVisibleCatalog, searchInitialType) {
-                    if (searchInitialType != null) {
-                        unlockedVisibleCatalog.filter { it.type == searchInitialType }
-                    } else {
-                        unlockedVisibleCatalog
-                    }
-                }
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding)
-                        .background(ObsidianBlack),
-                ) {
-                    SmartSearchScreen(
-                        strings = strings,
-                        catalog = searchCatalog,
-                        favoriteIds = favoriteIds,
-                        watchedIds = watchedIds,
-                        precomputedIndex = if (searchInitialType == null) catalogSearchIndex else null,
-                        initialTypeFilter = searchInitialType,
-                        cursorState = searchCursorState,
-                        aiChatState = aiSearchChatState,
-                        onSendAiMessage = { prompt -> viewModel.sendAiSearchMessage(prompt, searchInitialType) },
-                        onRunGuidedSmartSearch = { prefs -> viewModel.runGuidedSmartSearch(prefs, searchInitialType) },
-                        onResetAiChat = viewModel::resetAiSearchChat,
-                        voiceSearchTriggerNonce = voiceSearchTriggerNonce,
-                        onWarmUpActors = { viewModel.warmUpVodActorsForSearch() },
-                        onBack = closeSmartSearch,
-                        onSelectMedia = { id ->
-                            viewModel.openMediaDetail(id)
-                            showDetailScreen = true
-                        },
-                        onPlayLiveChannel = { ch -> viewModel.startPlayback(ch) },
-                        onSelectPerson = viewModel::openPersonCredits,
-                        onToggleFavorite = viewModel::toggleFavorite,
-                        onRecordInterest = viewModel::recordUserInterest,
-                    )
-                }
-            }
         } else if (currentTab == PlexoTab.LIVE) {
             val isKids = activeProfileMode == PlexoProfileMode.KIDS
             BackHandler {
@@ -1530,9 +1479,10 @@ fun PlexoRootApp(
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                 val activeThemeSpec = LocalPlexoPalette.current
                 val navPlacement = activeThemeSpec.navPlacement
-                val showTopNavTabs = navPlacement == ThemeNavPlacement.TOP_PILL
-                val showBottomFloatNav = navPlacement == ThemeNavPlacement.BOTTOM_FLOAT_BAR
-                val showSideRailNav = navPlacement == ThemeNavPlacement.SIDE_RAIL
+                val isHomeFullScreen = currentTab == PlexoTab.HOME
+                val showTopNavTabs = !isHomeFullScreen && navPlacement == ThemeNavPlacement.TOP_PILL
+                val showBottomFloatNav = !isHomeFullScreen && navPlacement == ThemeNavPlacement.BOTTOM_FLOAT_BAR
+                val showSideRailNav = !isHomeFullScreen && navPlacement == ThemeNavPlacement.SIDE_RAIL
 
                 val topNavItems = PlexoTab.entries.map { tab ->
                     TopNavTabItem(
@@ -1600,37 +1550,30 @@ fun PlexoRootApp(
                             .padding(innerPadding)
                             .background(ObsidianBlack),
                     ) {
-                        PlexoTopBar(
-                            strings = strings,
-                            activeProfile = activeProfile,
-                            unreadNotifications = unreadCount,
-                            navTabs = topNavItems,
-                            showNavTabs = showTopNavTabs,
-                            onOpenSearch = {
-                                if (showSearchScreen) {
-                                    closeSmartSearch()
-                                } else {
-                                    openSmartSearch(null)
-                                }
-                            },
-                            onVoiceSearch = {
-                                openSmartSearch(null)
-                                voiceSearchTriggerNonce++
-                            },
-                            onOpenQrPairing = { openQrModal(QrSheetTab.PAIR_SHOW) },
-                            onOpenShareAppQr = { openQrModal(QrSheetTab.SHARE_APP) },
-                            onOpenScreenCast = if (!isTvDevice) ({ showScreenCastSheet = true }) else null,
-                            onOpenNotifications = {
-                                viewModel.markNotificationsRead()
-                                showNotificationsSheet = true
-                            },
-                            onOpenDownloads = { showDownloadsScreen = true },
-                            onOpenModeSelector = viewModel::openModeSelector,
-                            onOpenProfileSwitcher = { showProfileSheet = true },
-                            onOpenSettings = { showSettingsScreen = true },
-                            onSwitchServer = performLogout,
-                            onExitApp = performExitApp,
-                        )
+                        if (!isHomeFullScreen) {
+                            PlexoTopBar(
+                                strings = strings,
+                                activeProfile = activeProfile,
+                                unreadNotifications = unreadCount,
+                                navTabs = topNavItems,
+                                showNavTabs = showTopNavTabs,
+                                onOpenSearch = { /* Smart Search removed */ },
+                                onVoiceSearch = null,
+                                onOpenQrPairing = { openQrModal(QrSheetTab.PAIR_SHOW) },
+                                onOpenShareAppQr = { openQrModal(QrSheetTab.SHARE_APP) },
+                                onOpenScreenCast = if (!isTvDevice) ({ showScreenCastSheet = true }) else null,
+                                onOpenNotifications = {
+                                    viewModel.markNotificationsRead()
+                                    showNotificationsSheet = true
+                                },
+                                onOpenDownloads = { showDownloadsScreen = true },
+                                onOpenModeSelector = viewModel::openModeSelector,
+                                onOpenProfileSwitcher = { showProfileSheet = true },
+                                onOpenSettings = { showSettingsScreen = true },
+                                onSwitchServer = performLogout,
+                                onExitApp = performExitApp,
+                            )
+                        }
 
                         Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
                             if (showSideRailNav) {
