@@ -356,11 +356,15 @@ fun PlexoRootApp(
     val isCheckingAppUpdate by viewModel.isCheckingAppUpdate.collectAsStateWithLifecycle()
     val appUpdateStatusMessage by viewModel.appUpdateStatusMessage.collectAsStateWithLifecycle()
     val inAppUpdateState by viewModel.inAppUpdateState.collectAsStateWithLifecycle()
+    val isPreparingToCloseForUpdate by viewModel.isPreparingToCloseForUpdate.collectAsStateWithLifecycle()
     val pendingUpdateConfirmIntent by viewModel.pendingUpdateConfirmIntent.collectAsStateWithLifecycle()
 
     LaunchedEffect(pendingUpdateConfirmIntent) {
         val confirmIntent = pendingUpdateConfirmIntent ?: return@LaunchedEffect
         viewModel.consumePendingUpdateConfirmIntent()
+        viewModel.setPreparingToCloseForUpdate(true)
+        android.widget.Toast.makeText(context, strings.updateClosingNowMessage, android.widget.Toast.LENGTH_LONG).show()
+        kotlinx.coroutines.delay(2_000L)
         val launched = runCatching {
             val activity = context as? Activity
             if (activity != null) {
@@ -371,6 +375,7 @@ fun PlexoRootApp(
             }
         }.isSuccess
         if (!launched) {
+            viewModel.setPreparingToCloseForUpdate(false)
             viewModel.launchFileProviderFallbackInstall(context)
         }
     }
@@ -1956,6 +1961,46 @@ fun PlexoRootApp(
                             fontWeight = FontWeight.Bold,
                             color = LiveEmerald,
                         )
+                        val showAppCloseNotice = isPreparingToCloseForUpdate ||
+                            inAppUpdateState is InAppUpdateState.Idle ||
+                            inAppUpdateState is InAppUpdateState.Downloading ||
+                            inAppUpdateState is InAppUpdateState.Verifying ||
+                            inAppUpdateState is InAppUpdateState.Installing ||
+                            inAppUpdateState is InAppUpdateState.WaitingUserConfirmation
+                        if (showAppCloseNotice) {
+                            Surface(
+                                color = RoyalGold.copy(alpha = if (isPreparingToCloseForUpdate) 0.24f else 0.12f),
+                                border = BorderStroke(
+                                    width = if (isPreparingToCloseForUpdate) 1.5.dp else 1.dp,
+                                    color = RoyalGold.copy(alpha = if (isPreparingToCloseForUpdate) 0.9f else 0.55f),
+                                ),
+                                shape = MaterialTheme.shapes.medium,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("app_update_close_warning_banner"),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Text(
+                                        text = if (isPreparingToCloseForUpdate) {
+                                            strings.updateClosingNowMessage
+                                        } else {
+                                            strings.updateAppWillCloseTitle
+                                        },
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = RoyalGold,
+                                        fontWeight = FontWeight.ExtraBold,
+                                    )
+                                    Text(
+                                        text = strings.updateAppWillCloseWarning,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TextPrimary,
+                                    )
+                                }
+                            }
+                        }
                         when (val uState = inAppUpdateState) {
                             InAppUpdateState.Idle -> {
                                 if (availableUpdate.releaseNotes.isNotBlank()) {
@@ -2071,7 +2116,15 @@ fun PlexoRootApp(
                                     color = LiveEmerald,
                                 )
                                 OutlinedButton(
-                                    onClick = { viewModel.launchFileProviderFallbackInstall(context) },
+                                    onClick = {
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            strings.updateClosingNowMessage,
+                                            android.widget.Toast.LENGTH_LONG,
+                                        ).show()
+                                        viewModel.setPreparingToCloseForUpdate(true)
+                                        viewModel.launchFileProviderFallbackInstall(context)
+                                    },
                                     border = BorderStroke(1.dp, BorderSubtle),
                                     shape = MaterialTheme.shapes.medium,
                                     modifier = Modifier

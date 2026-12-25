@@ -244,6 +244,17 @@ class PlexoStrings(
     val updateGrantPermissionAction: String = if (isArabic) "السماح بالتثبيت من هذا التطبيق" else "Allow App Updates Permission"
     val updatePermissionHint: String = if (isArabic) "يرجى تفعيل إذن تثبيت التطبيقات من Plexo ليكتمل التحديث تلقائياً داخل التطبيق." else "Enable 'Install unknown apps' for Plexo to complete the in-app update."
     val updateWaitingConfirmHint: String = if (isArabic) "أكد التثبيت في نافذة النظام لإتمام التحديث." else "Confirm the installation prompt to finish updating."
+    val updateAppWillCloseTitle: String = if (isArabic) "تنبيه: سيتم إغلاق التطبيق للتحديث" else "Notice: App Will Close for Update"
+    val updateAppWillCloseWarning: String = if (isArabic) {
+        "⚠️ سيتم إغلاق تطبيق Plexo تلقائياً أثناء تثبيت التحديث الجديد. بعد انتهاء التثبيت، افتح التطبيق مجدداً وستجد جميع بياناتك محفوظة."
+    } else {
+        "⚠️ Plexo will close automatically while installing the update. Once finished, reopen the app and all your saved data will remain intact."
+    }
+    val updateClosingNowMessage: String = if (isArabic) {
+        "سيتم إغلاق التطبيق الآن لتثبيت التحديث..."
+    } else {
+        "The app will close now to install the update..."
+    }
     val updateUninstallAndReinstallAction: String = if (isArabic) "إزالة النسخة القديمة وتثبيت التحديث" else "Uninstall Old Build & Install"
     val updateTrySystemInstallerAction: String = if (isArabic) "التثبيت عبر مثبت الحزم البديل" else "Open Alternative Installer"
     val updateSavedToDownloadsLabel: String = if (isArabic) "تم حفظ نسخة التحديث في مجلد التنزيلات:" else "Update APK saved to:"

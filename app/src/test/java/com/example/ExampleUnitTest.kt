@@ -2884,4 +2884,18 @@ class ExampleUnitTest {
         assertEquals("جاري تحديث الأفلام...", progress.stageLabel(isArabic = true))
         assertEquals("Syncing Movies...", progress.stageLabel(isArabic = false))
     }
+
+    @Test
+    fun updateAppWillCloseWarning_isPresentInArabicAndEnglish() {
+        val ar = resolveStrings(AppLanguage.ARABIC)
+        val en = resolveStrings(AppLanguage.ENGLISH)
+
+        assertTrue(ar.updateAppWillCloseTitle.contains("إغلاق التطبيق"))
+        assertTrue(ar.updateAppWillCloseWarning.contains("إغلاق"))
+        assertTrue(ar.updateClosingNowMessage.contains("إغلاق التطبيق"))
+
+        assertTrue(en.updateAppWillCloseTitle.lowercase().contains("close"))
+        assertTrue(en.updateAppWillCloseWarning.lowercase().contains("close"))
+        assertTrue(en.updateClosingNowMessage.lowercase().contains("close"))
+    }
 }

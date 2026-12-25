@@ -17,6 +17,7 @@ import androidx.core.content.FileProvider
 import com.example.data.sync.QrSyncManager
 import com.example.model.AppUpdateInfo
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -74,6 +75,9 @@ object InAppUpdateManager {
     private val _state = MutableStateFlow<InAppUpdateState>(InAppUpdateState.Idle)
     val state: StateFlow<InAppUpdateState> = _state.asStateFlow()
 
+    private val _isPreparingToCloseForUpdate = MutableStateFlow(false)
+    val isPreparingToCloseForUpdate: StateFlow<Boolean> = _isPreparingToCloseForUpdate.asStateFlow()
+
     private val _pendingConfirmIntent = MutableStateFlow<Intent?>(null)
     val pendingConfirmIntent: StateFlow<Intent?> = _pendingConfirmIntent.asStateFlow()
 
@@ -96,7 +100,12 @@ object InAppUpdateManager {
         .followSslRedirects(true)
         .build()
 
+    fun setPreparingToCloseForUpdate(preparing: Boolean) {
+        _isPreparingToCloseForUpdate.value = preparing
+    }
+
     fun reset() {
+        _isPreparingToCloseForUpdate.value = false
         _pendingConfirmIntent.value = null
         _state.value = InAppUpdateState.Idle
     }
@@ -247,6 +256,13 @@ object InAppUpdateManager {
             val resolvedVersion = validation.archiveVersionName.ifBlank { updateInfo.latestVersionName }
             activeVersionName = resolvedVersion
             activeApkFile = apkFile
+            val canInstallNow = Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
+                context.packageManager.canRequestPackageInstalls()
+            if (canInstallNow) {
+                _isPreparingToCloseForUpdate.value = true
+                _state.value = InAppUpdateState.Installing
+                delay(2_200L)
+            }
             installVerifiedApk(
                 context = context,
                 apkFile = apkFile,
@@ -411,6 +427,7 @@ object InAppUpdateManager {
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
+            _isPreparingToCloseForUpdate.value = false
             _state.value = InAppUpdateState.NeedsInstallPermission(
                 apkFile = apkFile,
                 versionName = versionName,
@@ -591,6 +608,7 @@ object InAppUpdateManager {
     }
 
     internal fun notifyInstallSuccess() {
+        _isPreparingToCloseForUpdate.value = false
         _pendingConfirmIntent.value = null
         _state.value = InAppUpdateState.Success(
             message = if (activeIsArabic) "تم تثبيت التحديث بنجاح!" else "Update installed successfully!",
@@ -598,6 +616,7 @@ object InAppUpdateManager {
     }
 
     internal fun notifyInstallFailure(status: Int, rawMessage: String) {
+        _isPreparingToCloseForUpdate.value = false
         _pendingConfirmIntent.value = null
         val isAr = activeIsArabic
         val apk = activeApkFile

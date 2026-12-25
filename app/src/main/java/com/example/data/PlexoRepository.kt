@@ -126,8 +126,9 @@ class PlexoRepository(private val context: Context) {
                 if (list === lastMappedEntities) return@transformLatest
                 if (syncing && list.isNotEmpty() && lastMappedEntities != null) {
                     val elapsed = System.currentTimeMillis() - lastSyncEmitMs
-                    if (elapsed < 1_200L) {
-                        delay(1_200L - elapsed)
+                    val minIntervalMs = if (list.size > 10_000) 3_000L else 1_600L
+                    if (elapsed < minIntervalMs) {
+                        delay(minIntervalMs - elapsed)
                     }
                 }
                 val mapped = list.map { it.toDomain() }
@@ -448,19 +449,19 @@ class PlexoRepository(private val context: Context) {
             } else null
 
             if (existingServer != null && localM3uUri == null) {
-                val cachedIds = dao.getMediaIdsForServer(existingServer.id)
+                val cachedCount = dao.getMediaCountForServer(existingServer.id)
                 val updatedExisting = existingServer.copy(
                     name = resolvedName.ifBlank { existingServer.name },
                     password = effectivePassword.ifBlank { existingServer.password },
                     serverUrl = resolvedHiddenUrl.ifBlank { existingServer.serverUrl },
                     m3uUrl = normalizedM3uUrl.ifBlank { existingServer.m3uUrl },
-                    lastSyncedAt = if (cachedIds.isNotEmpty()) existingServer.lastSyncedAt else System.currentTimeMillis(),
+                    lastSyncedAt = if (cachedCount > 0) existingServer.lastSyncedAt else System.currentTimeMillis(),
                 )
                 dao.updateServer(updatedExisting)
                 activateSavedServer(
                     serverId = existingServer.id,
                     isArabic = isArabic,
-                    reloadFromServer = cachedIds.isEmpty(),
+                    reloadFromServer = cachedCount == 0,
                 ).getOrThrow()
                 return@withContext Result.success(existingServer.id)
             }
@@ -565,10 +566,10 @@ class PlexoRepository(private val context: Context) {
                 prefs.setActiveProfile(profiles.first().id)
             }
 
-            val cachedIds = dao.getMediaIdsForServer(serverId)
-            val hasCachedMedia = cachedIds.isNotEmpty()
+            val cachedCount = dao.getMediaCountForServer(serverId)
+            val hasCachedMedia = cachedCount > 0
             if (!reloadFromServer || hasCachedMedia) {
-                return@withContext Result.success(cachedIds.size)
+                return@withContext Result.success(cachedCount)
             }
 
             if (srv.isDemo) {
@@ -607,7 +608,7 @@ class PlexoRepository(private val context: Context) {
                 }
                 return@withContext finalRes
             }
-            Result.success(dao.getMediaIdsForServer(serverId).size)
+            Result.success(dao.getMediaCountForServer(serverId))
         } catch (e: Exception) {
             Result.failure(e)
         }

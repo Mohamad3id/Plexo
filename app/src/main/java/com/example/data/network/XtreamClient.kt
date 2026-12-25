@@ -68,6 +68,19 @@ class XtreamClient {
         private const val IPTV_USER_AGENT = "IPTVSmartersPlayer"
         const val ACTIVATION_CODE_SERVER = "http://amlive.cc:80"
 
+        private val LIVE_STREAM_KEYS = setOf(
+            "stream_id", "name", "category_id", "stream_icon", "direct_source", "added",
+        )
+        private val VOD_STREAM_KEYS = setOf(
+            "stream_id", "name", "category_id", "genre", "stream_icon", "container_extension",
+            "rating", "rating_5based", "direct_source", "plot", "description",
+            "cast", "actors", "stars", "director", "added",
+        )
+        private val SERIES_STREAM_KEYS = setOf(
+            "series_id", "name", "category_id", "cover", "plot", "cast", "director",
+            "genre", "releaseDate", "rating", "rating_5based", "last_modified", "added",
+        )
+
         private val M3U_USER_AGENTS = listOf(
             "IPTVSmartersPlayer",
             "VLC/3.0.20 LibVLC/3.0.20",
@@ -176,7 +189,7 @@ class XtreamClient {
         .dispatcher(sharedDispatcher)
         .connectionPool(sharedConnectionPool)
         .connectTimeout(8, TimeUnit.SECONDS)
-        .readTimeout(40, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
         .retryOnConnectionFailure(true)
@@ -688,7 +701,8 @@ class XtreamClient {
                     var totalCount = 0
                     var rawIndex = 0
                     streamJsonArrayObjects(
-                        "$baseUrl/player_api.php?username=$encUser&password=$encPass&action=get_live_streams"
+                        url = "$baseUrl/player_api.php?username=$encUser&password=$encPass&action=get_live_streams",
+                        allowedKeys = LIVE_STREAM_KEYS,
                     ) { fields ->
                         val streamId = fields["stream_id"].orEmpty()
                         if (streamId.isBlank()) return@streamJsonArrayObjects
@@ -737,12 +751,12 @@ class XtreamClient {
                             )
                         )
                         totalCount++
-                        val threshold = if (!emittedInitial) 120 else 7000
+                        val threshold = if (!emittedInitial) 80 else 3500
                         if (chunk.size >= threshold) {
                             emittedInitial = true
-                            pendingFlushChannel.trySend(MediaType.LIVE to chunk.toList()).isSuccess || run {
-                                kotlinx.coroutines.runBlocking { pendingFlushChannel.send(MediaType.LIVE to chunk.toList()) }
-                                true
+                            val batch = chunk.toList()
+                            if (!pendingFlushChannel.trySend(MediaType.LIVE to batch).isSuccess) {
+                                kotlinx.coroutines.runBlocking { pendingFlushChannel.send(MediaType.LIVE to batch) }
                             }
                             chunk.clear()
                         }
@@ -762,7 +776,8 @@ class XtreamClient {
                     var totalCount = 0
                     var rawIndex = 0
                     streamJsonArrayObjects(
-                        "$baseUrl/player_api.php?username=$encUser&password=$encPass&action=get_vod_streams"
+                        url = "$baseUrl/player_api.php?username=$encUser&password=$encPass&action=get_vod_streams",
+                        allowedKeys = VOD_STREAM_KEYS,
                     ) { fields ->
                         val streamId = fields["stream_id"].orEmpty()
                         if (streamId.isBlank()) return@streamJsonArrayObjects
@@ -830,7 +845,7 @@ class XtreamClient {
                             )
                         )
                         totalCount++
-                        val threshold = if (!emittedInitial) 120 else 7000
+                        val threshold = if (!emittedInitial) 80 else 3500
                         if (chunk.size >= threshold) {
                             emittedInitial = true
                             val batch = chunk.toList()
@@ -855,7 +870,8 @@ class XtreamClient {
                     var totalCount = 0
                     var rawIndex = 0
                     streamJsonArrayObjects(
-                        "$baseUrl/player_api.php?username=$encUser&password=$encPass&action=get_series"
+                        url = "$baseUrl/player_api.php?username=$encUser&password=$encPass&action=get_series",
+                        allowedKeys = SERIES_STREAM_KEYS,
                     ) { fields ->
                         val seriesId = fields["series_id"].orEmpty()
                         if (seriesId.isBlank()) return@streamJsonArrayObjects
@@ -910,7 +926,7 @@ class XtreamClient {
                             )
                         )
                         totalCount++
-                        val threshold = if (!emittedInitial) 120 else 7000
+                        val threshold = if (!emittedInitial) 80 else 3500
                         if (chunk.size >= threshold) {
                             emittedInitial = true
                             val batch = chunk.toList()
@@ -952,6 +968,7 @@ class XtreamClient {
 
     private fun streamJsonArrayObjects(
         url: String,
+        allowedKeys: Set<String>? = null,
         onObject: (Map<String, String>) -> Unit,
     ) {
         val req = Request.Builder()
@@ -962,11 +979,11 @@ class XtreamClient {
             if (!resp.isSuccessful) return
             val body = resp.body ?: return
             try {
-                JsonReader(BufferedReader(body.charStream(), 128 * 1024)).use { reader ->
+                JsonReader(BufferedReader(body.charStream(), 256 * 1024)).use { reader ->
                     reader.isLenient = true
                     if (reader.peek() != JsonToken.BEGIN_ARRAY) return
                     reader.beginArray()
-                    val row = HashMap<String, String>(24)
+                    val row = HashMap<String, String>(allowedKeys?.size ?: 24)
                     while (reader.hasNext()) {
                         if (reader.peek() != JsonToken.BEGIN_OBJECT) {
                             reader.skipValue()
@@ -976,6 +993,10 @@ class XtreamClient {
                         reader.beginObject()
                         while (reader.hasNext()) {
                             val key = reader.nextName()
+                            if (allowedKeys != null && key !in allowedKeys) {
+                                reader.skipValue()
+                                continue
+                            }
                             when (reader.peek()) {
                                 JsonToken.STRING, JsonToken.NUMBER -> row[key] = reader.nextString()
                                 JsonToken.BOOLEAN -> row[key] = reader.nextBoolean().toString()

@@ -73,7 +73,7 @@ interface PlexoDao {
     @Transaction
     suspend fun replaceServerMedia(serverId: Long, items: List<MediaItemEntity>) {
         clearMediaForServer(serverId)
-        items.chunked(2500).forEach { chunk ->
+        items.chunked(4000).forEach { chunk ->
             insertMediaItems(chunk)
         }
     }
@@ -81,7 +81,7 @@ interface PlexoDao {
     @Transaction
     suspend fun appendMediaItemsChunked(items: List<MediaItemEntity>) {
         if (items.isEmpty()) return
-        items.chunked(2500).forEach { chunk ->
+        items.chunked(4000).forEach { chunk ->
             insertMediaItems(chunk)
         }
     }
@@ -123,6 +123,9 @@ interface PlexoDao {
 
     @Query("UPDATE episodes SET qualityLabel = :qualityLabel WHERE id = :episodeId AND qualityLabel != :qualityLabel")
     suspend fun updateEpisodeQuality(episodeId: String, qualityLabel: String)
+
+    @Query("SELECT COUNT(*) FROM media_items WHERE serverId = :serverId")
+    suspend fun getMediaCountForServer(serverId: Long): Int
 
     @Query("SELECT id FROM media_items WHERE serverId = :serverId")
     suspend fun getMediaIdsForServer(serverId: Long): List<String>

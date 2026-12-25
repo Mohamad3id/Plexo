@@ -636,6 +636,7 @@ class PlexoViewModel @JvmOverloads constructor(
     }
 
     val inAppUpdateState: StateFlow<InAppUpdateState> = InAppUpdateManager.state
+    val isPreparingToCloseForUpdate: StateFlow<Boolean> = InAppUpdateManager.isPreparingToCloseForUpdate
     val pendingUpdateConfirmIntent: StateFlow<Intent?> = InAppUpdateManager.pendingConfirmIntent
 
     val deviceMacAddress: StateFlow<String> = repository.prefs.deviceMacAddress
@@ -680,12 +681,12 @@ class PlexoViewModel @JvmOverloads constructor(
             repository.prefs.appTheme.first()
             appLanguage.first()
             val sid = activeServerId.first()
-            delay(if (sid != null) 340L else 480L)
-            _startupProgress.value = 0.72f
+            delay(if (sid != null) 220L else 420L)
+            _startupProgress.value = 0.78f
             _startupStage.value = 1
-            delay(if (sid != null) 420L else 620L)
+            delay(if (sid != null) 240L else 520L)
             _startupProgress.value = 1f
-            delay(200L)
+            delay(160L)
             _isAppStartupReady.value = true
         }
         refreshWeatherInfo()
@@ -705,14 +706,23 @@ class PlexoViewModel @JvmOverloads constructor(
                 }
             }
         }
-        // Background pre-warm of all profile modes (Original, Kids, Sports, Custom) so switching is 0ms
+        // Background pre-warm of secondary profile modes only when memory allows and after startup settles
         viewModelScope.launch(Dispatchers.Default) {
+            val maxCache = com.example.util.DeviceMemoryProfile.of(getApplication()).maxModeCatalogCacheEntries
+            if (maxCache <= 1) return@launch
             combine(catalog, profiles) { items, profs -> items to profs }
                 .collectLatest { (items, profs) ->
-                    if (items.isNotEmpty() && profs.isNotEmpty()) {
+                    if (items.isNotEmpty() && profs.size > 1) {
+                        delay(if (items.size > 15_000) 4_000L else 2_500L)
+                        val activeProfId = activeProfile.value?.id
+                        val limit = (maxCache - 1).coerceAtLeast(1)
+                        var warmed = 0
                         for (prof in profs) {
+                            if (prof.id == activeProfId) continue
+                            if (warmed >= limit) break
                             val cfgs = repository.observeCategoryConfigs(prof.id).first()
                             getOrComputeModeSnapshot(items, cfgs, prof)
+                            warmed++
                         }
                     }
                 }
@@ -793,6 +803,10 @@ class PlexoViewModel @JvmOverloads constructor(
 
     fun openInstallPermissionSettings(context: Context = getApplication()) {
         InAppUpdateManager.openInstallPermissionSettings(context)
+    }
+
+    fun setPreparingToCloseForUpdate(preparing: Boolean) {
+        InAppUpdateManager.setPreparingToCloseForUpdate(preparing)
     }
 
     fun launchFileProviderFallbackInstall(context: Context = getApplication()) {
