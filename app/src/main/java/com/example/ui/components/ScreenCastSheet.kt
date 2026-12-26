@@ -110,7 +110,12 @@ fun ScreenCastSheet(
                         fontWeight = FontWeight.Bold,
                     )
                 }
-                IconButton(onClick = onDismiss) {
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("screen_cast_close_button"),
+                ) {
                     Icon(Icons.Default.Close, contentDescription = strings.cancelLabel, tint = TextSecondary)
                 }
             }
@@ -130,16 +135,16 @@ fun ScreenCastSheet(
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = if (strings.isArabic) "خطوات الربط على سامسونج و إل جي:" else "Samsung & LG Wireless Connection Guide:",
+                        text = if (strings.isArabic) "خطوات بث الشاشة إلى التلفاز:" else "Wireless TV Casting Guide:",
                         style = MaterialTheme.typography.labelLarge,
                         color = RoyalGold,
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
                         text = if (strings.isArabic) {
-                            "• Samsung TV: تأكد أن الهاتف والتلفاز على نفس الواي فاي واختر الشاشة من Smart View / البث اللاسلكي.\n• LG TV: افتح LG Screen Share أو AirPlay/Miracast واختر اسم التلفاز."
+                            "• Google TV / Android TV: تأكد أن الهاتف والتلفاز على نفس شبكة الواي فاي واختر اسم التلفاز من شاشة البث.\n• Samsung TV: اختر التلفاز من Smart View أو البث اللاسلكي.\n• LG TV: افتح LG Screen Share / Miracast واختر اسم الشاشة."
                         } else {
-                            "• Samsung TV: Ensure phone & TV share the same Wi-Fi and pick your TV in Cast / Smart View.\n• LG TV: Open LG Screen Share / Miracast receiver on TV and connect below."
+                            "• Google TV / Android TV: Connect phone & TV to the same Wi-Fi and select your TV from Cast.\n• Samsung TV: Pick your TV in Smart View / Wireless Display.\n• LG TV: Open LG Screen Share / Miracast receiver on TV and connect below."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = TextPrimary,
@@ -199,7 +204,8 @@ fun ScreenCastSheet(
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(50.dp)
+                    .height(52.dp)
+                    .tvFocusHighlight(RoundedCornerShape(14.dp), borderColor = Color.White)
                     .testTag("launch_wireless_cast_settings"),
             ) {
                 Icon(Icons.Default.Cast, contentDescription = null)

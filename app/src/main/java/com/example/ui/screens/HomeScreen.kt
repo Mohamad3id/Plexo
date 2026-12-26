@@ -33,6 +33,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AcUnit
+import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
@@ -528,6 +529,15 @@ fun HomeScreen(
                             }
                         }
 
+                        if (onOpenScreenCast != null && !isCompact) {
+                            HomeUtilityIconButton(
+                                icon = Icons.Default.Cast,
+                                contentDescription = if (strings.isArabic) "بث الشاشة إلى التلفاز" else "Cast to TV",
+                                tint = ElectricSky,
+                                testTag = "home_cast_screen_button",
+                                onClick = onOpenScreenCast,
+                            )
+                        }
                         HomeUtilityIconButton(
                             icon = Icons.Default.Tune,
                             contentDescription = strings.watchModesQuickLabel,
@@ -963,6 +973,19 @@ fun HomeScreen(
                                 onRememberFocus = rememberHomeFocus,
                                 onClick = { if (!isRefreshingServer) onRefreshServerCatalog() },
                                 modifier = Modifier.weight(1f),
+                            )
+                        }
+                        if (onOpenScreenCast != null) {
+                            HomePrimaryActionTile(
+                                label = if (strings.isArabic) "بث الشاشة إلى التلفاز" else "Cast Screen to TV",
+                                icon = Icons.Default.Cast,
+                                style = AquaStyle.OCEAN,
+                                focusKey = "home_btn_cast_screen",
+                                activeRestoreKey = activeRestoreKey,
+                                restoreFocusRequester = restoreFocusRequester,
+                                onRememberFocus = rememberHomeFocus,
+                                onClick = onOpenScreenCast,
+                                modifier = Modifier.fillMaxWidth(),
                             )
                         }
                     }
