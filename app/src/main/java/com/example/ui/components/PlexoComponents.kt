@@ -577,19 +577,11 @@ fun PlexoTopBar(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.align(Alignment.CenterStart),
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = ObsidianBlack,
-                            border = aquaGlassBorder(AquaPalette.ocean.topGloss, width = 1.4.dp, alpha = 0.92f),
-                            modifier = Modifier.size(32.dp),
-                        ) {
-                            Image(
-                                painter = painterResource(id = R.drawable.plexo_app_icon_fg),
-                                contentDescription = "Plexo",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                        }
+                        SeasonalPlexoLogo(
+                            size = 32.dp,
+                            cornerRadius = 10.dp,
+                            showShadow = false,
+                        )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = "PLEXO",

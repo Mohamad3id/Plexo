@@ -665,16 +665,26 @@ object PlexoThemeCatalog {
 
 val LocalPlexoPalette = compositionLocalOf { PlexoThemeCatalog.oceanSapphire }
 
+val LocalSeasonalOccasion = compositionLocalOf { SeasonalOccasion.NONE }
+
 val PlexoShapes = PlexoThemeCatalog.oceanSapphire.shapes
 
 @Composable
 fun PlexoTheme(
     appTheme: PlexoAppTheme = PlexoAppTheme.OCEAN_SAPPHIRE,
+    seasonalOccasion: SeasonalOccasion = SeasonalOccasion.NONE,
+    profileMode: com.example.model.PlexoProfileMode = com.example.model.PlexoProfileMode.ORIGINAL,
     content: @Composable () -> Unit,
 ) {
-    val spec = PlexoThemeCatalog.resolve(appTheme)
+    val baseSpec = PlexoThemeCatalog.resolve(appTheme)
+    val spec = remember(baseSpec, seasonalOccasion, profileMode) {
+        SeasonalThemeManager.applyOccasionToTheme(baseSpec, seasonalOccasion, profileMode)
+    }
     val colorScheme = remember(spec) { spec.toColorScheme() }
-    CompositionLocalProvider(LocalPlexoPalette provides spec) {
+    CompositionLocalProvider(
+        LocalPlexoPalette provides spec,
+        LocalSeasonalOccasion provides seasonalOccasion,
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = PlexoTypography,

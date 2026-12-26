@@ -399,6 +399,10 @@ fun HomeScreen(
             }
         }
 
+        com.example.ui.components.SeasonalAmbientOverlay(
+            modifier = Modifier.fillMaxSize(),
+        )
+
         // 2. FOREGROUND FULL-SCREEN HUD: TOP INFO BAR + HERO DETAILS + 5 PRIMARY ACTION BUTTONS
         Column(
             modifier = Modifier
@@ -428,6 +432,11 @@ fun HomeScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
+                            com.example.ui.components.SeasonalPlexoLogo(
+                                size = if (isCompact) 34.dp else 40.dp,
+                                cornerRadius = 11.dp,
+                                showShadow = false,
+                            )
                             Column {
                                 Text(
                                     text = timeStr,
@@ -482,6 +491,11 @@ fun HomeScreen(
                             }
                         }
                     }
+
+                    com.example.ui.components.SeasonalGreetingPill(
+                        isArabic = strings.isArabic,
+                        modifier = Modifier.align(Alignment.CenterVertically),
+                    )
 
                     // Right/End group: Subscription Expiry + Modes / Settings / Switch Server / Exit
                     Row(

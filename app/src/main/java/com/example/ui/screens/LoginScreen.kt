@@ -228,6 +228,7 @@ fun LoginScreen(
                     )
                 )
         )
+        com.example.ui.components.SeasonalAmbientOverlay(modifier = Modifier.fillMaxSize())
 
         Column(
             modifier = Modifier
@@ -320,24 +321,10 @@ fun LoginScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Surface(
-                    shape = RoundedCornerShape(22.dp),
-                    color = ObsidianBlack.copy(alpha = 0.92f),
-                    border = BorderStroke(
-                        2.5.dp,
-                        Brush.linearGradient(listOf(PlexoCrimson, RoyalGold, PlexoCrimson)),
-                    ),
-                    modifier = Modifier
-                        .size(82.dp)
-                        .shadow(18.dp, RoundedCornerShape(22.dp), ambientColor = PlexoCrimson, spotColor = RoyalGold),
-                ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.plexo_app_icon_fg),
-                        contentDescription = "Plexo Logo",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
+                com.example.ui.components.SeasonalPlexoLogo(
+                    size = 86.dp,
+                    cornerRadius = 23.dp,
+                )
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -367,6 +354,11 @@ fun LoginScreen(
                         )
                     }
                 }
+
+                com.example.ui.components.SeasonalGreetingPill(
+                    isArabic = strings.isArabic,
+                    useFullGreeting = true,
+                )
 
                 Text(
                     text = strings.welcomeSubtitle,

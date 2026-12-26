@@ -71,6 +71,8 @@ import com.example.model.TeamDetailsUiState
 import com.example.model.WeatherInfo
 import com.example.model.WorldSportsEvent
 import com.example.player.PlexoPlayerFactory
+import com.example.ui.theme.SeasonalOccasion
+import com.example.ui.theme.SeasonalThemeManager
 import com.example.update.InAppUpdateManager
 import com.example.update.InAppUpdateState
 import kotlinx.coroutines.CancellationException
@@ -258,6 +260,17 @@ class PlexoViewModel @JvmOverloads constructor(
             PlexoProfileMode.ORIGINAL, PlexoProfileMode.CUSTOM -> pending ?: stored
         }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, PlexoAppTheme.CRIMSON_CINEMA)
+
+    val seasonalThemeMode: StateFlow<String> = repository.prefs.seasonalThemeMode
+        .stateIn(viewModelScope, SharingStarted.Eagerly, SeasonalThemeManager.MODE_AUTO)
+
+    val activeSeasonalOccasion: StateFlow<SeasonalOccasion> = seasonalThemeMode
+        .map { mode -> SeasonalThemeManager.resolveActiveOccasion(mode) }
+        .stateIn(
+            viewModelScope,
+            SharingStarted.Eagerly,
+            SeasonalThemeManager.resolveActiveOccasion(SeasonalThemeManager.MODE_AUTO),
+        )
 
     val catalog: StateFlow<List<MediaItem>> = activeServerId
         .flatMapLatest { sid -> if (sid == null) flowOf(emptyList()) else repository.observeCatalog(sid) }
@@ -2008,6 +2021,12 @@ class PlexoViewModel @JvmOverloads constructor(
         viewModelScope.launch(Dispatchers.IO) {
             repository.setAppTheme(theme)
             _pendingAppTheme.value = null
+        }
+    }
+
+    fun setSeasonalThemeMode(mode: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.prefs.setSeasonalThemeMode(mode)
         }
     }
 

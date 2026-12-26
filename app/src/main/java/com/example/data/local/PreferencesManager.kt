@@ -60,6 +60,7 @@ class PreferencesManager(private val context: Context) {
         val REMOTE_YELLOW_ACTION = stringPreferencesKey("remote_yellow_action")
         val REMOTE_BLUE_ACTION = stringPreferencesKey("remote_blue_action")
         val APP_THEME = stringPreferencesKey("app_theme")
+        val SEASONAL_THEME_MODE = stringPreferencesKey("seasonal_theme_mode")
         val LAST_LIVE_CHANNEL_ID = stringPreferencesKey("last_live_channel_id")
         val LAST_LIVE_CATEGORY = stringPreferencesKey("last_live_category")
         val LAST_MOVIE_CATEGORY = stringPreferencesKey("last_movie_category")
@@ -169,6 +170,11 @@ class PreferencesManager(private val context: Context) {
     val appTheme: Flow<PlexoAppTheme> = context.dataStore.data.map { prefs ->
         val raw = prefs[Keys.APP_THEME] ?: PlexoAppTheme.OCEAN_SAPPHIRE.name
         PlexoAppTheme.entries.firstOrNull { it.name == raw } ?: PlexoAppTheme.OCEAN_SAPPHIRE
+    }
+
+    val seasonalThemeMode: Flow<String> = context.dataStore.data.map { prefs ->
+        prefs[Keys.SEASONAL_THEME_MODE]?.takeIf { it.isNotBlank() }
+            ?: com.example.ui.theme.SeasonalThemeManager.MODE_AUTO
     }
 
     val lastLiveChannelId: Flow<String> = context.dataStore.data.map { prefs ->
@@ -396,6 +402,14 @@ class PreferencesManager(private val context: Context) {
     suspend fun setAppTheme(theme: PlexoAppTheme) {
         context.dataStore.edit { prefs ->
             prefs[Keys.APP_THEME] = theme.name
+        }
+    }
+
+    suspend fun setSeasonalThemeMode(mode: String) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.SEASONAL_THEME_MODE] = mode.trim().uppercase().ifBlank {
+                com.example.ui.theme.SeasonalThemeManager.MODE_AUTO
+            }
         }
     }
 

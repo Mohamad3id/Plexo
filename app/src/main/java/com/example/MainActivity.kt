@@ -380,6 +380,8 @@ fun PlexoRootApp(
     val strings by viewModel.strings.collectAsStateWithLifecycle()
     val appLanguage by viewModel.appLanguage.collectAsStateWithLifecycle()
     val appTheme by viewModel.appTheme.collectAsStateWithLifecycle()
+    val seasonalThemeMode by viewModel.seasonalThemeMode.collectAsStateWithLifecycle()
+    val activeSeasonalOccasion by viewModel.activeSeasonalOccasion.collectAsStateWithLifecycle()
     val measuredResolutions by viewModel.measuredResolutions.collectAsStateWithLifecycle()
     val isAppStartupReady by viewModel.isAppStartupReady.collectAsStateWithLifecycle()
     val startupProgress by viewModel.startupProgress.collectAsStateWithLifecycle()
@@ -945,7 +947,11 @@ fun PlexoRootApp(
 
     val canEnterPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !isTvDevice
 
-    PlexoTheme(appTheme = appTheme) {
+    PlexoTheme(
+        appTheme = appTheme,
+        seasonalOccasion = activeSeasonalOccasion,
+        profileMode = activeProfileMode,
+    ) {
     CompositionLocalProvider(
         LocalLayoutDirection provides layoutDirection,
         LocalMeasuredResolutions provides measuredResolutions,
@@ -1213,6 +1219,8 @@ fun PlexoRootApp(
                         strings = strings,
                         appLanguage = appLanguage,
                         selectedTheme = appTheme,
+                        seasonalThemeMode = seasonalThemeMode,
+                        activeSeasonalOccasion = activeSeasonalOccasion,
                         activeProfile = activeProfile,
                         profiles = profiles,
                         fullCatalog = fullCatalog,
@@ -1285,6 +1293,7 @@ fun PlexoRootApp(
                         onResetCategoryConfigs = viewModel::resetCategoryConfigs,
                         onSetLanguage = viewModel::setAppLanguage,
                         onSetAppTheme = viewModel::setAppTheme,
+                        onSetSeasonalThemeMode = viewModel::setSeasonalThemeMode,
                         onSetPlayerEngine = viewModel::setPlayerEngine,
                         onSetRemoteShortcut = viewModel::setRemoteShortcut,
                         onResetRemoteShortcuts = viewModel::resetRemoteShortcuts,
@@ -2448,6 +2457,7 @@ fun PlexoRootApp(
                 progress = startupProgress,
                 stageIndex = startupStage,
                 posterUrls = startupBackdropPosters,
+                occasion = activeSeasonalOccasion,
             )
         }
         }
@@ -2461,6 +2471,7 @@ private fun PlexoStartupSplashOverlay(
     progress: Float,
     stageIndex: Int,
     posterUrls: List<String> = emptyList(),
+    occasion: com.example.ui.theme.SeasonalOccasion = com.example.ui.theme.LocalSeasonalOccasion.current,
 ) {
     val animatedProgress by animateFloatAsState(
         targetValue = progress.coerceIn(0.05f, 1f),
@@ -2490,6 +2501,9 @@ private fun PlexoStartupSplashOverlay(
         0 -> strings.startingAppLoadingPrefs
         else -> strings.startingAppLoadingLibrary
     }
+    val isSeasonal = occasion != com.example.ui.theme.SeasonalOccasion.NONE
+    val haloColorA = if (isSeasonal) occasion.primaryAccent else PlexoCrimson
+    val haloColorB = if (isSeasonal) occasion.glowTop else ElectricSky
 
     Box(
         modifier = Modifier
@@ -2505,18 +2519,26 @@ private fun PlexoStartupSplashOverlay(
             showAmbientSpotlight = true,
             modifier = Modifier.fillMaxSize(),
         )
+        com.example.ui.components.SeasonalAmbientOverlay(
+            modifier = Modifier.fillMaxSize(),
+            occasion = occasion,
+        )
 
         Surface(
             color = ObsidianBlack.copy(alpha = 0.68f),
             border = BorderStroke(
                 1.4.dp,
-                Brush.linearGradient(
-                    listOf(
-                        ElectricSky.copy(alpha = 0.72f),
-                        RoyalGold.copy(alpha = 0.65f),
-                        PlexoCrimson.copy(alpha = 0.78f),
+                if (isSeasonal) {
+                    occasion.logoBorderBrush()
+                } else {
+                    Brush.linearGradient(
+                        listOf(
+                            ElectricSky.copy(alpha = 0.72f),
+                            RoyalGold.copy(alpha = 0.65f),
+                            PlexoCrimson.copy(alpha = 0.78f),
+                        )
                     )
-                ),
+                },
             ),
             shape = MaterialTheme.shapes.extraLarge,
             shadowElevation = 18.dp,
@@ -2534,7 +2556,7 @@ private fun PlexoStartupSplashOverlay(
                 Box(contentAlignment = Alignment.Center) {
                     Box(
                         modifier = Modifier
-                            .size(104.dp)
+                            .size(110.dp)
                             .graphicsLayer {
                                 val p = logoPulseState.value
                                 scaleX = p * 1.1f
@@ -2544,33 +2566,23 @@ private fun PlexoStartupSplashOverlay(
                             .background(
                                 Brush.radialGradient(
                                     listOf(
-                                        PlexoCrimson.copy(alpha = 0.62f),
-                                        ElectricSky.copy(alpha = 0.25f),
+                                        haloColorA.copy(alpha = 0.62f),
+                                        haloColorB.copy(alpha = 0.25f),
                                         Color.Transparent,
                                     )
                                 )
                             ),
                     )
-                    Surface(
-                        shape = MaterialTheme.shapes.large,
-                        color = ObsidianBlack,
-                        border = BorderStroke(2.dp, Brush.linearGradient(listOf(PlexoCrimson, RoyalGold, ElectricSky))),
-                        shadowElevation = 12.dp,
-                        modifier = Modifier
-                            .size(82.dp)
-                            .graphicsLayer {
-                                val s = logoPulseState.value
-                                scaleX = s
-                                scaleY = s
-                            },
-                    ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.plexo_app_icon_fg),
-                            contentDescription = "Plexo",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
+                    com.example.ui.components.SeasonalPlexoLogo(
+                        size = 86.dp,
+                        occasion = occasion,
+                        cornerRadius = 23.dp,
+                        modifier = Modifier.graphicsLayer {
+                            val s = logoPulseState.value
+                            scaleX = s
+                            scaleY = s
+                        },
+                    )
                 }
 
                 Text(
@@ -2580,11 +2592,17 @@ private fun PlexoStartupSplashOverlay(
                     color = TextPrimary,
                 )
 
+                com.example.ui.components.SeasonalGreetingPill(
+                    isArabic = strings.isArabic,
+                    occasion = occasion,
+                    useFullGreeting = true,
+                )
+
                 Text(
                     text = strings.startingAppTitle,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    color = RoyalGold,
+                    color = if (isSeasonal) occasion.glowTop else RoyalGold,
                 )
 
                 Text(

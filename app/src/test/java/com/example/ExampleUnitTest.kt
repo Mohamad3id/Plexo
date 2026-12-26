@@ -3035,6 +3035,97 @@ class ExampleUnitTest {
             ).isEmpty()
         )
     }
+
+    @Test
+    fun seasonalThemeManager_detectsSeasonsHolidaysAndHijriOccasions() {
+        val mgr = com.example.ui.theme.SeasonalThemeManager
+        // Fixed holiday & New Year windows
+        assertEquals(com.example.ui.theme.SeasonalOccasion.CHRISTMAS, mgr.detectOccasion(2026, 12, 26))
+        assertEquals(com.example.ui.theme.SeasonalOccasion.NEW_YEAR, mgr.detectOccasion(2026, 12, 31))
+        assertEquals(com.example.ui.theme.SeasonalOccasion.NEW_YEAR, mgr.detectOccasion(2027, 1, 1))
+        // Astronomical / meteorological seasons
+        assertEquals(com.example.ui.theme.SeasonalOccasion.WINTER, mgr.detectOccasion(2026, 1, 15))
+        assertEquals(com.example.ui.theme.SeasonalOccasion.SPRING, mgr.detectOccasion(2026, 4, 15))
+        assertEquals(com.example.ui.theme.SeasonalOccasion.SUMMER, mgr.detectOccasion(2026, 7, 15))
+        assertEquals(com.example.ui.theme.SeasonalOccasion.AUTUMN, mgr.detectOccasion(2026, 10, 15))
+
+        // Verify Hijri religious occasions for 2026 using Kuwaiti tabular conversion
+        val ramadanDate = (1..28).firstOrNull { d -> mgr.gregorianToHijri(2026, 2, d).month == 9 }
+            ?: (1..31).first { d -> mgr.gregorianToHijri(2026, 3, d).month == 9 }
+        val ramadanMonth = if (mgr.gregorianToHijri(2026, 2, ramadanDate).month == 9) 2 else 3
+        assertEquals(
+            com.example.ui.theme.SeasonalOccasion.RAMADAN,
+            mgr.detectOccasion(2026, ramadanMonth, ramadanDate),
+        )
+        val eidFitrDay = (1..31).first { d ->
+            val h = mgr.gregorianToHijri(2026, 3, d)
+            h.month == 10 && h.day == 1
+        }
+        assertEquals(
+            com.example.ui.theme.SeasonalOccasion.EID_AL_FITR,
+            mgr.detectOccasion(2026, 3, eidFitrDay),
+        )
+        val eidAdhaDay = (1..31).first { d ->
+            val h = mgr.gregorianToHijri(2026, 5, d)
+            h.month == 12 && h.day == 10
+        }
+        assertEquals(
+            com.example.ui.theme.SeasonalOccasion.EID_AL_ADHA,
+            mgr.detectOccasion(2026, 5, eidAdhaDay),
+        )
+        val hijriNewYearDay = (1..30).first { d ->
+            val h = mgr.gregorianToHijri(2026, 6, d)
+            h.month == 1 && h.day == 1
+        }
+        assertEquals(
+            com.example.ui.theme.SeasonalOccasion.ISLAMIC_NEW_YEAR,
+            mgr.detectOccasion(2026, 6, hijriNewYearDay),
+        )
+        val mawlidDay = (1..31).first { d ->
+            val h = mgr.gregorianToHijri(2026, 8, d)
+            h.month == 3 && h.day == 12
+        }
+        assertEquals(
+            com.example.ui.theme.SeasonalOccasion.PROPHET_BIRTHDAY,
+            mgr.detectOccasion(2026, 8, mawlidDay),
+        )
+    }
+
+    @Test
+    fun seasonalThemeManager_resolvesModesAndAppliesThemeSafely() {
+        val mgr = com.example.ui.theme.SeasonalThemeManager
+        val dec26Ms = java.util.Calendar.getInstance().apply {
+            set(2026, java.util.Calendar.DECEMBER, 26, 12, 0, 0)
+        }.timeInMillis
+        assertEquals(
+            com.example.ui.theme.SeasonalOccasion.CHRISTMAS,
+            mgr.resolveActiveOccasion("AUTO", dec26Ms),
+        )
+        assertEquals(
+            com.example.ui.theme.SeasonalOccasion.NONE,
+            mgr.resolveActiveOccasion("OFF", dec26Ms),
+        )
+        assertEquals(
+            com.example.ui.theme.SeasonalOccasion.RAMADAN,
+            mgr.resolveActiveOccasion("ramadan", dec26Ms),
+        )
+        assertEquals(
+            com.example.ui.theme.SeasonalOccasion.CHRISTMAS,
+            mgr.resolveActiveOccasion("UNKNOWN_VALUE", dec26Ms),
+        )
+
+        val base = PlexoThemeCatalog.resolve(PlexoAppTheme.OCEAN_SAPPHIRE)
+        assertEquals(base, mgr.applyOccasionToTheme(base, com.example.ui.theme.SeasonalOccasion.NONE))
+
+        val ramadanTheme = mgr.applyOccasionToTheme(base, com.example.ui.theme.SeasonalOccasion.RAMADAN, PlexoProfileMode.ORIGINAL)
+        assertEquals(com.example.ui.theme.SeasonalOccasion.RAMADAN.primaryAccent, ramadanTheme.primary)
+        assertEquals("RAMADAN", ramadanTheme.badgeLabel)
+
+        val kidsTheme = mgr.applyOccasionToTheme(base, com.example.ui.theme.SeasonalOccasion.RAMADAN, PlexoProfileMode.KIDS)
+        assertEquals(base.primary, kidsTheme.primary)
+        assertEquals(com.example.ui.theme.SeasonalOccasion.RAMADAN.glowTop, kidsTheme.brandGlowTop)
+        assertEquals("RAMADAN", kidsTheme.badgeLabel)
+    }
 }
 
 

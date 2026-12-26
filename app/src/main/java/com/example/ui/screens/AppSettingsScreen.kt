@@ -170,6 +170,8 @@ fun AppSettingsScreen(
     strings: PlexoStrings,
     appLanguage: AppLanguage,
     selectedTheme: PlexoAppTheme = PlexoAppTheme.CRIMSON_CINEMA,
+    seasonalThemeMode: String = com.example.ui.theme.SeasonalThemeManager.MODE_AUTO,
+    activeSeasonalOccasion: com.example.ui.theme.SeasonalOccasion = com.example.ui.theme.SeasonalOccasion.NONE,
     activeProfile: UserProfileEntity?,
     profiles: List<UserProfileEntity>,
     fullCatalog: List<MediaItem>,
@@ -223,6 +225,7 @@ fun AppSettingsScreen(
     onResetCategoryConfigs: (MediaType) -> Unit,
     onSetLanguage: (AppLanguage) -> Unit,
     onSetAppTheme: (PlexoAppTheme) -> Unit = {},
+    onSetSeasonalThemeMode: (String) -> Unit = {},
     onSetPlayerEngine: (PlayerEngineMode) -> Unit = {},
     onSetRemoteShortcut: (RemoteColorButton, RemoteColorAction) -> Unit = { _, _ -> },
     onResetRemoteShortcuts: () -> Unit = {},
@@ -1207,6 +1210,250 @@ fun AppSettingsScreen(
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+            }
+            item(key = "settings_seasonal_themes") {
+                val normalizedSeasonalMode = seasonalThemeMode.trim().uppercase().ifBlank {
+                    com.example.ui.theme.SeasonalThemeManager.MODE_AUTO
+                }
+                val autoDetected = remember { com.example.ui.theme.SeasonalThemeManager.detectCurrentOccasion() }
+                val activeBorderColor = if (activeSeasonalOccasion != com.example.ui.theme.SeasonalOccasion.NONE) {
+                    activeSeasonalOccasion.primaryAccent
+                } else {
+                    RoyalGold
+                }
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MidnightSurface),
+                    border = BorderStroke(1.2.dp, activeBorderColor.copy(alpha = 0.55f)),
+                    shape = MaterialTheme.shapes.large,
+                    modifier = Modifier.testTag("settings_seasonal_themes_card"),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            com.example.ui.components.SeasonalPlexoLogo(
+                                size = 46.dp,
+                                occasion = activeSeasonalOccasion,
+                                cornerRadius = 13.dp,
+                                showShadow = false,
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (strings.isArabic) "المواسم والمناسبات والأعياد" else "Seasons, Holidays & Occasions",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = TextPrimary,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Text(
+                                    text = if (strings.isArabic) {
+                                        "يتغيّر اللوغو وألوان التطبيق تلقائياً حسب الموسم، الأعياد الدينية ورأس السنة • الحالي: ${activeSeasonalOccasion.emoji} ${activeSeasonalOccasion.title(true)}"
+                                    } else {
+                                        "Automatically adapts logo & colors for seasons, religious holidays & New Year • Active: ${activeSeasonalOccasion.emoji} ${activeSeasonalOccasion.title(false)}"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextSecondary,
+                                )
+                            }
+                        }
+
+                        // Quick Mode Row: AUTO / OFF
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            val isAuto = normalizedSeasonalMode == com.example.ui.theme.SeasonalThemeManager.MODE_AUTO
+                            val isOff = normalizedSeasonalMode == com.example.ui.theme.SeasonalThemeManager.MODE_OFF ||
+                                normalizedSeasonalMode == "NONE"
+
+                            Surface(
+                                onClick = { onSetSeasonalThemeMode(com.example.ui.theme.SeasonalThemeManager.MODE_AUTO) },
+                                color = if (isAuto) autoDetected.elevatedTint else ElevatedSlate,
+                                border = BorderStroke(
+                                    width = if (isAuto) 2.2.dp else 1.dp,
+                                    color = if (isAuto) autoDetected.primaryAccent else BorderSubtle,
+                                ),
+                                shape = MaterialTheme.shapes.medium,
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .rememberPageFocus("seasonal_mode_AUTO", restoreSecKey, secFocusRequester, rememberSecFocus)
+                                    .tvFocusHighlight(MaterialTheme.shapes.medium, borderColor = autoDetected.primaryAccent)
+                                    .testTag("seasonal_mode_AUTO"),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text("🔄", style = MaterialTheme.typography.titleMedium)
+                                    Column {
+                                        Text(
+                                            text = if (strings.isArabic) "تلقائي حسب التاريخ" else "Auto by Date",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = TextPrimary,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                        Text(
+                                            text = "${autoDetected.emoji} ${autoDetected.title(strings.isArabic)}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (isAuto) autoDetected.glowTop else TextSecondary,
+                                        )
+                                    }
+                                    if (isAuto) {
+                                        Icon(
+                                            imageVector = Icons.Default.Verified,
+                                            contentDescription = if (strings.isArabic) "مفعّل" else "Selected",
+                                            tint = autoDetected.glowTop,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
+                            }
+
+                            Surface(
+                                onClick = { onSetSeasonalThemeMode(com.example.ui.theme.SeasonalThemeManager.MODE_OFF) },
+                                color = if (isOff) com.example.ui.theme.SurfaceHighlight else ElevatedSlate,
+                                border = BorderStroke(
+                                    width = if (isOff) 2.2.dp else 1.dp,
+                                    color = if (isOff) RoyalGold else BorderSubtle,
+                                ),
+                                shape = MaterialTheme.shapes.medium,
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .rememberPageFocus("seasonal_mode_OFF", restoreSecKey, secFocusRequester, rememberSecFocus)
+                                    .tvFocusHighlight(MaterialTheme.shapes.medium, borderColor = RoyalGold)
+                                    .testTag("seasonal_mode_OFF"),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text("🎨", style = MaterialTheme.typography.titleMedium)
+                                    Column {
+                                        Text(
+                                            text = if (strings.isArabic) "إيقاف (الثيم الأساسي)" else "Off (Base Theme)",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = TextPrimary,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                        Text(
+                                            text = if (strings.isArabic) "دون إضافات موسمية" else "No seasonal styling",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = TextSecondary,
+                                        )
+                                    }
+                                    if (isOff) {
+                                        Icon(
+                                            imageVector = Icons.Default.Verified,
+                                            contentDescription = if (strings.isArabic) "مفعّل" else "Selected",
+                                            tint = RoyalGold,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        HorizontalDivider(color = BorderSubtle.copy(alpha = 0.45f))
+
+                        Text(
+                            text = if (strings.isArabic) "معاينة وتثبيت أي مناسبة أو موسم:" else "Preview or pin any occasion or season:",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = TextSecondary,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            com.example.ui.theme.SeasonalOccasion.entries
+                                .filter { it != com.example.ui.theme.SeasonalOccasion.NONE }
+                                .forEach { occasion ->
+                                    val isPinned = normalizedSeasonalMode == occasion.name
+                                    val tagKey = "seasonal_mode_${occasion.name}"
+                                    val categoryLabel = when {
+                                        occasion.isReligious -> if (strings.isArabic) "مناسبة دينية" else "Religious"
+                                        occasion == com.example.ui.theme.SeasonalOccasion.NEW_YEAR ||
+                                            occasion == com.example.ui.theme.SeasonalOccasion.CHRISTMAS ->
+                                            if (strings.isArabic) "عيد / احتفال" else "Holiday"
+                                        else -> if (strings.isArabic) "موسم" else "Season"
+                                    }
+                                    Surface(
+                                        onClick = { onSetSeasonalThemeMode(occasion.name) },
+                                        color = occasion.elevatedTint,
+                                        border = BorderStroke(
+                                            width = if (isPinned) 2.4.dp else 1.dp,
+                                            color = if (isPinned) occasion.glowTop else occasion.borderAccent.copy(alpha = 0.55f),
+                                        ),
+                                        shape = MaterialTheme.shapes.medium,
+                                        modifier = Modifier
+                                            .width(172.dp)
+                                            .heightIn(min = 48.dp)
+                                            .rememberPageFocus(tagKey, restoreSecKey, secFocusRequester, rememberSecFocus)
+                                            .tvFocusHighlight(MaterialTheme.shapes.medium, borderColor = occasion.glowTop)
+                                            .testTag(tagKey),
+                                    ) {
+                                        Column {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(5.dp)
+                                                    .background(
+                                                        Brush.horizontalGradient(
+                                                            listOf(occasion.glowTop, occasion.primaryAccent, occasion.secondaryAccent),
+                                                        ),
+                                                    ),
+                                            )
+                                            Row(
+                                                modifier = Modifier.padding(10.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                com.example.ui.components.SeasonalPlexoLogo(
+                                                    size = 34.dp,
+                                                    occasion = occasion,
+                                                    cornerRadius = 9.dp,
+                                                    showShadow = false,
+                                                )
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = occasion.title(strings.isArabic),
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        color = Color.White,
+                                                        fontWeight = FontWeight.Bold,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                    Text(
+                                                        text = "${occasion.emoji} $categoryLabel",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = occasion.glowTop,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                }
+                                                if (isPinned) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Verified,
+                                                        contentDescription = if (strings.isArabic) "مثبّت" else "Pinned",
+                                                        tint = occasion.glowTop,
+                                                        modifier = Modifier.size(16.dp),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                         }
                     }
                 }
