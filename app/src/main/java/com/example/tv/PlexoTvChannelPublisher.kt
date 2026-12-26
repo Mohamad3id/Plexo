@@ -65,6 +65,8 @@ object PlexoTvChannelPublisher {
     private const val MAX_HOME_CARDS = 14
     private const val TV_CARD_WIDTH = 640
     private const val TV_CARD_HEIGHT = 360
+    private const val TV_POSTER_WIDTH = 400
+    private const val TV_POSTER_HEIGHT = 600
     private const val NOTIF_WIDE_WIDTH = 900
     private const val NOTIF_WIDE_HEIGHT = 450
     private const val NOTIF_ICON_SIZE = 256
@@ -294,7 +296,7 @@ object PlexoTvChannelPublisher {
 
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val fingerprint = buildString {
-            append(if (isArabic) "ar_v3|" else "en_v3|")
+            append(if (isArabic) "ar_v4|" else "en_v4|")
             selected.forEach { item ->
                 append(item.id).append(':').append(item.qualityLabel).append(':').append(item.posterUrl).append(':').append(item.backdropUrl).append('|')
             }
@@ -316,7 +318,7 @@ object PlexoTvChannelPublisher {
         var featuredNotifIconBitmap: Bitmap? = null
         val featuredId = newlyArrived.firstOrNull()?.id
 
-        // 1. Update the Google TV / Android TV Home Screen Preview Channel row with full uncropped posters
+        // 1. Update the Google TV / Android TV Home Screen Preview Channel row with compact 2:3 full posters
         val canPublishChannel = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && isTvProviderAvailable(context)
         if (canPublishChannel) {
             val channelId = ensureDefaultChannelExists(context, isArabic)
@@ -328,10 +330,10 @@ object PlexoTvChannelPublisher {
                     if (sourceBitmap != null) {
                         val composed = composeFullPosterCardBitmap(
                             source = sourceBitmap,
-                            dstWidth = TV_CARD_WIDTH,
-                            dstHeight = TV_CARD_HEIGHT,
-                            heightFillRatio = 0.90f,
-                            widthFillRatio = 0.92f,
+                            dstWidth = TV_POSTER_WIDTH,
+                            dstHeight = TV_POSTER_HEIGHT,
+                            heightFillRatio = 0.96f,
+                            widthFillRatio = 0.96f,
                         )
                         if (composed != null) {
                             val saved = saveAndGrantCardUri(context, item.id, composed)
@@ -491,16 +493,16 @@ object PlexoTvChannelPublisher {
 
                 if (cardUri != null) {
                     builder
-                        .setPosterArtAspectRatio(TvContractCompat.PreviewPrograms.ASPECT_RATIO_16_9)
-                        .setThumbnailAspectRatio(TvContractCompat.PreviewPrograms.ASPECT_RATIO_16_9)
+                        .setPosterArtAspectRatio(TvContractCompat.PreviewPrograms.ASPECT_RATIO_2_3)
+                        .setThumbnailAspectRatio(TvContractCompat.PreviewPrograms.ASPECT_RATIO_2_3)
                         .setPosterArtUri(cardUri)
                         .setThumbnailUri(cardUri)
                 } else {
                     val posterUriStr = item.posterUrl.ifBlank { item.backdropUrl }
-                    val thumbUriStr = item.backdropUrl.ifBlank { item.posterUrl }
+                    val thumbUriStr = item.posterUrl.ifBlank { item.backdropUrl }
                     builder
                         .setPosterArtAspectRatio(TvContractCompat.PreviewPrograms.ASPECT_RATIO_2_3)
-                        .setThumbnailAspectRatio(TvContractCompat.PreviewPrograms.ASPECT_RATIO_16_9)
+                        .setThumbnailAspectRatio(TvContractCompat.PreviewPrograms.ASPECT_RATIO_2_3)
                     if (posterUriStr.startsWith("http", ignoreCase = true)) {
                         builder.setPosterArtUri(Uri.parse(posterUriStr))
                     }

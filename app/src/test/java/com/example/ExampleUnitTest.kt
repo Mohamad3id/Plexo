@@ -2888,7 +2888,8 @@ class ExampleUnitTest {
     @Test
     fun tvAndMobileFullPosterFitLayout_neverCropsAnyAspectRatio() {
         val targets = listOf(
-            Triple(640, 360, 0.90f to 0.92f), // Google TV card
+            Triple(400, 600, 0.96f to 0.96f), // Google TV compact 2:3 poster row card
+            Triple(640, 360, 0.90f to 0.92f), // Legacy 16:9 card
             Triple(900, 450, 0.86f to 0.90f), // Mobile BigPictureStyle (2:1)
             Triple(256, 256, 0.92f to 0.92f), // Mobile collapsed large icon (1:1)
         )

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -66,10 +67,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Brush
@@ -317,40 +320,51 @@ fun HomeScreen(
     ) {
         val isCompact = maxWidth < 600.dp
         val isShort = maxHeight < 520.dp
+        val screenHeight = maxHeight
         val edgePad = if (isCompact) 14.dp else 24.dp
 
-        // 1. FULL-SCREEN HERO BACKDROP IMAGE FOR LATEST ADDITIONS
+        // 1. SOFT AMBIENT BACKDROP (never blows up portrait posters into giant zoomed crops)
         Crossfade(
             targetState = heroItem,
             animationSpec = tween(durationMillis = 550),
             label = "home_hero_backdrop",
             modifier = Modifier.fillMaxSize(),
         ) { item ->
-            val imageUrl = item?.let { it.backdropUrl.ifBlank { it.posterUrl } }.orEmpty()
-            if (imageUrl.isNotBlank()) {
+            val ambientUrl = item?.let { it.backdropUrl.ifBlank { it.posterUrl } }.orEmpty()
+            var isLandscapeBg by remember(ambientUrl) { mutableStateOf(false) }
+            if (ambientUrl.isNotBlank()) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     AsyncImage(
                         model = ImageRequest.Builder(context)
-                            .data(imageUrl)
+                            .data(ambientUrl)
                             .crossfade(true)
                             .build(),
-                        contentDescription = item?.title,
+                        contentDescription = null,
                         contentScale = ContentScale.Crop,
+                        onSuccess = { state ->
+                            val d = state.result.drawable
+                            val w = d.intrinsicWidth
+                            val h = d.intrinsicHeight
+                            if (w > 0 && h > 0) {
+                                isLandscapeBg = (w.toFloat() / h.toFloat()) >= 1.38f
+                            }
+                        },
                         modifier = Modifier
                             .fillMaxSize()
+                            .alpha(if (isLandscapeBg) 0.62f else 0.24f)
                             .testTag("home_fullscreen_hero_image"),
                     )
-                    // Subtle atmospheric scrims for crystal-clear typography without hiding the artwork
+                    // Subtle atmospheric scrims for crystal-clear typography without over-darkening
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .background(
                                 Brush.verticalGradient(
-                                    0.0f to ObsidianBlack.copy(alpha = 0.68f),
-                                    0.22f to ObsidianBlack.copy(alpha = 0.16f),
-                                    0.52f to ObsidianBlack.copy(alpha = 0.34f),
-                                    0.78f to ObsidianBlack.copy(alpha = 0.80f),
-                                    1.0f to ObsidianBlack.copy(alpha = 0.94f),
+                                    0.0f to ObsidianBlack.copy(alpha = 0.72f),
+                                    0.25f to ObsidianBlack.copy(alpha = 0.24f),
+                                    0.58f to ObsidianBlack.copy(alpha = 0.48f),
+                                    0.82f to ObsidianBlack.copy(alpha = 0.86f),
+                                    1.0f to ObsidianBlack.copy(alpha = 0.96f),
                                 )
                             )
                     )
@@ -360,9 +374,9 @@ fun HomeScreen(
                             .background(
                                 Brush.horizontalGradient(
                                     listOf(
-                                        ObsidianBlack.copy(alpha = 0.56f),
+                                        ObsidianBlack.copy(alpha = 0.64f),
                                         Color.Transparent,
-                                        ObsidianBlack.copy(alpha = 0.25f),
+                                        ObsidianBlack.copy(alpha = 0.45f),
                                     )
                                 )
                             )
@@ -698,10 +712,45 @@ fun HomeScreen(
                         else heroItem.overview
                     }
 
+                    val heroPosterUrl = heroItem.posterUrl.ifBlank { heroItem.backdropUrl }
+                    val compactPosterHeight = (screenHeight * 0.29f).coerceIn(138.dp, 220.dp)
+                    val widePosterHeight = (screenHeight * 0.44f).coerceIn(165.dp, 275.dp)
+
+                    if (isCompact && heroPosterUrl.isNotBlank()) {
+                        Box(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Surface(
+                                color = ObsidianBlack.copy(alpha = 0.85f),
+                                shape = RoundedCornerShape(16.dp),
+                                border = BorderStroke(1.2.dp, RoyalGold.copy(alpha = 0.5f)),
+                                modifier = Modifier
+                                    .height(compactPosterHeight)
+                                    .aspectRatio(2f / 3f)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .clickable { onSelectMedia(heroItem.id) }
+                                    .testTag("home_hero_poster_card"),
+                            ) {
+                                AsyncImage(
+                                    model = ImageRequest.Builder(context)
+                                        .data(heroPosterUrl)
+                                        .crossfade(true)
+                                        .build(),
+                                    contentDescription = heroItem.title,
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(2.dp),
+                                )
+                            }
+                        }
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.Bottom,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(18.dp),
                     ) {
                         Column(
                             modifier = Modifier
@@ -851,23 +900,55 @@ fun HomeScreen(
                             }
                         }
 
-                        // Carousel Dot Indicators on wide screens
-                        if (!isCompact && featuredPool.size > 1) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(bottom = 6.dp),
+                        // Proportional framed poster + dots on wide TV / tablet screens
+                        if (!isCompact) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                featuredPool.indices.forEach { idx ->
-                                    val active = idx == heroIndex
-                                    Box(
+                                if (heroPosterUrl.isNotBlank()) {
+                                    Surface(
+                                        color = ObsidianBlack.copy(alpha = 0.85f),
+                                        shape = RoundedCornerShape(18.dp),
+                                        border = BorderStroke(1.5.dp, RoyalGold.copy(alpha = 0.55f)),
                                         modifier = Modifier
-                                            .height(6.dp)
-                                            .width(if (active) 24.dp else 8.dp)
-                                            .clip(CircleShape)
-                                            .background(if (active) RoyalGold else Color.White.copy(alpha = 0.42f))
-                                            .clickable { updateHeroIndex(idx) }
-                                    )
+                                            .height(widePosterHeight)
+                                            .aspectRatio(2f / 3f)
+                                            .clip(RoundedCornerShape(18.dp))
+                                            .tvFocusHighlight(RoundedCornerShape(18.dp), borderColor = RoyalGold)
+                                            .clickable { onSelectMedia(heroItem.id) }
+                                            .testTag("home_hero_poster_card"),
+                                    ) {
+                                        AsyncImage(
+                                            model = ImageRequest.Builder(context)
+                                                .data(heroPosterUrl)
+                                                .crossfade(true)
+                                                .build(),
+                                            contentDescription = heroItem.title,
+                                            contentScale = ContentScale.Fit,
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .padding(3.dp),
+                                        )
+                                    }
+                                }
+                                if (featuredPool.size > 1) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        featuredPool.indices.forEach { idx ->
+                                            val active = idx == heroIndex
+                                            Box(
+                                                modifier = Modifier
+                                                    .height(6.dp)
+                                                    .width(if (active) 24.dp else 8.dp)
+                                                    .clip(CircleShape)
+                                                    .background(if (active) RoyalGold else Color.White.copy(alpha = 0.42f))
+                                                    .clickable { updateHeroIndex(idx) }
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }

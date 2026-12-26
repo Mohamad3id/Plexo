@@ -201,36 +201,61 @@ enum class PlexoTab(val icon: ImageVector, val testTag: String) {
 }
 
 class MainActivity : ComponentActivity() {
+    companion object {
+        private val coilInitLock = Any()
+        @Volatile
+        private var isCoilInitialized = false
+
+        internal fun ensureCoilImageLoader(appContext: android.content.Context) {
+            if (isCoilInitialized) return
+            synchronized(coilInitLock) {
+                if (isCoilInitialized) return
+                val ctx = appContext.applicationContext ?: appContext
+                val memCfg = DeviceMemoryProfile.of(ctx)
+                val diskCache = runCatching {
+                    DiskCache.Builder()
+                        .directory(ctx.cacheDir.resolve("plexo_image_cache"))
+                        .maxSizeBytes(memCfg.coilDiskCacheBytes)
+                        .build()
+                }.getOrNull()
+                Coil.setImageLoader(
+                    ImageLoader.Builder(ctx)
+                        .memoryCache {
+                            MemoryCache.Builder(ctx)
+                                .maxSizePercent(memCfg.coilMemoryPercent)
+                                .build()
+                        }
+                        .apply {
+                            if (diskCache != null) diskCache(diskCache)
+                        }
+                        .allowRgb565(memCfg.preferRgb565)
+                        .crossfade(false)
+                        .respectCacheHeaders(false)
+                        .build()
+                )
+                isCoilInitialized = true
+            }
+        }
+    }
+
     private var incomingSyncLink by mutableStateOf<String?>(null)
     private var incomingMediaDeepLinkId by mutableStateOf<String?>(null)
     private var isInPipMode by mutableStateOf(false)
     private var isPlayerActiveFlag by mutableStateOf(false)
+    private var isExplicitlyExiting by mutableStateOf(false)
     private var activeViewModelRef: java.lang.ref.WeakReference<PlexoViewModel>? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val memCfg = DeviceMemoryProfile.of(applicationContext)
-        Coil.setImageLoader {
-            ImageLoader.Builder(applicationContext)
-                .memoryCache {
-                    MemoryCache.Builder(applicationContext)
-                        .maxSizePercent(memCfg.coilMemoryPercent)
-                        .build()
-                }
-                .diskCache {
-                    DiskCache.Builder()
-                        .directory(applicationContext.cacheDir.resolve("plexo_image_cache"))
-                        .maxSizeBytes(memCfg.coilDiskCacheBytes)
-                        .build()
-                }
-                .allowRgb565(memCfg.preferRgb565)
-                .crossfade(false)
-                .respectCacheHeaders(false)
-                .build()
+        isExplicitlyExiting = false
+        isPlayerActiveFlag = false
+        isInPipMode = false
+        ensureCoilImageLoader(applicationContext)
+        if (!isLaunchedFromHistory(intent)) {
+            extractSyncUri(intent)?.let { incomingSyncLink = it }
+            extractMediaDeepLinkId(intent)?.let { incomingMediaDeepLinkId = it }
         }
-        extractSyncUri(intent)?.let { incomingSyncLink = it }
-        extractMediaDeepLinkId(intent)?.let { incomingMediaDeepLinkId = it }
         setContent {
             PlexoRootApp(
                 incomingSyncUri = incomingSyncLink,
@@ -239,10 +264,20 @@ class MainActivity : ComponentActivity() {
                 onConsumeMediaDeepLink = { incomingMediaDeepLinkId = null },
                 isInPipMode = isInPipMode,
                 onPlayerActiveChanged = { active -> isPlayerActiveFlag = active },
+                onExitAppFlag = {
+                    isExplicitlyExiting = true
+                    isPlayerActiveFlag = false
+                },
                 onViewModelReady = { vm -> activeViewModelRef = java.lang.ref.WeakReference(vm) },
                 onEnterPipRequest = { enterPipSafely() },
             )
         }
+    }
+
+    override fun onDestroy() {
+        isPlayerActiveFlag = false
+        activeViewModelRef = null
+        super.onDestroy()
     }
 
     override fun onTrimMemory(level: Int) {
@@ -266,13 +301,16 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        extractSyncUri(intent)?.let { incomingSyncLink = it }
-        extractMediaDeepLinkId(intent)?.let { incomingMediaDeepLinkId = it }
+        isExplicitlyExiting = false
+        if (!isLaunchedFromHistory(intent)) {
+            extractSyncUri(intent)?.let { incomingSyncLink = it }
+            extractMediaDeepLinkId(intent)?.let { incomingMediaDeepLinkId = it }
+        }
     }
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (isPlayerActiveFlag && !isInPipMode) {
+        if (isPlayerActiveFlag && !isInPipMode && !isExplicitlyExiting && !isFinishing && !isDestroyed && canUsePip()) {
             enterPipSafely()
         }
     }
@@ -285,8 +323,17 @@ class MainActivity : ComponentActivity() {
         isInPipMode = isInPictureInPictureMode
     }
 
+    private fun canUsePip(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
+        val uiModeMgr = getSystemService(android.app.UiModeManager::class.java)
+        val isTv = uiModeMgr?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION ||
+            packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+        if (isTv) return false
+        return packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+    }
+
     private fun enterPipSafely() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        if (canUsePip() && !isFinishing && !isDestroyed) {
             runCatching {
                 val params = PictureInPictureParams.Builder()
                     .setAspectRatio(Rational(16, 9))
@@ -294,6 +341,11 @@ class MainActivity : ComponentActivity() {
                 enterPictureInPictureMode(params)
             }
         }
+    }
+
+    private fun isLaunchedFromHistory(intent: Intent?): Boolean {
+        val flags = intent?.flags ?: return false
+        return (flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
     }
 
     private fun extractSyncUri(intent: Intent?): String? {
@@ -316,6 +368,7 @@ fun PlexoRootApp(
     onConsumeMediaDeepLink: () -> Unit = {},
     isInPipMode: Boolean = false,
     onPlayerActiveChanged: (Boolean) -> Unit = {},
+    onExitAppFlag: () -> Unit = {},
     onViewModelReady: (PlexoViewModel) -> Unit = {},
     onEnterPipRequest: () -> Unit = {},
 ) {
@@ -712,6 +765,7 @@ fun PlexoRootApp(
     }
 
     val performExitApp: () -> Unit = {
+        onExitAppFlag()
         viewModel.closePlayer()
         viewModel.stopQrPairing()
         (context as? Activity)?.finishAndRemoveTask()
@@ -1462,6 +1516,7 @@ fun PlexoRootApp(
                     else -> {
                         val now = System.currentTimeMillis()
                         if (now - lastHomeBackPressMs <= 2000L) {
+                            onExitAppFlag()
                             (context as? Activity)?.finish()
                         } else {
                             lastHomeBackPressMs = now

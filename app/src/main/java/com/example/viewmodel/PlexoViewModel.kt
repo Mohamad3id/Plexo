@@ -704,16 +704,22 @@ class PlexoViewModel @JvmOverloads constructor(
         viewModelScope.launch {
             _startupProgress.value = 0.28f
             _startupStage.value = 0
-            repository.prefs.appTheme.first()
-            appLanguage.first()
-            val sid = activeServerId.first()
-            delay(if (sid != null) 220L else 420L)
-            _startupProgress.value = 0.78f
-            _startupStage.value = 1
-            delay(if (sid != null) 240L else 520L)
-            _startupProgress.value = 1f
-            delay(160L)
-            _isAppStartupReady.value = true
+            try {
+                val sid = kotlinx.coroutines.withTimeoutOrNull(1_500L) {
+                    runCatching { repository.prefs.appTheme.first() }
+                    runCatching { appLanguage.first() }
+                    runCatching { activeServerId.first() }.getOrNull()
+                }
+                delay(if (sid != null) 220L else 420L)
+                _startupProgress.value = 0.78f
+                _startupStage.value = 1
+                delay(if (sid != null) 240L else 520L)
+                _startupProgress.value = 1f
+                delay(160L)
+            } finally {
+                _startupProgress.value = 1f
+                _isAppStartupReady.value = true
+            }
         }
         refreshWeatherInfo()
         checkForAppUpdate(manual = false)
@@ -3176,7 +3182,11 @@ class PlexoViewModel @JvmOverloads constructor(
     override fun onCleared() {
         super.onCleared()
         modeCatalogCache.clear()
-        QrSyncManager.stopLanPairingServer()
-        QrSyncManager.stopAppShareServer()
+        runCatching {
+            Thread({
+                runCatching { QrSyncManager.stopLanPairingServer() }
+                runCatching { QrSyncManager.stopAppShareServer() }
+            }, "plexo-vm-cleanup").start()
+        }
     }
 }
