@@ -290,6 +290,26 @@ fun MediaDetailScreen(
     var selectedVersionId by remember(item.id) {
         mutableStateOf(cursorEntry?.selectedVersionId ?: item.id)
     }
+    var selectedVersionLangCode by remember(item.id) {
+        mutableStateOf<String?>(null)
+    }
+    val versionLanguageTabs = remember(versions) {
+        versions
+            .groupBy { it.languageCode.ifBlank { "ORIG" } }
+            .map { (code, group) ->
+                val sample = group.first()
+                Triple(code, sample.languageFlag.ifBlank { "🎬" }, sample.languageLabel.ifBlank { if (strings.isArabic) "أصلي" else "Original" } to group.size)
+            }
+            .sortedByDescending { it.third.second }
+    }
+    val displayedVersions = remember(versions, selectedVersionLangCode) {
+        val activeCode = selectedVersionLangCode
+        if (activeCode == null) {
+            versions
+        } else {
+            versions.filter { it.languageCode.ifBlank { "ORIG" } == activeCode }
+        }
+    }
     val seasonEpisodes = remember(seriesScopedEpisodes, selectedSeason) {
         seriesScopedEpisodes.filter { it.seasonNumber == selectedSeason }
     }
@@ -658,13 +678,80 @@ fun MediaDetailScreen(
             item(key = "versions_header") {
                 Spacer(modifier = Modifier.height(14.dp))
                 SectionHeader(title = "${strings.serverVersionsTitle} (${versions.size})")
+                if (versionLanguageTabs.size >= 2) {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        item(key = "ver_lang_all") {
+                            val selected = selectedVersionLangCode == null
+                            FilterChip(
+                                selected = selected,
+                                onClick = { selectedVersionLangCode = null },
+                                label = {
+                                    Text(
+                                        text = if (strings.isArabic) "الكل (${versions.size})" else "All (${versions.size})",
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    )
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = Color(0xFF00B8D4).copy(alpha = 0.28f),
+                                    selectedLabelColor = Color(0xFF67E8F9),
+                                ),
+                                border = FilterChipDefaults.filterChipBorder(
+                                    enabled = true,
+                                    selected = selected,
+                                    selectedBorderColor = Color(0xFF3DF5FF),
+                                    borderColor = BorderSubtle,
+                                ),
+                                modifier = Modifier
+                                    .tvFocusHighlight(RoundedCornerShape(10.dp), borderColor = Color(0xFF3DF5FF))
+                                    .testTag("version_lang_filter_all"),
+                            )
+                        }
+                        items(versionLanguageTabs, key = { "ver_lang_${it.first}" }) { (code, flag, labelAndCount) ->
+                            val (label, count) = labelAndCount
+                            val selected = selectedVersionLangCode == code
+                            FilterChip(
+                                selected = selected,
+                                onClick = {
+                                    selectedVersionLangCode = if (selected) null else code
+                                },
+                                label = {
+                                    Text(
+                                        text = "$flag $label ($count)",
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    )
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = Color(0xFF00B8D4).copy(alpha = 0.28f),
+                                    selectedLabelColor = Color(0xFF67E8F9),
+                                ),
+                                border = FilterChipDefaults.filterChipBorder(
+                                    enabled = true,
+                                    selected = selected,
+                                    selectedBorderColor = Color(0xFF3DF5FF),
+                                    borderColor = BorderSubtle,
+                                ),
+                                modifier = Modifier
+                                    .tvFocusHighlight(RoundedCornerShape(10.dp), borderColor = Color(0xFF3DF5FF))
+                                    .testTag("version_lang_filter_$code"),
+                            )
+                        }
+                    }
+                }
             }
-            itemsIndexed(versions, key = { idx, ver -> "ver_${ver.mediaId}_$idx" }) { _, ver ->
+            itemsIndexed(displayedVersions, key = { idx, ver -> "ver_${ver.mediaId}_$idx" }) { _, ver ->
                 var isVerFocused by remember { mutableStateOf(false) }
                 val isCurrentCopy = ver.mediaId == item.id
                 val isVerActive = isVerFocused || ver.mediaId == selectedVersionId || isCurrentCopy
                 val verKey = "ver_${ver.mediaId}"
                 val verPoster = ver.posterUrl.ifBlank { item.posterUrl }
+                val matchBadgeText = when (ver.matchReason) {
+                    "both" -> if (strings.isArabic) "نفس الاسم والبوستر" else "Name + Poster"
+                    "poster" -> if (strings.isArabic) "نفس البوستر" else "Same Poster"
+                    else -> ""
+                }
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -732,7 +819,7 @@ fun MediaDetailScreen(
                             }
                         }
                         Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -757,6 +844,43 @@ fun MediaDetailScreen(
                                             color = Color(0xFF031914),
                                             fontWeight = FontWeight.ExtraBold,
                                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                        )
+                                    }
+                                }
+                            }
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                if (ver.languageLabel.isNotBlank() || ver.languageFlag.isNotBlank()) {
+                                    Surface(
+                                        color = Color(0xFF1A3A5C),
+                                        border = BorderStroke(1.dp, Color(0xFF60A5FA).copy(alpha = 0.55f)),
+                                        shape = RoundedCornerShape(999.dp),
+                                    ) {
+                                        Text(
+                                            text = "${ver.languageFlag} ${ver.languageLabel}".trim(),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color(0xFFE0F2FE),
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                        )
+                                    }
+                                }
+                                if (matchBadgeText.isNotEmpty()) {
+                                    Surface(
+                                        color = Color(0xFF0F3D34),
+                                        border = BorderStroke(1.dp, Color(0xFF34D399).copy(alpha = 0.5f)),
+                                        shape = RoundedCornerShape(999.dp),
+                                    ) {
+                                        Text(
+                                            text = matchBadgeText,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color(0xFF6EE7B7),
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
                                         )
                                     }
                                 }

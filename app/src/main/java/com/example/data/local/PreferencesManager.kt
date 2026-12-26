@@ -259,15 +259,15 @@ class PreferencesManager(private val context: Context) {
     }
 
     val allowManualUserPass: Flow<Boolean> = context.dataStore.data.map { prefs ->
-        prefs[Keys.ALLOW_MANUAL_USER_PASS] ?: true
+        prefs[Keys.ALLOW_MANUAL_USER_PASS] ?: false
     }
 
     val allowMacInput: Flow<Boolean> = context.dataStore.data.map { prefs ->
-        prefs[Keys.ALLOW_MAC_INPUT] ?: true
+        prefs[Keys.ALLOW_MAC_INPUT] ?: false
     }
 
     val allowServerUrlInput: Flow<Boolean> = context.dataStore.data.map { prefs ->
-        prefs[Keys.ALLOW_SERVER_URL_INPUT] ?: true
+        prefs[Keys.ALLOW_SERVER_URL_INPUT] ?: false
     }
 
     val adminMessagesHistory: Flow<List<AdminPanelMessage>> = context.dataStore.data.map { prefs ->
@@ -572,14 +572,14 @@ class PreferencesManager(private val context: Context) {
     suspend fun setPanelActivationState(
         activated: Boolean,
         allowManualUserPass: Boolean,
-        allowMacInput: Boolean = true,
-        allowServerUrlInput: Boolean = true,
+        allowMacInput: Boolean = false,
+        allowServerUrlInput: Boolean = false,
     ) {
         context.dataStore.edit { prefs ->
             prefs[Keys.IS_PANEL_ACTIVATED] = activated
-            prefs[Keys.ALLOW_MANUAL_USER_PASS] = allowManualUserPass
-            prefs[Keys.ALLOW_MAC_INPUT] = allowMacInput
-            prefs[Keys.ALLOW_SERVER_URL_INPUT] = allowServerUrlInput
+            prefs[Keys.ALLOW_MANUAL_USER_PASS] = activated && allowManualUserPass
+            prefs[Keys.ALLOW_MAC_INPUT] = activated && allowMacInput
+            prefs[Keys.ALLOW_SERVER_URL_INPUT] = activated && allowServerUrlInput
         }
     }
 

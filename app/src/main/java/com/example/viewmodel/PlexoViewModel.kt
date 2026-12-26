@@ -576,6 +576,14 @@ class PlexoViewModel @JvmOverloads constructor(
     private val _selectedPerson = MutableStateFlow<PersonCredits?>(null)
     val selectedPerson: StateFlow<PersonCredits?> = _selectedPerson.asStateFlow()
 
+    private val personCreditsCacheLock = Any()
+    private val personCreditsCache = object : LinkedHashMap<String, PersonCredits>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, PersonCredits>?): Boolean = size > 60
+    }
+    private val personKnownTitlesCache = object : LinkedHashMap<String, MutableSet<String>>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, MutableSet<String>>?): Boolean = size > 60
+    }
+
     private var detailLoadJob: Job? = null
 
     private val _isManualRefreshing = MutableStateFlow(false)
@@ -664,13 +672,13 @@ class PlexoViewModel @JvmOverloads constructor(
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     val allowManualUserPass: StateFlow<Boolean> = repository.prefs.allowManualUserPass
-        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     val allowMacInput: StateFlow<Boolean> = repository.prefs.allowMacInput
-        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     val allowServerUrlInput: StateFlow<Boolean> = repository.prefs.allowServerUrlInput
-        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     val adminMessages: StateFlow<List<AdminPanelMessage>> = repository.prefs.adminMessagesHistory
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
@@ -972,6 +980,12 @@ class PlexoViewModel @JvmOverloads constructor(
         _showModeSelector.value = false
     }
 
+    private fun panelPermissionRequiredMessage(isAr: Boolean): String = if (isAr) {
+        "يجب الحصول على إذن من لوحة التفعيل أولاً قبل تسجيل الدخول"
+    } else {
+        "Approval from the activation panel is required before signing in"
+    }
+
     fun connectServer(
         method: AuthMethod,
         serverName: String,
@@ -984,6 +998,27 @@ class PlexoViewModel @JvmOverloads constructor(
         onConnected: () -> Unit,
     ) {
         viewModelScope.launch {
+            val isAr = strings.value.isArabic
+            if (!isPanelActivated.value) {
+                _authError.value = panelPermissionRequiredMessage(isAr)
+                return@launch
+            }
+            if (method == AuthMethod.USERNAME_PASSWORD && !allowManualUserPass.value) {
+                _authError.value = if (isAr) {
+                    "تم تعطيل الدخول باسم المستخدم وكلمة المرور من لوحة التفعيل"
+                } else {
+                    "Username & password login is disabled by the activation panel"
+                }
+                return@launch
+            }
+            if (method == AuthMethod.XTREAM_SERVER && !allowServerUrlInput.value) {
+                _authError.value = if (isAr) {
+                    "تم تعطيل الدخول برابط السيرفر من لوحة التفعيل"
+                } else {
+                    "Server URL login is disabled by the activation panel"
+                }
+                return@launch
+            }
             _isConnecting.value = true
             _authError.value = null
             val res = repository.connectWithCredentials(
@@ -995,7 +1030,7 @@ class PlexoViewModel @JvmOverloads constructor(
                 activationCode = activationCode,
                 m3uUrl = m3uUrl,
                 localM3uUri = localM3uUri,
-                isArabic = strings.value.isArabic,
+                isArabic = isAr,
             )
             _isConnecting.value = false
             res.onSuccess {
@@ -1024,12 +1059,16 @@ class PlexoViewModel @JvmOverloads constructor(
 
     fun useSavedServer(serverId: Long, onConnected: () -> Unit) {
         viewModelScope.launch {
+            val isAr = strings.value.isArabic
+            if (!isPanelActivated.value) {
+                _authError.value = panelPermissionRequiredMessage(isAr)
+                return@launch
+            }
             _isConnecting.value = true
             _authError.value = null
             _refreshMessage.value = null
             _unlockedCategoriesSession.value = emptySet()
             _manualThemeOverrideInSpecialMode.value = null
-            val isAr = strings.value.isArabic
             val res = repository.activateSavedServer(serverId, isAr, reloadFromServer = true)
             _isConnecting.value = false
             res.onSuccess {
@@ -1381,22 +1420,99 @@ class PlexoViewModel @JvmOverloads constructor(
 
     private var personProfileJob: Job? = null
 
+    private fun personCacheKey(personName: String): String {
+        val sid = activeServerId.value ?: 0L
+        val mode = activeProfileMode.value.name
+        val norm = com.example.data.translation.LocalMetadataTranslator.normalizeArabic(personName.trim())
+            .ifBlank { personName.trim().lowercase(java.util.Locale.ROOT) }
+        return "$sid|$mode|$norm"
+    }
+
+    private fun mergePersonCredits(
+        existing: PersonCredits?,
+        incoming: PersonCredits,
+        isLoadingProfile: Boolean,
+    ): PersonCredits {
+        val baseWorks = existing?.works.orEmpty()
+        val seenGroupKeys = HashSet<String>(baseWorks.size + incoming.works.size)
+        val seenIds = HashSet<String>(baseWorks.size + incoming.works.size)
+        val merged = ArrayList<MediaItem>(baseWorks.size + incoming.works.size)
+        val groupIndexMap = HashMap<String, Int>(baseWorks.size + incoming.works.size)
+
+        // 1. Retain every previously shown result in order
+        for (item in baseWorks) {
+            val gKey = "${item.type.name}_${item.groupKey.ifBlank { item.id }}"
+            if (seenIds.add(item.id) && seenGroupKeys.add(gKey)) {
+                groupIndexMap[gKey] = merged.size
+                merged.add(item)
+            }
+        }
+
+        // 2. Append newly discovered works (enriching existing entries if incoming has fuller metadata)
+        var addedCount = 0
+        for (item in incoming.works) {
+            val gKey = "${item.type.name}_${item.groupKey.ifBlank { item.id }}"
+            val existingIdx = groupIndexMap[gKey]
+            if (existingIdx != null) {
+                val cur = merged[existingIdx]
+                if ((cur.posterUrl.isBlank() && item.posterUrl.isNotBlank()) ||
+                    (cur.rating <= 0.0 && item.rating > 0.0) ||
+                    (cur.cast.isEmpty() && item.cast.isNotEmpty())
+                ) {
+                    merged[existingIdx] = item
+                }
+                continue
+            }
+            if (seenIds.add(item.id) && seenGroupKeys.add(gKey)) {
+                groupIndexMap[gKey] = merged.size
+                merged.add(item)
+                addedCount++
+            }
+        }
+
+        return PersonCredits(
+            personName = incoming.personName,
+            isDirector = existing?.isDirector ?: incoming.isDirector,
+            works = merged,
+            photoUrl = incoming.photoUrl.ifBlank { existing?.photoUrl.orEmpty() },
+            bio = incoming.bio.ifBlank { existing?.bio.orEmpty() },
+            isLoadingProfile = isLoadingProfile,
+            newlyAddedCount = addedCount,
+        )
+    }
+
     fun openPersonCredits(name: String, isDirector: Boolean) {
         val cleanName = name.trim()
         if (cleanName.isBlank()) return
         recordUserInterest(cleanName)
         personProfileJob?.cancel()
 
+        val cacheKey = personCacheKey(cleanName)
+        val (cachedCredits, cachedKnownTitles) = synchronized(personCreditsCacheLock) {
+            personCreditsCache[cacheKey] to personKnownTitlesCache[cacheKey]?.toSet().orEmpty()
+        }
+
         // Always scan the full server movie/series catalog (never limited to a single category)
         val scopeCatalog = (visibleCatalog.value.ifEmpty { catalog.value })
             .filter { it.type == MediaType.MOVIE || it.type == MediaType.SERIES }
-        val initialCredits = repository.getPersonCredits(
+        val localScan = repository.getPersonCredits(
             personName = cleanName,
             isDirector = isDirector,
             allItems = scopeCatalog,
+            extraKnownTitles = cachedKnownTitles,
+            photoUrl = cachedCredits?.photoUrl.orEmpty(),
+            bio = cachedCredits?.bio.orEmpty(),
             isLoadingProfile = true,
         )
-        _selectedPerson.value = initialCredits
+        val initialMerged = mergePersonCredits(
+            existing = cachedCredits,
+            incoming = localScan,
+            isLoadingProfile = true,
+        )
+        synchronized(personCreditsCacheLock) {
+            personCreditsCache[cacheKey] = initialMerged
+        }
+        _selectedPerson.value = initialMerged
 
         val preferArabic = appLanguage.value == AppLanguage.ARABIC
         personProfileJob = viewModelScope.launch(Dispatchers.IO) {
@@ -1407,20 +1523,37 @@ class PlexoViewModel @JvmOverloads constructor(
                 )
             }.getOrNull()
 
-            if (_selectedPerson.value?.personName != cleanName) return@launch
+            val mergedKnownTitles = synchronized(personCreditsCacheLock) {
+                val bucket = personKnownTitlesCache.getOrPut(cacheKey) { LinkedHashSet() }
+                if (meta != null && meta.knownWorkTitles.isNotEmpty()) {
+                    bucket.addAll(meta.knownWorkTitles)
+                }
+                bucket.toSet()
+            }
 
             val updatedCredits = withContext(Dispatchers.Default) {
                 val latestScope = (visibleCatalog.value.ifEmpty { catalog.value })
                     .filter { it.type == MediaType.MOVIE || it.type == MediaType.SERIES }
-                repository.getPersonCredits(
+                val scanned = repository.getPersonCredits(
                     personName = cleanName,
                     isDirector = isDirector,
                     allItems = latestScope,
-                    extraKnownTitles = meta?.knownWorkTitles.orEmpty(),
+                    extraKnownTitles = mergedKnownTitles,
                     photoUrl = meta?.photoUrl.orEmpty(),
                     bio = meta?.bio.orEmpty(),
                     isLoadingProfile = false,
                 )
+                val base = synchronized(personCreditsCacheLock) {
+                    personCreditsCache[cacheKey] ?: initialMerged
+                }
+                mergePersonCredits(
+                    existing = base,
+                    incoming = scanned,
+                    isLoadingProfile = false,
+                )
+            }
+            synchronized(personCreditsCacheLock) {
+                personCreditsCache[cacheKey] = updatedCredits
             }
             if (_selectedPerson.value?.personName == cleanName) {
                 _selectedPerson.value = updatedCredits
@@ -2575,6 +2708,10 @@ class PlexoViewModel @JvmOverloads constructor(
     ) {
         viewModelScope.launch {
             val isAr = strings.value.isArabic
+            if (!isPanelActivated.value) {
+                _authError.value = panelPermissionRequiredMessage(isAr)
+                return@launch
+            }
             if (!allowManualUserPass.value) {
                 _authError.value = if (isAr) {
                     "تم تعطيل الدخول باسم المستخدم وكلمة المرور من لوحة التفعيل"
@@ -2624,6 +2761,10 @@ class PlexoViewModel @JvmOverloads constructor(
     ) {
         viewModelScope.launch {
             val isAr = strings.value.isArabic
+            if (!isPanelActivated.value) {
+                _authError.value = panelPermissionRequiredMessage(isAr)
+                return@launch
+            }
             if (!allowServerUrlInput.value) {
                 _authError.value = if (isAr) {
                     "تم تعطيل الدخول برابط السيرفر من لوحة التفعيل"

@@ -1462,18 +1462,43 @@ fun PersonFilmographySheet(
                         }
                     }
 
-                    Text(
-                        text = if (strings.isArabic) {
-                            "أعماله في السيرفر: $movieCount فيلم • $seriesCount مسلسل"
-                        } else {
-                            "On server: $movieCount movies • $seriesCount series"
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = LiveEmerald,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = if (strings.isArabic) {
+                                "أعماله في السيرفر: $movieCount فيلم • $seriesCount مسلسل"
+                            } else {
+                                "On server: $movieCount movies • $seriesCount series"
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = LiveEmerald,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (!personCredits.isLoadingProfile && personCredits.newlyAddedCount > 0) {
+                            Surface(
+                                color = LiveEmerald.copy(alpha = 0.2f),
+                                border = BorderStroke(1.dp, LiveEmerald.copy(alpha = 0.65f)),
+                                shape = RoundedCornerShape(999.dp),
+                            ) {
+                                Text(
+                                    text = if (strings.isArabic) {
+                                        "+${personCredits.newlyAddedCount} جديد"
+                                    } else {
+                                        "+${personCredits.newlyAddedCount} new"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = LiveEmerald,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
+                    }
 
                     if (personCredits.bio.isNotBlank()) {
                         Text(
@@ -1483,7 +1508,8 @@ fun PersonFilmographySheet(
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
-                    } else if (personCredits.isLoadingProfile) {
+                    }
+                    if (personCredits.isLoadingProfile) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1494,10 +1520,18 @@ fun PersonFilmographySheet(
                                 modifier = Modifier.size(14.dp),
                             )
                             Text(
-                                text = if (strings.isArabic) {
-                                    "جاري جلب الصورة والبحث عن كل أعماله في السيرفر..."
+                                text = if (personCredits.works.isNotEmpty()) {
+                                    if (strings.isArabic) {
+                                        "تم الاحتفاظ بـ ${personCredits.works.size} عمل • جاري إضافة الأعمال الجديدة..."
+                                    } else {
+                                        "Keeping ${personCredits.works.size} titles • adding new results..."
+                                    }
                                 } else {
-                                    "Loading photo & matching all server titles..."
+                                    if (strings.isArabic) {
+                                        "جاري جلب الصورة والبحث عن كل أعماله في السيرفر..."
+                                    } else {
+                                        "Loading photo & matching all server titles..."
+                                    }
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = ElectricSky,

@@ -9,8 +9,25 @@ object MediaGroupingUtils {
     private val noiseWords = hashSetOf(
         "8k", "4320p", "4k", "uhd", "2160p", "fhd", "1080p", "hd", "720p",
         "sd", "480p", "hevc", "h265", "x265", "x264", "bluray", "web", "dl",
-        "webrip", "multi", "dual", "sub", "dub", "ar", "en", "fr",
-        "مترجم", "مدبلج", "نسخة", "عالية",
+        "webrip", "multi", "dual", "sub", "dub", "dubbed", "subbed",
+        "ar", "arb", "ara", "arabic", "en", "eng", "english", "us", "uk",
+        "fr", "fra", "fre", "french", "vf", "vff", "vfi", "vostfr", "truefrench",
+        "de", "ger", "german", "deutsch", "es", "esp", "spa", "spanish", "latino", "castellano",
+        "it", "ita", "italian", "tr", "tur", "turkish", "ru", "rus", "russian",
+        "pt", "por", "portuguese", "hi", "hin", "hindi", "nl", "dut", "dutch",
+        "pl", "pol", "polish", "kr", "kor", "korean", "jp", "jpn", "japanese",
+        "cn", "chi", "chinese", "fa", "per", "persian", "farsi", "ku", "kurdish",
+        "مترجم", "مترجمة", "مدبلج", "مدبلجة", "نسخة", "عالية",
+        "عربي", "عربية", "فرنسي", "فرنسية", "الماني", "ألماني", "المانية", "ألمانية",
+        "اسباني", "إسباني", "ايطالي", "إيطالي", "تركي", "تركية", "روسي", "روسية",
+        "هندي", "هندية", "انجليزي", "إنجليزي", "انكليزي", "كوري", "ياباني", "صيني",
+    )
+
+    data class DetectedVersionLanguage(
+        val code: String,
+        val flagEmoji: String,
+        val labelAr: String,
+        val labelEn: String,
     )
 
     private fun isWordChar(c: Char): Boolean = c.isLetterOrDigit()
@@ -90,15 +107,166 @@ object MediaGroupingUtils {
         else -> 1
     }
 
+    fun detectVersionLanguage(
+        title: String,
+        category: String = "",
+        audioLanguages: List<String> = emptyList(),
+    ): DetectedVersionLanguage {
+        val combined = "$title $category".lowercase(Locale.ROOT)
+        val titleLower = title.lowercase(Locale.ROOT)
+        val catLower = category.lowercase(Locale.ROOT)
+        val audioCodes = audioLanguages.map { it.trim().lowercase(Locale.ROOT) }.filter { it.isNotEmpty() }.toSet()
+
+        fun hasAnyWord(text: String, vararg tokens: String): Boolean =
+            tokens.any { hasWordToken(text, it) }
+
+        fun hasAnySub(text: String, vararg subs: String): Boolean =
+            subs.any { text.contains(it) }
+
+        return when {
+            hasAnyWord(titleLower, "multi", "dual") || hasAnySub(titleLower, "متعدد اللغات", "متعددة اللغات") ||
+                hasAnyWord(catLower, "multi", "dual") || hasAnySub(catLower, "متعددة", "متعدد") ->
+                DetectedVersionLanguage("MULTI", "🌐", "متعدد اللغات", "Multi-Language")
+
+            hasAnyWord(titleLower, "vf", "vff", "vfi", "vostfr", "truefrench", "french", "fr", "fra", "fre") ||
+                hasAnySub(titleLower, "فرنسي", "فرنسية", "fr-", "fr|", "|fr", "[fr]", "(fr)") ||
+                hasAnyWord(catLower, "french", "fr", "vf", "vostfr", "truefrench", "fra") ||
+                hasAnySub(catLower, "فرنسي", "فرنسية", "fr -", "fr |") ->
+                DetectedVersionLanguage("FR", "🇫🇷", "النسخة الفرنسية", "French")
+
+            hasAnyWord(titleLower, "de", "ger", "german", "deutsch") ||
+                hasAnySub(titleLower, "الماني", "ألماني", "المانية", "ألمانية", "de-", "de|", "|de", "[de]", "(de)") ||
+                hasAnyWord(catLower, "german", "deutsch", "de", "ger") ||
+                hasAnySub(catLower, "الماني", "ألماني", "المانية", "de -", "de |") ->
+                DetectedVersionLanguage("DE", "🇩🇪", "النسخة الألمانية", "German")
+
+            hasAnyWord(titleLower, "es", "esp", "spa", "spanish", "latino", "castellano") ||
+                hasAnySub(titleLower, "اسباني", "إسباني", "اسبانيه", "es-", "es|", "|es", "[es]", "(es)") ||
+                hasAnyWord(catLower, "spanish", "es", "esp", "spa", "latino", "castellano") ||
+                hasAnySub(catLower, "اسباني", "إسباني") ->
+                DetectedVersionLanguage("ES", "🇪🇸", "النسخة الإسبانية", "Spanish")
+
+            hasAnyWord(titleLower, "it", "ita", "italian") ||
+                hasAnySub(titleLower, "ايطالي", "إيطالي", "it-", "it|", "|it", "[it]", "(it)") ||
+                hasAnyWord(catLower, "italian", "it", "ita") ||
+                hasAnySub(catLower, "ايطالي", "إيطالي") ->
+                DetectedVersionLanguage("IT", "🇮🇹", "النسخة الإيطالية", "Italian")
+
+            hasAnyWord(titleLower, "tr", "tur", "turkish") ||
+                hasAnySub(titleLower, "تركي", "تركية", "tr-", "tr|", "|tr", "[tr]", "(tr)") ||
+                hasAnyWord(catLower, "turkish", "tr", "tur") ||
+                hasAnySub(catLower, "تركي", "تركية") ->
+                DetectedVersionLanguage("TR", "🇹🇷", "النسخة التركية", "Turkish")
+
+            hasAnyWord(titleLower, "ru", "rus", "russian") ||
+                hasAnySub(titleLower, "روسي", "روسية", "[ru]", "(ru)") ||
+                hasAnyWord(catLower, "russian", "ru", "rus") ||
+                hasAnySub(catLower, "روسي", "روسية") ->
+                DetectedVersionLanguage("RU", "🇷🇺", "النسخة الروسية", "Russian")
+
+            hasAnyWord(titleLower, "pt", "por", "portuguese", "ptbr", "br") ||
+                hasAnySub(titleLower, "برتغالي", "برتغالية", "[pt]", "(pt)") ||
+                hasAnyWord(catLower, "portuguese", "pt", "por", "brazil") ||
+                hasAnySub(catLower, "برتغالي") ->
+                DetectedVersionLanguage("PT", "🇵🇹", "النسخة البرتغالية", "Portuguese")
+
+            hasAnyWord(titleLower, "hi", "hin", "hindi", "bollywood") ||
+                hasAnySub(titleLower, "هندي", "هندية", "بوليوود", "[hi]", "(hi)") ||
+                hasAnyWord(catLower, "hindi", "hin", "bollywood", "indian") ||
+                hasAnySub(catLower, "هندي", "هندية", "بوليوود") ->
+                DetectedVersionLanguage("HI", "🇮🇳", "النسخة الهندية", "Hindi")
+
+            hasAnyWord(titleLower, "nl", "dut", "dutch", "netherlands") ||
+                hasAnySub(titleLower, "هولندي", "هولندية", "[nl]", "(nl)") ||
+                hasAnyWord(catLower, "dutch", "nl", "dut") ||
+                hasAnySub(catLower, "هولندي") ->
+                DetectedVersionLanguage("NL", "🇳🇱", "النسخة الهولندية", "Dutch")
+
+            hasAnyWord(titleLower, "pl", "pol", "polish") ||
+                hasAnySub(titleLower, "بولندي", "بولندية", "[pl]", "(pl)") ||
+                hasAnyWord(catLower, "polish", "pl", "pol") ||
+                hasAnySub(catLower, "بولندي") ->
+                DetectedVersionLanguage("PL", "🇵🇱", "النسخة البولندية", "Polish")
+
+            hasAnyWord(titleLower, "kr", "kor", "korean", "kdrama") ||
+                hasAnySub(titleLower, "كوري", "كورية", "[kr]", "(kr)") ||
+                hasAnyWord(catLower, "korean", "kr", "kor", "kdrama") ||
+                hasAnySub(catLower, "كوري", "كورية") ->
+                DetectedVersionLanguage("KO", "🇰🇷", "النسخة الكورية", "Korean")
+
+            hasAnyWord(titleLower, "jp", "jpn", "japanese") ||
+                hasAnySub(titleLower, "ياباني", "يابانية", "[jp]", "(jp)") ||
+                hasAnyWord(catLower, "japanese", "jp", "jpn") ||
+                hasAnySub(catLower, "ياباني", "يابانية") ->
+                DetectedVersionLanguage("JA", "🇯🇵", "النسخة اليابانية", "Japanese")
+
+            hasAnyWord(titleLower, "cn", "chi", "chinese", "mandarin") ||
+                hasAnySub(titleLower, "صيني", "صينية", "[cn]", "(cn)") ||
+                hasAnyWord(catLower, "chinese", "cn", "chi") ||
+                hasAnySub(catLower, "صيني", "صينية") ->
+                DetectedVersionLanguage("ZH", "🇨🇳", "النسخة الصينية", "Chinese")
+
+            hasAnyWord(titleLower, "fa", "per", "persian", "farsi") ||
+                hasAnySub(titleLower, "فارسي", "فارسية", "[fa]", "(fa)") ||
+                hasAnyWord(catLower, "persian", "farsi", "fa") ||
+                hasAnySub(catLower, "فارسي") ->
+                DetectedVersionLanguage("FA", "🇮🇷", "النسخة الفارسية", "Persian")
+
+            hasAnyWord(titleLower, "ar", "arb", "ara", "arabic") ||
+                hasAnySub(titleLower, "عربي", "عربية", "مدبلج", "مترجم", "ar-", "ar|", "|ar", "[ar]", "(ar)") ||
+                hasAnyWord(catLower, "ar", "arb", "ara", "arabic") ||
+                hasAnySub(catLower, "عربي", "عربية", "مدبلج", "مترجم", "ar -", "ar |") ||
+                combined.any { it in '\u0600'..'\u06FF' } ->
+                DetectedVersionLanguage("AR", "🇸🇦", "النسخة العربية", "Arabic")
+
+            hasAnyWord(titleLower, "en", "eng", "english", "uk", "us") ||
+                hasAnySub(titleLower, "انجليزي", "إنجليزي", "انكليزي", "en-", "en|", "|en", "[en]", "(en)") ||
+                hasAnyWord(catLower, "english", "eng", "en", "uk", "us", "usa") ||
+                hasAnySub(catLower, "انجليزي", "إنجليزي", "اجنبي", "أجنبي") ->
+                DetectedVersionLanguage("EN", "🇬🇧", "النسخة الإنجليزية", "English")
+
+            "fr" in audioCodes -> DetectedVersionLanguage("FR", "🇫🇷", "النسخة الفرنسية", "French")
+            "de" in audioCodes -> DetectedVersionLanguage("DE", "🇩🇪", "النسخة الألمانية", "German")
+            "es" in audioCodes -> DetectedVersionLanguage("ES", "🇪🇸", "النسخة الإسبانية", "Spanish")
+            "it" in audioCodes -> DetectedVersionLanguage("IT", "🇮🇹", "النسخة الإيطالية", "Italian")
+            "tr" in audioCodes -> DetectedVersionLanguage("TR", "🇹🇷", "النسخة التركية", "Turkish")
+            "ar" in audioCodes && "en" !in audioCodes -> DetectedVersionLanguage("AR", "🇸🇦", "النسخة العربية", "Arabic")
+            "en" in audioCodes && "ar" !in audioCodes -> DetectedVersionLanguage("EN", "🇬🇧", "النسخة الإنجليزية", "English")
+            else -> DetectedVersionLanguage("", "🎬", "النسخة الأصلية", "Original")
+        }
+    }
+
+    fun normalizePosterKey(rawUrl: String): String {
+        val clean = rawUrl.trim()
+        if (clean.length < 10) return ""
+        return clean
+            .substringBefore('?')
+            .substringBefore('#')
+            .removePrefix("https://")
+            .removePrefix("http://")
+            .removePrefix("www.")
+            .trimEnd('/')
+            .lowercase(Locale.ROOT)
+    }
+
     fun extractAudioLabel(title: String, category: String, isArabicPreferred: Boolean): String {
         val combined = "$title $category".lowercase(Locale.ROOT)
+        val lang = detectVersionLanguage(title, category)
+        val langName = if (isArabicPreferred) lang.labelAr else lang.labelEn
         return when {
             combined.contains("multi") || combined.contains("متعددة") || combined.contains("dual") ->
-                if (isArabicPreferred) "متعدد اللغات (عربي / إنجليزي)" else "Multi-Audio (AR / EN)"
+                if (isArabicPreferred) "متعدد اللغات" else "Multi-Audio"
             combined.contains("مدبلج") || combined.contains("dub") ->
-                if (isArabicPreferred) "مدبلج للعربية" else "Arabic Dubbed"
+                if (lang.code.isNotEmpty() && lang.code != "AR") {
+                    if (isArabicPreferred) "مدبلج • $langName" else "Dubbed • $langName"
+                } else {
+                    if (isArabicPreferred) "مدبلج للعربية" else "Arabic Dubbed"
+                }
+            combined.contains("vostfr") ->
+                if (isArabicPreferred) "مترجم للفرنسية (VOSTFR)" else "French Sub (VOSTFR)"
             combined.contains("مترجم") || combined.contains("sub") ->
-                if (isArabicPreferred) "صوت أصلي + ترجمة عربية" else "Original + AR Sub"
+                if (isArabicPreferred) "صوت أصلي + ترجمة" else "Original + Sub"
+            lang.code.isNotEmpty() -> langName
             else ->
                 if (isArabicPreferred) "صوت أصلي" else "Original Audio"
         }

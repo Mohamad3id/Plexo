@@ -64,6 +64,15 @@ interface PlexoDao {
     @Query("SELECT * FROM media_items WHERE serverId = :serverId AND groupKey = :groupKey")
     suspend fun getVersionsByGroupKey(serverId: Long, groupKey: String): List<MediaItemEntity>
 
+    @Query("SELECT * FROM media_items WHERE serverId = :serverId AND type = :type AND posterUrl = :posterUrl AND posterUrl != '' LIMIT 80")
+    suspend fun getVersionsByPosterUrl(serverId: Long, type: String, posterUrl: String): List<MediaItemEntity>
+
+    @Query("SELECT * FROM media_items WHERE serverId = :serverId AND type = :type AND backdropUrl = :backdropUrl AND backdropUrl != '' LIMIT 80")
+    suspend fun getVersionsByBackdropUrl(serverId: Long, type: String, backdropUrl: String): List<MediaItemEntity>
+
+    @Query("SELECT * FROM media_items WHERE serverId = :serverId AND type = :type AND title LIKE :pattern ESCAPE '\\' LIMIT 120")
+    suspend fun getVersionsByTitlePattern(serverId: Long, type: String, pattern: String): List<MediaItemEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertMediaItems(items: List<MediaItemEntity>)
 

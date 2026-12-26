@@ -1484,32 +1484,128 @@ class PlexoRepository(private val context: Context) {
     }
 
     suspend fun getServerVersionsFor(item: MediaItem, isArabic: Boolean): List<ServerVersion> {
-        val entities = dao.getVersionsByGroupKey(item.serverId, item.groupKey)
-        val sameType = entities.filter { it.type == item.type.name }
-            .ifEmpty { listOfNotNull(entities.firstOrNull { it.id == item.id }) }
+        val targetType = item.type.name
+        val targetCleanKey = MediaGroupingUtils.normalizeGroupKey(item.title)
+        val targetPosterKey = MediaGroupingUtils.normalizePosterKey(item.posterUrl)
+        val targetBackdropKey = MediaGroupingUtils.normalizePosterKey(item.backdropUrl)
+
+        val candidateMap = LinkedHashMap<String, MediaItemEntity>()
+        fun addAll(list: List<MediaItemEntity>) {
+            for (e in list) {
+                if (e.type == targetType) {
+                    candidateMap.putIfAbsent(e.id, e)
+                }
+            }
+        }
+
+        // 1. Exact groupKey match (same normalized title at sync time)
+        if (item.groupKey.isNotBlank()) {
+            addAll(dao.getVersionsByGroupKey(item.serverId, item.groupKey))
+        }
+
+        // 2. Poster & backdrop URL matches (catches French/German/Arabic/translated titles sharing the same poster)
+        val posterCandidates = buildList {
+            if (item.posterUrl.isNotBlank()) {
+                val clean = item.posterUrl.trim()
+                add(clean)
+                when {
+                    clean.startsWith("https://") -> add("http://" + clean.removePrefix("https://"))
+                    clean.startsWith("http://") -> add("https://" + clean.removePrefix("http://"))
+                }
+            }
+        }.distinct()
+        for (url in posterCandidates) {
+            addAll(dao.getVersionsByPosterUrl(item.serverId, targetType, url))
+            addAll(dao.getVersionsByBackdropUrl(item.serverId, targetType, url))
+        }
+
+        if (item.backdropUrl.isNotBlank() && item.backdropUrl.trim() != item.posterUrl.trim()) {
+            val cleanBackdrop = item.backdropUrl.trim()
+            addAll(dao.getVersionsByBackdropUrl(item.serverId, targetType, cleanBackdrop))
+            addAll(dao.getVersionsByPosterUrl(item.serverId, targetType, cleanBackdrop))
+        }
+
+        // 3. Normalized title token match (catches older DB rows cached before language noise-word stripping)
+        val coreToken = targetCleanKey
+            .split(' ')
+            .filter { it.length >= 4 }
+            .maxByOrNull { it.length }
+            ?: targetCleanKey.takeIf { it.length >= 3 }
+        if (!coreToken.isNullOrBlank()) {
+            val escaped = coreToken
+                .replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_")
+            val patternRows = dao.getVersionsByTitlePattern(item.serverId, targetType, "%$escaped%")
+            for (e in patternRows) {
+                if (candidateMap.containsKey(e.id)) continue
+                val eCleanKey = MediaGroupingUtils.normalizeGroupKey(e.title)
+                val ePosterKey = MediaGroupingUtils.normalizePosterKey(e.posterUrl)
+                val eBackdropKey = MediaGroupingUtils.normalizePosterKey(e.backdropUrl)
+                val matchesName = e.groupKey == item.groupKey ||
+                    (targetCleanKey.isNotBlank() && eCleanKey == targetCleanKey)
+                val matchesPoster = (targetPosterKey.isNotEmpty() && (ePosterKey == targetPosterKey || eBackdropKey == targetPosterKey)) ||
+                    (targetBackdropKey.isNotEmpty() && (eBackdropKey == targetBackdropKey || ePosterKey == targetBackdropKey))
+                if (matchesName || matchesPoster) {
+                    candidateMap[e.id] = e
+                }
+            }
+        }
+
+        // Always ensure current item is included
+        candidateMap.putIfAbsent(item.id, item.toEntity())
+
+        val sameType = candidateMap.values.toList()
         val deduped = if (item.type == MediaType.SERIES) {
             sameType.distinctBy { it.id }
         } else {
             sameType.distinctBy { it.streamUrl.trim().ifBlank { it.id } }
         }
+
+        val preferredLangCode = if (isArabic) "AR" else "EN"
         return deduped
             .map { e ->
+                val audioCodes = fastSplitCsv(e.audioLanguagesCsv)
+                val detectedLang = MediaGroupingUtils.detectVersionLanguage(
+                    title = e.title,
+                    category = e.categoryName,
+                    audioLanguages = audioCodes,
+                )
+                val ePosterKey = MediaGroupingUtils.normalizePosterKey(e.posterUrl)
+                val eBackdropKey = MediaGroupingUtils.normalizePosterKey(e.backdropUrl)
+                val posterMatched = (targetPosterKey.isNotEmpty() && (ePosterKey == targetPosterKey || eBackdropKey == targetPosterKey)) ||
+                    (targetBackdropKey.isNotEmpty() && (eBackdropKey == targetBackdropKey || ePosterKey == targetBackdropKey))
+                val nameMatched = e.groupKey == item.groupKey ||
+                    (targetCleanKey.isNotBlank() && MediaGroupingUtils.normalizeGroupKey(e.title) == targetCleanKey)
+                val matchReason = when {
+                    e.id == item.id -> "current"
+                    posterMatched && nameMatched -> "both"
+                    posterMatched -> "poster"
+                    else -> "name"
+                }
                 ServerVersion(
                     mediaId = e.id,
                     title = e.title,
                     categoryName = e.categoryName,
                     qualityBadge = e.qualityLabel,
                     audioLabel = MediaGroupingUtils.extractAudioLabel(e.title, e.categoryName, isArabic),
-                    containerFormat = e.containerExtension.uppercase(),
+                    containerFormat = e.containerExtension.uppercase(java.util.Locale.ROOT),
                     streamUrl = e.streamUrl,
                     resolutionRank = MediaGroupingUtils.qualityRank(e.qualityLabel),
                     posterUrl = e.posterUrl.ifBlank { e.backdropUrl.ifBlank { item.posterUrl } },
+                    languageCode = detectedLang.code,
+                    languageFlag = detectedLang.flagEmoji,
+                    languageLabel = if (isArabic) detectedLang.labelAr else detectedLang.labelEn,
+                    matchReason = matchReason,
                 )
             }
             .sortedWith(
                 compareByDescending<ServerVersion> { it.mediaId == item.id }
+                    .thenByDescending { it.matchReason == "both" }
+                    .thenByDescending { it.languageCode == preferredLangCode }
                     .thenByDescending { it.resolutionRank }
-                    .thenBy { it.categoryName.lowercase() }
+                    .thenBy { it.languageCode.ifEmpty { "ZZ" } }
+                    .thenBy { it.categoryName.lowercase(java.util.Locale.ROOT) }
             )
     }
 

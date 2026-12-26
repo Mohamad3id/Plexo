@@ -114,6 +114,10 @@ data class ServerVersion(
     val streamUrl: String,
     val resolutionRank: Int,
     val posterUrl: String = "",
+    val languageCode: String = "",
+    val languageFlag: String = "",
+    val languageLabel: String = "",
+    val matchReason: String = "",
 )
 
 data class EpisodeItem(
@@ -136,6 +140,7 @@ data class PersonCredits(
     val photoUrl: String = "",
     val bio: String = "",
     val isLoadingProfile: Boolean = false,
+    val newlyAddedCount: Int = 0,
 )
 
 data class PlaybackConfig(

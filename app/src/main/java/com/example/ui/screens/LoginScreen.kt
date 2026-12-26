@@ -155,11 +155,15 @@ fun LoginScreen(
     val clipboardManager = LocalClipboardManager.current
     var showGuide by remember { mutableStateOf(false) }
     var serverPendingDelete by remember { mutableStateOf<ServerConnectionEntity?>(null) }
-    val enabledModes = remember(allowMacInput, allowManualUserPass, allowServerUrlInput) {
-        buildList {
-            if (allowMacInput) add(LoginActivationMode.MAC_ADDRESS)
-            if (allowManualUserPass) add(LoginActivationMode.USER_PASSWORD)
-            if (allowServerUrlInput) add(LoginActivationMode.SERVER_DETAILS)
+    val enabledModes = remember(isPanelActivated, allowMacInput, allowManualUserPass, allowServerUrlInput) {
+        if (!isPanelActivated) {
+            emptyList()
+        } else {
+            buildList {
+                if (allowMacInput) add(LoginActivationMode.MAC_ADDRESS)
+                if (allowManualUserPass) add(LoginActivationMode.USER_PASSWORD)
+                if (allowServerUrlInput) add(LoginActivationMode.SERVER_DETAILS)
+            }
         }
     }
     var selectedActivationMode by remember {
@@ -419,6 +423,255 @@ fun LoginScreen(
                                 }
                             }
 
+                            if (!isPanelActivated) {
+                                Card(
+                                    colors = CardDefaults.cardColors(containerColor = MidnightSurface.copy(alpha = 0.95f)),
+                                    border = BorderStroke(1.8.dp, WarningAmber.copy(alpha = 0.85f)),
+                                    shape = RoundedCornerShape(18.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("login_panel_permission_gate_card"),
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(16.dp),
+                                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        ) {
+                                            Surface(
+                                                color = WarningAmber.copy(alpha = 0.18f),
+                                                shape = CircleShape,
+                                                border = BorderStroke(1.dp, WarningAmber.copy(alpha = 0.7f)),
+                                                modifier = Modifier.size(40.dp),
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Icon(Icons.Default.Lock, contentDescription = null, tint = WarningAmber, modifier = Modifier.size(20.dp))
+                                                }
+                                            }
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = if (strings.isArabic) {
+                                                        "تسجيل الدخول يتطلب إذن لوحة التفعيل أولاً"
+                                                    } else {
+                                                        "Activation Panel Approval Required First"
+                                                    },
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    color = WarningAmber,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                )
+                                                Text(
+                                                    text = if (strings.isArabic) {
+                                                        "أرسل رقم الماك ومعرّف الجهاز للوحة التفعيل لمنح الإذن ثم اضغط تحقق."
+                                                    } else {
+                                                        "Share your MAC Address and Device ID with the activation panel, then tap Check Approval."
+                                                    },
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = TextSecondary,
+                                                )
+                                            }
+                                        }
+
+                                        Surface(
+                                            color = ElevatedSlate.copy(alpha = 0.95f),
+                                            border = BorderStroke(1.dp, ElectricSky.copy(alpha = 0.55f)),
+                                            shape = RoundedCornerShape(14.dp),
+                                            modifier = Modifier.fillMaxWidth(),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = strings.macAddressLabel,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = TextSecondary,
+                                                    )
+                                                    Spacer(modifier = Modifier.height(2.dp))
+                                                    Text(
+                                                        text = deviceMacAddress.ifBlank { "--:--:--:--:--:--" },
+                                                        style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Monospace),
+                                                        color = ElectricSky,
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.testTag("login_gate_mac_value"),
+                                                    )
+                                                }
+                                                IconButton(
+                                                    onClick = {
+                                                        if (deviceMacAddress.isNotBlank()) {
+                                                            clipboardManager.setText(AnnotatedString(deviceMacAddress))
+                                                            Toast.makeText(context, strings.copiedFeedback, Toast.LENGTH_SHORT).show()
+                                                        }
+                                                    },
+                                                    modifier = Modifier
+                                                        .size(48.dp)
+                                                        .tvFocusHighlight(CircleShape)
+                                                        .testTag("login_gate_copy_mac_button"),
+                                                ) {
+                                                    Icon(Icons.Default.ContentCopy, contentDescription = strings.copyAction, tint = ElectricSky, modifier = Modifier.size(20.dp))
+                                                }
+                                            }
+                                        }
+
+                                        Surface(
+                                            color = ElevatedSlate.copy(alpha = 0.95f),
+                                            border = BorderStroke(1.dp, LiveEmerald.copy(alpha = 0.55f)),
+                                            shape = RoundedCornerShape(14.dp),
+                                            modifier = Modifier.fillMaxWidth(),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = strings.activationKeyLabel,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = TextSecondary,
+                                                    )
+                                                    Spacer(modifier = Modifier.height(2.dp))
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    ) {
+                                                        Icon(Icons.Default.Key, contentDescription = null, tint = RoyalGold, modifier = Modifier.size(16.dp))
+                                                        Text(
+                                                            text = deviceActivationKey.ifBlank { "------" },
+                                                            style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Monospace),
+                                                            color = LiveEmerald,
+                                                            fontWeight = FontWeight.ExtraBold,
+                                                            maxLines = 1,
+                                                            modifier = Modifier.testTag("login_gate_key_value"),
+                                                        )
+                                                    }
+                                                }
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    IconButton(
+                                                        onClick = {
+                                                            if (deviceActivationKey.isNotBlank()) {
+                                                                val idText = "MAC: $deviceMacAddress | ID: $deviceActivationKey"
+                                                                clipboardManager.setText(AnnotatedString(idText))
+                                                                Toast.makeText(context, strings.copiedFeedback, Toast.LENGTH_SHORT).show()
+                                                            }
+                                                        },
+                                                        modifier = Modifier
+                                                            .size(48.dp)
+                                                            .tvFocusHighlight(CircleShape)
+                                                            .testTag("login_gate_copy_key_button"),
+                                                    ) {
+                                                        Icon(Icons.Default.ContentCopy, contentDescription = strings.copyAction, tint = LiveEmerald, modifier = Modifier.size(20.dp))
+                                                    }
+                                                    IconButton(
+                                                        onClick = onRegenerateActivationKey,
+                                                        modifier = Modifier
+                                                            .size(48.dp)
+                                                            .tvFocusHighlight(CircleShape)
+                                                            .testTag("login_gate_regenerate_key_button"),
+                                                    ) {
+                                                        Icon(Icons.Default.Refresh, contentDescription = strings.regenerateKeyAction, tint = RoyalGold, modifier = Modifier.size(20.dp))
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        if (controlPanelRemoteUrl.isNotBlank()) {
+                                            Text(
+                                                text = strings.panelAutoWaitingLabel,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = LiveEmerald,
+                                                modifier = Modifier.padding(horizontal = 4.dp),
+                                            )
+                                        }
+
+                                        AquaButton(
+                                            onClick = {
+                                                onClearError()
+                                                onActivateViaControlPanel()
+                                            },
+                                            enabled = !isConnecting,
+                                            style = AquaStyle.CORAL,
+                                            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(min = 52.dp)
+                                                .testTag("login_gate_check_approval_button"),
+                                        ) {
+                                            if (isConnecting) {
+                                                CircularProgressIndicator(color = Color.White, modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                                            } else {
+                                                Icon(Icons.Default.CloudSync, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                                                Spacer(modifier = Modifier.width(8.dp))
+                                                Text(
+                                                    text = if (strings.isArabic) "التحقق من إذن لوحة التفعيل" else "Check Panel Approval",
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    color = Color.White,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                        }
+
+                                        AquaButton(
+                                            onClick = onOpenQrPairing,
+                                            enabled = !isConnecting,
+                                            style = AquaStyle.SKY,
+                                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(min = 48.dp)
+                                                .testTag("login_gate_qr_button"),
+                                        ) {
+                                            Icon(Icons.Default.QrCode2, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = strings.qrLoginButton,
+                                                color = Color.White,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                Surface(
+                                    color = LiveEmerald.copy(alpha = 0.14f),
+                                    border = BorderStroke(1.dp, LiveEmerald.copy(alpha = 0.65f)),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("panel_activated_badge"),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Icon(Icons.Default.CheckCircle, contentDescription = null, tint = LiveEmerald, modifier = Modifier.size(18.dp))
+                                        Text(
+                                            text = if (strings.isArabic) {
+                                                "تم منح إذن الدخول من لوحة التفعيل"
+                                            } else {
+                                                "Login permission granted by activation panel"
+                                            },
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = LiveEmerald,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                    }
+                                }
+                            }
+
                             // 3-Way Activation Type Selector: MAC / User & Pass / Server Details
                             Card(
                                 colors = CardDefaults.cardColors(containerColor = MidnightSurface.copy(alpha = 0.92f)),
@@ -447,7 +700,13 @@ fun LoginScreen(
                                                 fontWeight = FontWeight.ExtraBold,
                                             )
                                             Text(
-                                                text = if (strings.isArabic) {
+                                                text = if (!isPanelActivated) {
+                                                    if (strings.isArabic) {
+                                                        "مقفلة حتى يتم منح الإذن من لوحة التفعيل أولاً"
+                                                    } else {
+                                                        "Locked until the activation panel approves this device"
+                                                    }
+                                                } else if (strings.isArabic) {
                                                     "يتم تفعيل الماك أو الاسم وكلمة السر أو رابط السيرفر من لوحة التفعيل"
                                                 } else {
                                                     "MAC, User/Pass, and Server URL are enabled from the activation panel"
@@ -557,9 +816,13 @@ fun LoginScreen(
                                                     )
                                                     if (!isEnabledByPanel) {
                                                         Text(
-                                                            text = if (strings.isArabic) "معطل من اللوحة" else "Panel locked",
+                                                            text = if (!isPanelActivated) {
+                                                                if (strings.isArabic) "بانتظار الإذن" else "Need approval"
+                                                            } else {
+                                                                if (strings.isArabic) "معطل من اللوحة" else "Panel locked"
+                                                            },
                                                             style = MaterialTheme.typography.labelSmall,
-                                                            color = ErrorRose.copy(alpha = 0.9f),
+                                                            color = if (!isPanelActivated) WarningAmber.copy(alpha = 0.9f) else ErrorRose.copy(alpha = 0.9f),
                                                             maxLines = 1,
                                                             fontSize = 10.sp,
                                                         )
@@ -590,7 +853,9 @@ fun LoginScreen(
                             }
 
                             val isSelectedModeEnabled = selectedActivationMode in enabledModes
-                            if (!isSelectedModeEnabled) {
+                            if (!isPanelActivated) {
+                                // Input cards remain locked until panel approval is granted above
+                            } else if (!isSelectedModeEnabled) {
                                 Card(
                                     colors = CardDefaults.cardColors(containerColor = MidnightSurface.copy(alpha = 0.93f)),
                                     border = BorderStroke(1.5.dp, ErrorRose.copy(alpha = 0.65f)),
@@ -1130,6 +1395,31 @@ fun LoginScreen(
                                     color = RoyalGold,
                                     fontWeight = FontWeight.ExtraBold,
                                 )
+                                if (!isPanelActivated) {
+                                    Surface(
+                                        color = WarningAmber.copy(alpha = 0.14f),
+                                        border = BorderStroke(1.dp, WarningAmber.copy(alpha = 0.5f)),
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            Icon(Icons.Default.Lock, contentDescription = null, tint = WarningAmber, modifier = Modifier.size(16.dp))
+                                            Text(
+                                                text = if (strings.isArabic) {
+                                                    "الدخول إلى السيرفرات المحفوظة يتطلب إذن لوحة التفعيل أولاً"
+                                                } else {
+                                                    "Saved server sign-in requires activation panel approval first"
+                                                },
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = WarningAmber,
+                                            )
+                                        }
+                                    }
+                                }
                                 if (savedServers.isEmpty()) {
                                     Surface(
                                         color = ElevatedSlate.copy(alpha = 0.6f),
@@ -1163,6 +1453,7 @@ fun LoginScreen(
                                             SavedServerStatusCard(
                                                 server = srv,
                                                 strings = strings,
+                                                isLockedByPanel = !isPanelActivated,
                                                 onSelect = { onUseSavedServer(srv.id) },
                                                 onDelete = { serverPendingDelete = srv },
                                             )
@@ -1241,6 +1532,7 @@ fun LoginScreen(
 private fun SavedServerStatusCard(
     server: ServerConnectionEntity,
     strings: PlexoStrings,
+    isLockedByPanel: Boolean = false,
     onSelect: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -1268,8 +1560,8 @@ private fun SavedServerStatusCard(
     }
 
     Card(
-        colors = CardDefaults.cardColors(containerColor = ElevatedSlate.copy(alpha = 0.92f)),
-        border = BorderStroke(1.5.dp, statusColor.copy(alpha = 0.78f)),
+        colors = CardDefaults.cardColors(containerColor = ElevatedSlate.copy(alpha = if (isLockedByPanel) 0.65f else 0.92f)),
+        border = BorderStroke(1.5.dp, if (isLockedByPanel) WarningAmber.copy(alpha = 0.55f) else statusColor.copy(alpha = 0.78f)),
         shape = RoundedCornerShape(14.dp),
         modifier = Modifier
             .fillMaxWidth()
@@ -1295,10 +1587,15 @@ private fun SavedServerStatusCard(
                     modifier = Modifier
                         .size(12.dp)
                         .clip(CircleShape)
-                        .background(statusColor),
+                        .background(if (isLockedByPanel) WarningAmber else statusColor),
                 )
                 Spacer(modifier = Modifier.width(8.dp))
-                Icon(Icons.Default.CloudDone, contentDescription = null, tint = statusColor, modifier = Modifier.size(18.dp))
+                Icon(
+                    imageVector = if (isLockedByPanel) Icons.Default.Lock else Icons.Default.CloudDone,
+                    contentDescription = null,
+                    tint = if (isLockedByPanel) WarningAmber else statusColor,
+                    modifier = Modifier.size(18.dp),
+                )
                 Spacer(modifier = Modifier.width(8.dp))
                 Column {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
