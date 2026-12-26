@@ -1584,20 +1584,84 @@ class PlexoRepository(private val context: Context) {
             .toList()
     }
 
-    fun getPersonCredits(personName: String, isDirector: Boolean, allItems: List<MediaItem>): PersonCredits {
+    fun getPersonCredits(
+        personName: String,
+        isDirector: Boolean,
+        allItems: List<MediaItem>,
+        extraKnownTitles: Set<String> = emptySet(),
+        photoUrl: String = "",
+        bio: String = "",
+        isLoadingProfile: Boolean = false,
+    ): PersonCredits {
         val normalized = personName.trim()
+        val normLower = normalized.lowercase(java.util.Locale.ROOT)
         val normAr = com.example.data.translation.LocalMetadataTranslator.normalizeArabic(normalized)
-        val works = allItems.filter { item ->
-            val dir = item.director.trim()
-            dir.equals(normalized, ignoreCase = true) ||
-                (normAr.isNotBlank() && com.example.data.translation.LocalMetadataTranslator.normalizeArabic(dir) == normAr) ||
-                item.cast.any { actor ->
+        val normKnownTitles = if (extraKnownTitles.isEmpty()) {
+            emptySet()
+        } else {
+            extraKnownTitles.mapNotNull { t ->
+                val cleaned = com.example.data.translation.LocalMetadataTranslator.normalizeArabic(t)
+                    .trim()
+                cleaned.takeIf { it.length >= 3 }
+            }.toHashSet()
+        }
+        val canSubstringMatch = normLower.length >= 4
+
+        val works = allItems.asSequence()
+            .filter { it.type == MediaType.MOVIE || it.type == MediaType.SERIES }
+            .filter { item ->
+                val dir = item.director.trim()
+                val dirLower = dir.lowercase(java.util.Locale.ROOT)
+                val dirAr = if (dir.isNotEmpty()) com.example.data.translation.LocalMetadataTranslator.normalizeArabic(dir) else ""
+                val dirHit = dir.isNotEmpty() && (
+                    dirLower == normLower ||
+                        (normAr.isNotBlank() && dirAr == normAr) ||
+                        (canSubstringMatch && (dirLower.contains(normLower) || (normAr.length >= 4 && dirAr.contains(normAr))))
+                    )
+                if (dirHit) return@filter true
+
+                val castHit = item.cast.any { actor ->
                     val trimmed = actor.trim()
-                    trimmed.equals(normalized, ignoreCase = true) ||
-                        (normAr.isNotBlank() && com.example.data.translation.LocalMetadataTranslator.normalizeArabic(trimmed) == normAr)
+                    if (trimmed.isEmpty()) return@any false
+                    val actLower = trimmed.lowercase(java.util.Locale.ROOT)
+                    val actAr = com.example.data.translation.LocalMetadataTranslator.normalizeArabic(trimmed)
+                    actLower == normLower ||
+                        (normAr.isNotBlank() && actAr == normAr) ||
+                        (canSubstringMatch && (actLower.contains(normLower) || (normAr.length >= 4 && actAr.contains(normAr))))
                 }
-        }.distinctBy { it.groupKey }
-        return PersonCredits(personName = normalized, isDirector = isDirector, works = works)
+                if (castHit) return@filter true
+
+                if (normKnownTitles.isNotEmpty()) {
+                    val normTitle = com.example.data.translation.LocalMetadataTranslator.normalizeArabic(
+                        item.title.replace(Regex("\\s*\\(\\d{4}\\)\\s*$"), "")
+                    ).trim()
+                    val normOrig = if (item.originalTitle.isNotBlank()) {
+                        com.example.data.translation.LocalMetadataTranslator.normalizeArabic(
+                            item.originalTitle.replace(Regex("\\s*\\(\\d{4}\\)\\s*$"), "")
+                        ).trim()
+                    } else ""
+                    val normGroup = item.groupKey.trim()
+                    if ((normTitle.length >= 3 && normTitle in normKnownTitles) ||
+                        (normOrig.length >= 3 && normOrig in normKnownTitles) ||
+                        (normGroup.length >= 3 && normGroup in normKnownTitles)
+                    ) {
+                        return@filter true
+                    }
+                }
+                false
+            }
+            .distinctBy { "${it.type.name}_${it.groupKey.ifBlank { it.id }}" }
+            .sortedWith(compareByDescending<MediaItem> { it.year }.thenByDescending { it.rating })
+            .toList()
+
+        return PersonCredits(
+            personName = normalized,
+            isDirector = isDirector,
+            works = works,
+            photoUrl = photoUrl,
+            bio = bio,
+            isLoadingProfile = isLoadingProfile,
+        )
     }
 
     suspend fun toggleFavorite(profileId: Long, mediaId: String, currentlyFavorite: Boolean) {

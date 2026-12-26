@@ -75,6 +75,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -1352,14 +1353,22 @@ fun PersonFilmographySheet(
                 )
                 .systemBarsPadding(),
         ) {
-            // Full-Screen Header Bar
+            // Full-Screen Actor / Director Profile Header with Real Portrait Photo
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(MidnightSurface.copy(alpha = 0.85f))
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(
+                                MidnightSurface.copy(alpha = 0.96f),
+                                PlexoCrimson.copy(alpha = 0.16f),
+                                MidnightSurface.copy(alpha = 0.92f),
+                            )
+                        )
+                    )
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 AquaIconButton(
                     onClick = onDismiss,
@@ -1373,43 +1382,130 @@ fun PersonFilmographySheet(
                         .testTag("person_filmography_back_button"),
                 )
 
-                Box(
+                // Large Actor Portrait Card (with photo, loading indicator, and clean fallback)
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = ElevatedSlate,
+                    border = BorderStroke(2.dp, RoyalGold.copy(alpha = 0.85f)),
                     modifier = Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .background(PlexoCrimson.copy(alpha = 0.22f))
-                        .border(1.5.dp, RoyalGold.copy(alpha = 0.7f), CircleShape),
-                    contentAlignment = Alignment.Center,
+                        .size(width = 86.dp, height = 104.dp)
+                        .testTag("person_profile_photo"),
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Person,
-                        contentDescription = null,
-                        tint = RoyalGold,
-                        modifier = Modifier.size(24.dp),
-                    )
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                        Icon(
+                            imageVector = Icons.Default.Person,
+                            contentDescription = personCredits.personName,
+                            tint = RoyalGold.copy(alpha = 0.72f),
+                            modifier = Modifier.size(44.dp),
+                        )
+                        if (personCredits.photoUrl.isNotBlank()) {
+                            AsyncImage(
+                                model = personCredits.photoUrl,
+                                contentDescription = personCredits.personName,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                        if (personCredits.isLoadingProfile && personCredits.photoUrl.isBlank()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(ObsidianBlack.copy(alpha = 0.45f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                CircularProgressIndicator(
+                                    color = RoyalGold,
+                                    strokeWidth = 2.5.dp,
+                                    modifier = Modifier.size(26.dp),
+                                )
+                            }
+                        }
+                    }
                 }
 
-                Column(modifier = Modifier.weight(1f)) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = personCredits.personName,
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = TextPrimary,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        Surface(
+                            color = if (personCredits.isDirector) RoyalGold.copy(alpha = 0.2f) else PlexoCrimson.copy(alpha = 0.22f),
+                            border = BorderStroke(
+                                1.dp,
+                                if (personCredits.isDirector) RoyalGold.copy(alpha = 0.65f) else PlexoCrimson.copy(alpha = 0.65f),
+                            ),
+                            shape = RoundedCornerShape(999.dp),
+                        ) {
+                            Text(
+                                text = if (personCredits.isDirector) {
+                                    if (strings.isArabic) "مخرج" else "Director"
+                                } else {
+                                    if (strings.isArabic) "ممثل" else "Actor"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (personCredits.isDirector) RoyalGold else Color.White,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            )
+                        }
+                    }
+
                     Text(
-                        text = personCredits.personName,
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = TextPrimary,
-                        fontWeight = FontWeight.ExtraBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = if (personCredits.isDirector) {
-                            if (strings.isArabic) "أعمال المخرج المتوفرة في السيرفر (${displayedWorks.size})"
-                            else "Director Filmography on Server (${displayedWorks.size})"
+                        text = if (strings.isArabic) {
+                            "أعماله في السيرفر: $movieCount فيلم • $seriesCount مسلسل"
                         } else {
-                            if (strings.isArabic) "أعمال الممثل المتوفرة في السيرفر (${displayedWorks.size})"
-                            else "Actor Filmography on Server (${displayedWorks.size})"
+                            "On server: $movieCount movies • $seriesCount series"
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = LiveEmerald,
                         fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
+
+                    if (personCredits.bio.isNotBlank()) {
+                        Text(
+                            text = personCredits.bio,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    } else if (personCredits.isLoadingProfile) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            CircularProgressIndicator(
+                                color = ElectricSky,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Text(
+                                text = if (strings.isArabic) {
+                                    "جاري جلب الصورة والبحث عن كل أعماله في السيرفر..."
+                                } else {
+                                    "Loading photo & matching all server titles..."
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ElectricSky,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                 }
 
                 AquaIconButton(
@@ -1423,38 +1519,38 @@ fun PersonFilmographySheet(
                 )
             }
 
-            // Quick Filter Chips (All / Movies / Series) when multiple types exist
-            if (movieCount > 0 && seriesCount > 0) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    listOf(
-                        null to "${strings.allLabel} (${personCredits.works.size})",
-                        MediaType.MOVIE to "${strings.navMovies} ($movieCount)",
-                        MediaType.SERIES to "${strings.navSeries} ($seriesCount)",
-                    ).forEach { (filterVal, label) ->
-                        val selected = typeFilter == filterVal
-                        FilterChip(
-                            selected = selected,
-                            onClick = { typeFilter = filterVal },
-                            label = {
-                                Text(
-                                    text = label,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                )
-                            },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = LiveEmerald,
-                                selectedLabelColor = ObsidianBlack,
-                                containerColor = ElevatedSlate,
-                                labelColor = TextPrimary,
-                            ),
-                            modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp), borderColor = LiveEmerald),
-                        )
-                    }
+            // Quick Filter Chips (All / Movies / Series)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                listOf(
+                    null to "${strings.allLabel} (${personCredits.works.size})",
+                    MediaType.MOVIE to "${strings.navMovies} ($movieCount)",
+                    MediaType.SERIES to "${strings.navSeries} ($seriesCount)",
+                ).forEach { (filterVal, label) ->
+                    val selected = typeFilter == filterVal
+                    FilterChip(
+                        selected = selected,
+                        onClick = { typeFilter = filterVal },
+                        label = {
+                            Text(
+                                text = label,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = LiveEmerald,
+                            selectedLabelColor = ObsidianBlack,
+                            containerColor = ElevatedSlate,
+                            labelColor = TextPrimary,
+                        ),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .tvFocusHighlight(RoundedCornerShape(10.dp), borderColor = LiveEmerald),
+                    )
                 }
             }
 
@@ -1466,7 +1562,11 @@ fun PersonFilmographySheet(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = if (strings.isArabic) "لا توجد أعمال متوفرة حالياً." else "No titles available.",
+                        text = if (personCredits.isLoadingProfile) {
+                            if (strings.isArabic) "جاري البحث عن أفلام ومسلسلات الممثل في السيرفر..." else "Searching server for actor's movies & series..."
+                        } else {
+                            if (strings.isArabic) "لا توجد أعمال متوفرة حالياً في السيرفر." else "No titles available on the server."
+                        },
                         style = MaterialTheme.typography.bodyLarge,
                         color = TextSecondary,
                     )

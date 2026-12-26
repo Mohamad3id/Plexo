@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -91,7 +92,9 @@ import com.example.ui.components.AquaIconButton
 import com.example.ui.components.AquaStyle
 import com.example.ui.components.MediaPosterCard
 import com.example.ui.components.SectionHeader
+import com.example.ui.components.SectionSearchBar
 import com.example.ui.components.UnifiedFilterModal
+import com.example.ui.components.filterAndRankSectionItems
 import com.example.ui.components.tvFocusHighlight
 import com.example.ui.state.CatalogCursorState
 import com.example.ui.state.rememberOneShotFocusRestorer
@@ -249,6 +252,14 @@ fun CatalogGridScreen(
     val setYearFilter: (String) -> Unit = { if (cursorState != null) cursorState.yearFilter = it else localYearFilter = it }
     val setMinRating: (Double) -> Unit = { if (cursorState != null) cursorState.minRating = it else localMinRating = it }
     var showUnifiedFilterModal by remember(mediaType) { mutableStateOf(false) }
+    var showSearchBar by remember(mediaType) { mutableStateOf(false) }
+    var searchQuery by remember(mediaType) { mutableStateOf("") }
+    val isSearchFiltering = searchQuery.trim().length >= 2
+
+    BackHandler(enabled = showSearchBar) {
+        searchQuery = ""
+        showSearchBar = false
+    }
 
     val savedFocusKey = cursorState?.lastFocusedKey ?: lastFocusedItemKey
     val defaultCatalogFocusKey = if (showSideCategories) "cat_${strings.allLabel}" else "top_back"
@@ -302,20 +313,29 @@ fun CatalogGridScreen(
         genreFilter,
         yearFilter,
         minRating,
+        searchQuery,
     ) {
         value = withContext(Dispatchers.Default) {
-            CategoryOrderHelper.applyCatalogSortAndFilter(
-                items = orderedItems,
-                sortMode = sortMode,
-                quickFilter = quickFilter,
-                favoriteIds = favoriteIds,
-                selectedCategory = selectedCategory,
-                allLabel = strings.allLabel,
-                yearFilter = yearFilter,
-                minRating = minRating,
-                originFilter = originFilter,
-                genreFilter = genreFilter,
-            )
+            if (searchQuery.trim().length >= 2) {
+                filterAndRankSectionItems(
+                    items = orderedItems,
+                    rawQuery = searchQuery,
+                    maxResults = 300,
+                )
+            } else {
+                CategoryOrderHelper.applyCatalogSortAndFilter(
+                    items = orderedItems,
+                    sortMode = sortMode,
+                    quickFilter = quickFilter,
+                    favoriteIds = favoriteIds,
+                    selectedCategory = selectedCategory,
+                    allLabel = strings.allLabel,
+                    yearFilter = yearFilter,
+                    minRating = minRating,
+                    originFilter = originFilter,
+                    genreFilter = genreFilter,
+                )
+            }
         }
     }
 
@@ -502,7 +522,38 @@ fun CatalogGridScreen(
                     )
                 }
 
-                // Smart Search removed per user request
+                // Dedicated Search button for Movies / Series
+                AquaButton(
+                    onClick = {
+                        rememberCatalogFocus("top_search")
+                        showSearchBar = !showSearchBar
+                        if (!showSearchBar) searchQuery = ""
+                    },
+                    style = if (showSearchBar || isSearchFiltering) AquaStyle.AMBER else AquaStyle.SKY,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .let { if (effectiveRestoreKey == "top_search") it.focusRequester(restoreFocusRequester) else it }
+                        .onFocusChanged { if (it.isFocused || it.hasFocus) rememberCatalogFocus("top_search") }
+                        .testTag(if (isSeries) "series_search_button" else "movies_search_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Search,
+                        contentDescription = if (strings.isArabic) {
+                            if (isMovies) "بحث في الأفلام" else "بحث في المسلسلات"
+                        } else {
+                            if (isMovies) "Search movies" else "Search series"
+                        },
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text(
+                        text = if (strings.isArabic) "بحث" else "Search",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                    )
+                }
 
                 // SINGLE UNIFIED FILTER AQUA BUTTON
                 AquaButton(
@@ -529,6 +580,26 @@ fun CatalogGridScreen(
                 }
             }
         }
+        SectionSearchBar(
+            visible = showSearchBar,
+            query = searchQuery,
+            placeholder = if (strings.isArabic) {
+                if (isMovies) "ابحث في الأفلام (حرفين أو أكثر)..." else "ابحث في المسلسلات (حرفين أو أكثر)..."
+            } else {
+                if (isMovies) "Search movies (2+ chars)..." else "Search series (2+ chars)..."
+            },
+            resultCount = filtered.size,
+            isArabic = strings.isArabic,
+            fieldTestTag = if (isSeries) "series_search_input" else "movies_search_input",
+            clearTestTag = if (isSeries) "series_search_clear" else "movies_search_clear",
+            closeTestTag = if (isSeries) "series_search_close" else "movies_search_close",
+            accentColor = secondaryAccent,
+            onQueryChange = { next -> searchQuery = next },
+            onClose = {
+                searchQuery = ""
+                showSearchBar = false
+            },
+        )
         HorizontalDivider(color = BorderSubtle.copy(alpha = 0.65f))
 
         // Movies keep persistent side vertical bouquets; Series uses 100% full-screen grid + toggleable vertical drawer
@@ -753,7 +824,7 @@ fun CatalogGridScreen(
                         .fillMaxHeight()
                         .testTag(if (isMovies) "movies_grid" else "series_grid"),
                 ) {
-                    if (sectionFavorites.isNotEmpty() && activeFilterCount == 0 && selectedCategory == strings.allLabel) {
+                    if (!isSearchFiltering && sectionFavorites.isNotEmpty() && activeFilterCount == 0 && selectedCategory == strings.allLabel) {
                         item(span = { GridItemSpan(maxLineSpan) }, key = "inline_section_favorites") {
                             Column {
                                 SectionHeader(
@@ -786,7 +857,7 @@ fun CatalogGridScreen(
                         }
                     }
 
-                    if (latestAddedStrip.isNotEmpty() && activeFilterCount == 0) {
+                    if (!isSearchFiltering && latestAddedStrip.isNotEmpty() && activeFilterCount == 0) {
                         item(span = { GridItemSpan(maxLineSpan) }, key = "inline_section_latest") {
                             val displayCatHeader = remember(selectedCategory, strings.isArabic) {
                                 if (selectedCategory == strings.allLabel) sectionLatestTitle
@@ -830,12 +901,10 @@ fun CatalogGridScreen(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
-                                    text = if (quickFilter == CatalogQuickFilter.FAVORITES) {
-                                        if (strings.isArabic) "لا توجد عناصر مضافة إلى $sectionFavTitle بعد"
-                                        else "No saved favorites in this section yet."
-                                    } else {
-                                        if (strings.isArabic) "لا توجد عناصر مطابقة للفلتر حالياً"
-                                        else "No items match your active filters."
+                                    text = when {
+                                        isSearchFiltering -> if (strings.isArabic) "لا توجد نتائج مطابقة لبحثك" else "No items match your search."
+                                        quickFilter == CatalogQuickFilter.FAVORITES -> if (strings.isArabic) "لا توجد عناصر مضافة إلى $sectionFavTitle بعد" else "No saved favorites in this section yet."
+                                        else -> if (strings.isArabic) "لا توجد عناصر مطابقة للفلتر حالياً" else "No items match your active filters."
                                     },
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = TextSecondary,

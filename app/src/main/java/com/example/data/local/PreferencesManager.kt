@@ -75,6 +75,8 @@ class PreferencesManager(private val context: Context) {
         val NOTIF_NEW_EPISODES_ENABLED = booleanPreferencesKey("notif_new_episodes_enabled")
         val IS_PANEL_ACTIVATED = booleanPreferencesKey("is_panel_activated")
         val ALLOW_MANUAL_USER_PASS = booleanPreferencesKey("allow_manual_user_pass")
+        val ALLOW_MAC_INPUT = booleanPreferencesKey("allow_mac_input")
+        val ALLOW_SERVER_URL_INPUT = booleanPreferencesKey("allow_server_url_input")
         val DELIVERED_ADMIN_MSG_IDS_CSV = stringPreferencesKey("delivered_admin_msg_ids_csv")
         val ADMIN_MESSAGES_HISTORY_JSON = stringPreferencesKey("admin_messages_history_json")
         val STANDARD_PICTURE_PRESET_DEFAULT_V1 = booleanPreferencesKey("standard_picture_preset_default_v1")
@@ -258,6 +260,14 @@ class PreferencesManager(private val context: Context) {
 
     val allowManualUserPass: Flow<Boolean> = context.dataStore.data.map { prefs ->
         prefs[Keys.ALLOW_MANUAL_USER_PASS] ?: true
+    }
+
+    val allowMacInput: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[Keys.ALLOW_MAC_INPUT] ?: true
+    }
+
+    val allowServerUrlInput: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[Keys.ALLOW_SERVER_URL_INPUT] ?: true
     }
 
     val adminMessagesHistory: Flow<List<AdminPanelMessage>> = context.dataStore.data.map { prefs ->
@@ -559,10 +569,17 @@ class PreferencesManager(private val context: Context) {
         }
     }
 
-    suspend fun setPanelActivationState(activated: Boolean, allowManualUserPass: Boolean) {
+    suspend fun setPanelActivationState(
+        activated: Boolean,
+        allowManualUserPass: Boolean,
+        allowMacInput: Boolean = true,
+        allowServerUrlInput: Boolean = true,
+    ) {
         context.dataStore.edit { prefs ->
             prefs[Keys.IS_PANEL_ACTIVATED] = activated
             prefs[Keys.ALLOW_MANUAL_USER_PASS] = allowManualUserPass
+            prefs[Keys.ALLOW_MAC_INPUT] = allowMacInput
+            prefs[Keys.ALLOW_SERVER_URL_INPUT] = allowServerUrlInput
         }
     }
 

@@ -57,6 +57,13 @@ data class ImdbMetadataResult(
     val backdropUrl: String = "",
 )
 
+data class PersonProfileMeta(
+    val photoUrl: String = "",
+    val bio: String = "",
+    val imdbId: String = "",
+    val knownWorkTitles: Set<String> = emptySet(),
+)
+
 object ImdbArabicMetadataFetcher {
 
     private val client = OkHttpClient.Builder()
@@ -77,6 +84,7 @@ object ImdbArabicMetadataFetcher {
     private val cache = ConcurrentHashMap<String, ImdbMetadataResult>()
     private val plotTranslationCache = ConcurrentHashMap<String, String>()
     private val smartSearchCache = ConcurrentHashMap<String, List<ImdbSuggestionCandidate>>()
+    private val personProfileCache = ConcurrentHashMap<String, PersonProfileMeta>()
     private val NO_MATCH = ImdbMetadataResult(ttId = "")
 
     private val YEAR_REGEX = Regex("\\b(19[5-9]\\d|20[0-3]\\d)\\b")
@@ -256,6 +264,210 @@ object ImdbArabicMetadataFetcher {
             }
             out
         }.getOrDefault(emptyList())
+    }
+
+    suspend fun fetchPersonProfileMeta(
+        personName: String,
+        preferArabic: Boolean,
+    ): PersonProfileMeta = withContext(Dispatchers.IO) {
+        val cleanName = personName.trim()
+        if (cleanName.length < 2) return@withContext PersonProfileMeta()
+        val cacheKey = "${cleanName.lowercase(Locale.ROOT)}_${if (preferArabic) "ar" else "en"}"
+        personProfileCache[cacheKey]?.let { return@withContext it }
+
+        val result = withTimeoutOrNull(7500L) {
+            coroutineScope {
+                val queryIsArabic = containsArabic(cleanName)
+                val wikiPrimaryLang = if (queryIsArabic || preferArabic) "ar" else "en"
+                val wikiFallbackLang = if (wikiPrimaryLang == "ar") "en" else "ar"
+
+                val imdbDeferred = async { fetchImdbPersonSuggestion(cleanName) }
+                val wikiDeferred = async {
+                    val primary = fetchWikipediaPersonSummary(cleanName, wikiPrimaryLang)
+                    if (primary.photoUrl.isNotBlank() && primary.bio.isNotBlank()) primary
+                    else {
+                        val fallback = fetchWikipediaPersonSummary(cleanName, wikiFallbackLang)
+                        primary.copy(
+                            photoUrl = primary.photoUrl.ifBlank { fallback.photoUrl },
+                            bio = primary.bio.ifBlank { fallback.bio },
+                            englishTitle = primary.englishTitle.ifBlank { fallback.englishTitle },
+                        )
+                    }
+                }
+
+                var imdbMeta = imdbDeferred.await()
+                val wikiMeta = wikiDeferred.await()
+
+                // If Arabic query missed IMDb, retry IMDb with English Wikipedia title
+                if (imdbMeta.photoUrl.isBlank() && imdbMeta.imdbId.isBlank() && wikiMeta.englishTitle.isNotBlank()) {
+                    imdbMeta = fetchImdbPersonSuggestion(wikiMeta.englishTitle)
+                }
+
+                val resolvedImdbId = imdbMeta.imdbId
+                val knownTitles = if (resolvedImdbId.startsWith("nm")) {
+                    fetchWikidataPersonWorkTitles(resolvedImdbId)
+                } else {
+                    emptySet()
+                }
+
+                val resolvedPhoto = imdbMeta.photoUrl.ifBlank { wikiMeta.photoUrl }
+                val resolvedBio = wikiMeta.bio.trim().let {
+                    if (it.length > 300) it.take(297).trimEnd() + "..." else it
+                }
+
+                PersonProfileMeta(
+                    photoUrl = resolvedPhoto,
+                    bio = resolvedBio,
+                    imdbId = resolvedImdbId,
+                    knownWorkTitles = knownTitles,
+                )
+            }
+        } ?: PersonProfileMeta()
+
+        if (result.photoUrl.isNotBlank() || result.bio.isNotBlank() || result.knownWorkTitles.isNotEmpty()) {
+            personProfileCache[cacheKey] = result
+        }
+        result
+    }
+
+    private data class ImdbPersonHit(
+        val imdbId: String = "",
+        val photoUrl: String = "",
+    )
+
+    private fun fetchImdbPersonSuggestion(query: String): ImdbPersonHit {
+        return runCatching {
+            val encoded = URLEncoder.encode(query.trim(), "UTF-8")
+            val url = "https://v3.sg.media-imdb.com/suggestion/x/$encoded.json"
+            val body = executeGet(url, arabicHeaders = false, useFast = false) ?: return@runCatching ImdbPersonHit()
+            val root = json.parseToJsonElement(body).jsonObject
+            val arr = root["d"] as? JsonArray ?: return@runCatching ImdbPersonHit()
+            val qLower = query.trim().lowercase(Locale.ROOT)
+            var bestHit: ImdbPersonHit? = null
+            var bestScore = -1
+            for (el in arr) {
+                val obj = el as? JsonObject ?: continue
+                val id = obj.str("id")
+                if (!id.startsWith("nm")) continue
+                val name = obj.str("l").lowercase(Locale.ROOT)
+                val imgObj = obj["i"] as? JsonObject
+                val rawImg = imgObj?.str("imageUrl").orEmpty()
+                val score = when {
+                    name == qLower -> 100
+                    name.startsWith(qLower) -> 80
+                    name.contains(qLower) -> 60
+                    else -> 20
+                } + (if (rawImg.startsWith("http")) 15 else 0)
+                if (score > bestScore) {
+                    bestScore = score
+                    bestHit = ImdbPersonHit(
+                        imdbId = id,
+                        photoUrl = upgradeImdbPortraitUrl(rawImg),
+                    )
+                }
+            }
+            bestHit ?: ImdbPersonHit()
+        }.getOrDefault(ImdbPersonHit())
+    }
+
+    private fun upgradeImdbPortraitUrl(rawUrl: String): String {
+        val trimmed = rawUrl.trim()
+        if (!trimmed.startsWith("http")) return ""
+        return if (trimmed.contains("._V1_")) {
+            trimmed.substringBefore("._V1_") + "._V1_QL80_UX500_.jpg"
+        } else {
+            trimmed
+        }
+    }
+
+    private data class WikiPersonSummary(
+        val photoUrl: String = "",
+        val bio: String = "",
+        val englishTitle: String = "",
+    )
+
+    private fun fetchWikipediaPersonSummary(name: String, lang: String): WikiPersonSummary {
+        return runCatching {
+            val encoded = URLEncoder.encode(name.trim(), "UTF-8")
+            val searchUrl = "https://$lang.wikipedia.org/w/api.php?action=query&list=search&srsearch=$encoded&srlimit=1&format=json"
+            val searchBody = executeGet(searchUrl, arabicHeaders = (lang == "ar"), useFast = false)
+                ?: return@runCatching WikiPersonSummary()
+            val searchRoot = json.parseToJsonElement(searchBody).jsonObject
+            val searchArr = (searchRoot["query"] as? JsonObject)?.get("search") as? JsonArray
+                ?: return@runCatching WikiPersonSummary()
+            val pageTitle = (searchArr.firstOrNull() as? JsonObject)?.str("title").orEmpty()
+            if (pageTitle.isBlank()) return@runCatching WikiPersonSummary()
+
+            val slug = URLEncoder.encode(pageTitle.replace(' ', '_'), "UTF-8").replace("+", "%20")
+            val summaryUrl = "https://$lang.wikipedia.org/api/rest_v1/page/summary/$slug"
+            val summaryBody = executeGet(summaryUrl, arabicHeaders = (lang == "ar"), useFast = false)
+                ?: return@runCatching WikiPersonSummary()
+            val summaryRoot = json.parseToJsonElement(summaryBody).jsonObject
+            val thumb = (summaryRoot["thumbnail"] as? JsonObject)?.str("source").orEmpty()
+                .ifBlank { (summaryRoot["originalimage"] as? JsonObject)?.str("source").orEmpty() }
+            val extract = summaryRoot.str("extract")
+
+            var englishTitle = if (lang == "en") pageTitle.replace(Regex("\\s*\\([^)]*\\)$"), "").trim() else ""
+            if (lang == "ar") {
+                val titleEnc = URLEncoder.encode(pageTitle, "UTF-8")
+                val langUrl = "https://ar.wikipedia.org/w/api.php?action=query&titles=$titleEnc&prop=langlinks&lllang=en&redirects=1&format=json"
+                val langBody = executeGet(langUrl, arabicHeaders = true, useFast = true)
+                if (!langBody.isNullOrBlank()) {
+                    val pages = ((json.parseToJsonElement(langBody).jsonObject["query"] as? JsonObject)
+                        ?.get("pages") as? JsonObject)
+                    pages?.values?.forEach { pageEl ->
+                        val llArr = (pageEl as? JsonObject)?.get("langlinks") as? JsonArray ?: return@forEach
+                        val en = (llArr.firstOrNull() as? JsonObject)?.str("*").orEmpty()
+                            .ifBlank { (llArr.firstOrNull() as? JsonObject)?.str("title").orEmpty() }
+                            .replace(Regex("\\s*\\([^)]*\\)$"), "")
+                            .trim()
+                        if (en.isNotBlank()) englishTitle = en
+                    }
+                }
+            }
+
+            WikiPersonSummary(
+                photoUrl = if (thumb.startsWith("http")) thumb else "",
+                bio = extract,
+                englishTitle = englishTitle,
+            )
+        }.getOrDefault(WikiPersonSummary())
+    }
+
+    private fun fetchWikidataPersonWorkTitles(nmId: String): Set<String> {
+        if (!nmId.startsWith("nm")) return emptySet()
+        return runCatching {
+            val sparql = """
+                SELECT DISTINCT ?titleEn ?titleAr WHERE {
+                  ?person wdt:P345 "$nmId" .
+                  { ?work wdt:P161 ?person } UNION { ?work wdt:P57 ?person }
+                  OPTIONAL { ?work rdfs:label ?titleEn FILTER(LANG(?titleEn)="en") }
+                  OPTIONAL { ?work rdfs:label ?titleAr FILTER(LANG(?titleAr)="ar") }
+                } LIMIT 90
+            """.trimIndent()
+            val encoded = URLEncoder.encode(sparql, "UTF-8")
+            val req = Request.Builder()
+                .url("https://query.wikidata.org/sparql?format=json&query=$encoded")
+                .header("Accept", "application/sparql-results+json")
+                .header("User-Agent", "Plexo-Android/1.4 (IPTV Metadata Client)")
+                .get()
+                .build()
+            val body = client.newCall(req).execute().use { resp ->
+                if (resp.isSuccessful) resp.body?.string().orEmpty() else ""
+            }
+            if (body.isBlank()) return@runCatching emptySet()
+            val bindings = ((json.parseToJsonElement(body).jsonObject["results"] as? JsonObject)
+                ?.get("bindings") as? JsonArray) ?: return@runCatching emptySet()
+            val titles = LinkedHashSet<String>(bindings.size * 2)
+            for (el in bindings) {
+                val obj = el as? JsonObject ?: continue
+                val en = obj.sparqlValue("titleEn").trim()
+                val ar = obj.sparqlValue("titleAr").trim()
+                if (en.length >= 2) titles.add(en)
+                if (ar.length >= 2) titles.add(ar)
+            }
+            titles
+        }.getOrDefault(emptySet())
     }
 
     suspend fun fetchArabicMetadata(item: MediaItem): ImdbMetadataResult? = withContext(Dispatchers.IO) {
@@ -742,10 +954,12 @@ object ImdbArabicMetadataFetcher {
             cache.clear()
             plotTranslationCache.clear()
             smartSearchCache.clear()
+            personProfileCache.clear()
         } else {
             if (cache.size > 120) cache.clear()
             if (plotTranslationCache.size > 120) plotTranslationCache.clear()
             if (smartSearchCache.size > 60) smartSearchCache.clear()
+            if (personProfileCache.size > 100) personProfileCache.clear()
         }
     }
 }

@@ -131,6 +131,8 @@ fun LoginScreen(
     controlPanelRemoteUrl: String = "",
     isPanelActivated: Boolean = false,
     allowManualUserPass: Boolean = true,
+    allowMacInput: Boolean = true,
+    allowServerUrlInput: Boolean = true,
     isConnecting: Boolean,
     authError: String?,
     onActivateViaControlPanel: () -> Unit = {},
@@ -153,7 +155,21 @@ fun LoginScreen(
     val clipboardManager = LocalClipboardManager.current
     var showGuide by remember { mutableStateOf(false) }
     var serverPendingDelete by remember { mutableStateOf<ServerConnectionEntity?>(null) }
-    var selectedActivationMode by remember { mutableStateOf(LoginActivationMode.MAC_ADDRESS) }
+    val enabledModes = remember(allowMacInput, allowManualUserPass, allowServerUrlInput) {
+        buildList {
+            if (allowMacInput) add(LoginActivationMode.MAC_ADDRESS)
+            if (allowManualUserPass) add(LoginActivationMode.USER_PASSWORD)
+            if (allowServerUrlInput) add(LoginActivationMode.SERVER_DETAILS)
+        }
+    }
+    var selectedActivationMode by remember {
+        mutableStateOf(enabledModes.firstOrNull() ?: LoginActivationMode.MAC_ADDRESS)
+    }
+    LaunchedEffect(enabledModes) {
+        if (enabledModes.isNotEmpty() && selectedActivationMode !in enabledModes) {
+            selectedActivationMode = enabledModes.first()
+        }
+    }
     var manualServerName by remember { mutableStateOf("") }
     var manualServerUrl by remember { mutableStateOf("") }
     var manualUsername by remember { mutableStateOf("") }
@@ -418,12 +434,48 @@ fun LoginScreen(
                                         .padding(12.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    Text(
-                                        text = if (strings.isArabic) "اختر نوع التفعيل" else "Choose Activation Method",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = RoyalGold,
-                                        fontWeight = FontWeight.ExtraBold,
-                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = if (strings.isArabic) "طرق الإدخال (من لوحة التفعيل)" else "Input Methods (Controlled by Panel)",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = RoyalGold,
+                                                fontWeight = FontWeight.ExtraBold,
+                                            )
+                                            Text(
+                                                text = if (strings.isArabic) {
+                                                    "يتم تفعيل الماك أو الاسم وكلمة السر أو رابط السيرفر من لوحة التفعيل"
+                                                } else {
+                                                    "MAC, User/Pass, and Server URL are enabled from the activation panel"
+                                                },
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = TextSecondary,
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = {
+                                                onClearError()
+                                                onActivateViaControlPanel()
+                                            },
+                                            modifier = Modifier
+                                                .size(48.dp)
+                                                .clip(CircleShape)
+                                                .background(ElevatedSlate.copy(alpha = 0.85f))
+                                                .tvFocusHighlight(CircleShape, borderColor = RoyalGold)
+                                                .testTag("refresh_panel_input_modes"),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Refresh,
+                                                contentDescription = if (strings.isArabic) "تحديث الصلاحيات من لوحة التفعيل" else "Refresh panel permissions",
+                                                tint = ElectricSky,
+                                                modifier = Modifier.size(20.dp),
+                                            )
+                                        }
+                                    }
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -446,21 +498,30 @@ fun LoginScreen(
                                             ),
                                         )
                                         modeOptions.forEach { (modeOption, label, icon) ->
-                                            val isSelected = selectedActivationMode == modeOption
+                                            val isEnabledByPanel = modeOption in enabledModes
+                                            val isSelected = selectedActivationMode == modeOption && isEnabledByPanel
                                             Surface(
                                                 onClick = {
                                                     onClearError()
                                                     selectedActivationMode = modeOption
                                                 },
-                                                color = if (isSelected) PlexoCrimson else ElevatedSlate.copy(alpha = 0.92f),
+                                                color = when {
+                                                    !isEnabledByPanel -> ObsidianBlack.copy(alpha = 0.55f)
+                                                    isSelected -> PlexoCrimson
+                                                    else -> ElevatedSlate.copy(alpha = 0.92f)
+                                                },
                                                 border = BorderStroke(
                                                     width = if (isSelected) 2.dp else 1.dp,
-                                                    color = if (isSelected) RoyalGold else BorderSubtle,
+                                                    color = when {
+                                                        !isEnabledByPanel -> BorderSubtle.copy(alpha = 0.45f)
+                                                        isSelected -> RoyalGold
+                                                        else -> BorderSubtle
+                                                    },
                                                 ),
                                                 shape = RoundedCornerShape(14.dp),
                                                 modifier = Modifier
                                                     .weight(1f)
-                                                    .heightIn(min = 52.dp)
+                                                    .heightIn(min = 56.dp)
                                                     .tvFocusHighlight(RoundedCornerShape(14.dp), borderColor = RoyalGold)
                                                     .testTag("login_mode_${modeOption.name.lowercase()}"),
                                             ) {
@@ -469,23 +530,40 @@ fun LoginScreen(
                                                         .fillMaxWidth()
                                                         .padding(horizontal = 6.dp, vertical = 8.dp),
                                                     horizontalAlignment = Alignment.CenterHorizontally,
-                                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(3.dp),
                                                 ) {
                                                     Icon(
-                                                        imageVector = icon,
+                                                        imageVector = if (isEnabledByPanel) icon else Icons.Default.Lock,
                                                         contentDescription = label,
-                                                        tint = if (isSelected) Color.White else ElectricSky,
+                                                        tint = when {
+                                                            !isEnabledByPanel -> TextSecondary.copy(alpha = 0.65f)
+                                                            isSelected -> Color.White
+                                                            else -> ElectricSky
+                                                        },
                                                         modifier = Modifier.size(18.dp),
                                                     )
                                                     Text(
                                                         text = label,
                                                         style = MaterialTheme.typography.labelMedium,
-                                                        color = if (isSelected) Color.White else TextPrimary,
+                                                        color = when {
+                                                            !isEnabledByPanel -> TextSecondary.copy(alpha = 0.65f)
+                                                            isSelected -> Color.White
+                                                            else -> TextPrimary
+                                                        },
                                                         fontWeight = FontWeight.Bold,
                                                         maxLines = 1,
                                                         overflow = TextOverflow.Ellipsis,
                                                         textAlign = TextAlign.Center,
                                                     )
+                                                    if (!isEnabledByPanel) {
+                                                        Text(
+                                                            text = if (strings.isArabic) "معطل من اللوحة" else "Panel locked",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = ErrorRose.copy(alpha = 0.9f),
+                                                            maxLines = 1,
+                                                            fontSize = 10.sp,
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }
@@ -511,7 +589,68 @@ fun LoginScreen(
                                 }
                             }
 
-                            when (selectedActivationMode) {
+                            val isSelectedModeEnabled = selectedActivationMode in enabledModes
+                            if (!isSelectedModeEnabled) {
+                                Card(
+                                    colors = CardDefaults.cardColors(containerColor = MidnightSurface.copy(alpha = 0.93f)),
+                                    border = BorderStroke(1.5.dp, ErrorRose.copy(alpha = 0.65f)),
+                                    shape = MaterialTheme.shapes.large,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("login_mode_locked_card"),
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(18.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Lock,
+                                            contentDescription = null,
+                                            tint = ErrorRose,
+                                            modifier = Modifier.size(34.dp),
+                                        )
+                                        Text(
+                                            text = if (strings.isArabic) {
+                                                "طريقة الإدخال هذه معطلة من لوحة التفعيل"
+                                            } else {
+                                                "This input method is disabled by the activation panel"
+                                            },
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = TextPrimary,
+                                            fontWeight = FontWeight.Bold,
+                                            textAlign = TextAlign.Center,
+                                        )
+                                        Text(
+                                            text = if (strings.isArabic) {
+                                                "يرجى تفعيل طريقة الدخول المطلوبة (الماك / الاسم وكلمة السر / رابط السيرفر) من لوحة التفعيل ثم الضغط على تحديث."
+                                            } else {
+                                                "Enable the desired login method (MAC / User & Pass / Server URL) from the activation panel, then tap Refresh."
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = TextSecondary,
+                                            textAlign = TextAlign.Center,
+                                        )
+                                        AquaButton(
+                                            onClick = onActivateViaControlPanel,
+                                            style = AquaStyle.OCEAN,
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .testTag("refresh_locked_mode_button"),
+                                        ) {
+                                            Icon(Icons.Default.Refresh, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = if (strings.isArabic) "تحديث من لوحة التفعيل" else "Refresh from Panel",
+                                                color = Color.White,
+                                                fontWeight = FontWeight.Bold,
+                                            )
+                                        }
+                                    }
+                                }
+                            } else when (selectedActivationMode) {
                                 LoginActivationMode.MAC_ADDRESS -> {
                                     Card(
                                         colors = CardDefaults.cardColors(containerColor = MidnightSurface.copy(alpha = 0.93f)),

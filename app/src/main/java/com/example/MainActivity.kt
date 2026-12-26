@@ -431,6 +431,8 @@ fun PlexoRootApp(
     val controlPanelRemoteUrl by viewModel.controlPanelRemoteUrl.collectAsStateWithLifecycle()
     val isPanelActivated by viewModel.isPanelActivated.collectAsStateWithLifecycle()
     val allowManualUserPass by viewModel.allowManualUserPass.collectAsStateWithLifecycle()
+    val allowMacInput by viewModel.allowMacInput.collectAsStateWithLifecycle()
+    val allowServerUrlInput by viewModel.allowServerUrlInput.collectAsStateWithLifecycle()
     val adminMessages by viewModel.adminMessages.collectAsStateWithLifecycle()
     val activeAdminBannerMessage by viewModel.activeAdminBannerMessage.collectAsStateWithLifecycle()
 
@@ -997,6 +999,8 @@ fun PlexoRootApp(
                         controlPanelRemoteUrl = controlPanelRemoteUrl,
                         isPanelActivated = isPanelActivated,
                         allowManualUserPass = allowManualUserPass,
+                        allowMacInput = allowMacInput,
+                        allowServerUrlInput = allowServerUrlInput,
                         isConnecting = isConnecting,
                         authError = authError,
                         onActivateViaControlPanel = {

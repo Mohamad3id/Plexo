@@ -49,6 +49,8 @@ data class ControlPanelDeviceBinding(
     val subscriberName: String = "",
     val activated: Boolean = true,
     val allowManualUserPass: Boolean = true,
+    val allowMacInput: Boolean = true,
+    val allowServerUrlInput: Boolean = true,
     val authMethod: String = "USERNAME_PASSWORD",
     val serverName: String = "",
     val serverUrl: String = "",
@@ -66,6 +68,9 @@ data class ControlPanelDeviceBinding(
             "ACTIVATION_CODE_12" -> activationCode.isNotBlank()
             else -> username.isNotBlank() && password.isNotBlank()
         }
+
+    fun isAnyInputMethodEnabled(): Boolean =
+        allowMacInput || allowManualUserPass || allowServerUrlInput
 }
 
 @Serializable
@@ -271,6 +276,10 @@ object ControlPanelService {
             .ifBlank { "USERNAME_PASSWORD" }
         val activated = queryMap["activated"]?.let { it != "0" && !it.equals("false", ignoreCase = true) } ?: true
         val allowManual = queryMap["manual"]?.let { it != "0" && !it.equals("false", ignoreCase = true) } ?: true
+        val allowMac = (queryMap["allowMac"] ?: queryMap["macEnabled"])
+            ?.let { it != "0" && !it.equals("false", ignoreCase = true) } ?: true
+        val allowServer = (queryMap["allowServer"] ?: queryMap["serverUrlEnabled"])
+            ?.let { it != "0" && !it.equals("false", ignoreCase = true) } ?: true
         val srvName = (queryMap["name"] ?: queryMap["serverName"]).orEmpty().trim()
         val srvUrl = (queryMap["url"] ?: queryMap["serverUrl"]).orEmpty().trim()
         val user = (queryMap["user"] ?: queryMap["username"]).orEmpty().trim()
@@ -285,6 +294,8 @@ object ControlPanelService {
             activationKey = key,
             activated = activated,
             allowManualUserPass = allowManual,
+            allowMacInput = allowMac,
+            allowServerUrlInput = allowServer,
             authMethod = method,
             serverName = srvName,
             serverUrl = srvUrl,
@@ -311,7 +322,19 @@ object ControlPanelService {
         val auth = str("authMethod").ifBlank { str("method").ifBlank { "USERNAME_PASSWORD" } }
         val subscriberName = str("subscriberName").ifBlank { str("customerName") }
         val activated = bool("activated", defaultValue = true)
-        val allowManual = bool("allowManualUserPass", defaultValue = true)
+        val explicitModes = parseAllowedInputModes(this)
+        val allowManual = boolAny(
+            "allowManualUserPass", "allowUserPass", "enableUserPass", "userPassEnabled",
+            defaultValue = explicitModes?.let { "USER_PASS" in it } ?: true,
+        )
+        val allowMac = boolAny(
+            "allowMacInput", "allowMac", "enableMac", "macEnabled",
+            defaultValue = explicitModes?.let { "MAC" in it } ?: true,
+        )
+        val allowServer = boolAny(
+            "allowServerUrlInput", "allowServerUrl", "allowServerDetails", "enableServerUrl", "serverUrlEnabled",
+            defaultValue = explicitModes?.let { "SERVER_URL" in it } ?: true,
+        )
         val srvName = str("serverName").ifBlank { str("name") }
         val srvUrl = str("serverUrl").ifBlank { str("url") }
         val user = str("username").ifBlank { str("user") }
@@ -330,6 +353,8 @@ object ControlPanelService {
             subscriberName = subscriberName,
             activated = activated,
             allowManualUserPass = allowManual,
+            allowMacInput = allowMac,
+            allowServerUrlInput = allowServer,
             authMethod = auth,
             serverName = srvName,
             serverUrl = srvUrl,
@@ -341,6 +366,38 @@ object ControlPanelService {
             notes = notes,
             updatedAtMs = updated,
         )
+    }
+
+    private fun parseAllowedInputModes(obj: JsonObject): Set<String>? {
+        val rawTokens = mutableListOf<String>()
+        val arrEl = obj.arr("allowedInputModes") ?: obj.arr("inputMethods") ?: obj.arr("allowedLoginModes")
+        if (arrEl != null) {
+            for (el in arrEl) {
+                val token = (el as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+                if (token.isNotEmpty()) rawTokens.add(token)
+            }
+        } else {
+            val single = obj.str("allowedInputModes")
+                .ifBlank { obj.str("inputMethod") }
+                .ifBlank { obj.str("loginMode") }
+                .ifBlank { obj.str("activationInputMode") }
+            if (single.isNotBlank()) {
+                rawTokens.addAll(single.split(',', '|', ';', ' ').map { it.trim() }.filter { it.isNotEmpty() })
+            }
+        }
+        if (rawTokens.isEmpty()) return null
+
+        val out = LinkedHashSet<String>()
+        for (raw in rawTokens) {
+            val norm = raw.uppercase(Locale.ROOT)
+            when {
+                norm == "ALL" -> return setOf("MAC", "USER_PASS", "SERVER_URL")
+                norm.contains("MAC") -> out.add("MAC")
+                norm.contains("SERVER") || norm.contains("URL") || norm.contains("XTREAM") || norm.contains("HOST") -> out.add("SERVER_URL")
+                norm.contains("USER") || norm.contains("PASS") || norm.contains("CRED") -> out.add("USER_PASS")
+            }
+        }
+        return if (out.isEmpty()) null else out
     }
 
     private fun JsonObject.toServerEntryOrNull(): ControlPanelServerEntry? {
@@ -496,6 +553,17 @@ object ControlPanelService {
 
     private fun JsonObject.bool(key: String, defaultValue: Boolean): Boolean =
         (this[key] as? JsonPrimitive)?.booleanOrNull ?: defaultValue
+
+    private fun JsonObject.boolAny(vararg keys: String, defaultValue: Boolean): Boolean {
+        for (k in keys) {
+            val prim = this[k] as? JsonPrimitive ?: continue
+            prim.booleanOrNull?.let { return it }
+            val text = prim.contentOrNull?.trim()?.lowercase(Locale.ROOT)
+            if (text == "true" || text == "1" || text == "yes") return true
+            if (text == "false" || text == "0" || text == "no") return false
+        }
+        return defaultValue
+    }
 
     private fun JsonObject.longVal(key: String): Long? =
         (this[key] as? JsonPrimitive)?.longOrNull ?: str(key).toLongOrNull()

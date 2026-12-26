@@ -133,6 +133,9 @@ data class PersonCredits(
     val personName: String,
     val isDirector: Boolean,
     val works: List<MediaItem>,
+    val photoUrl: String = "",
+    val bio: String = "",
+    val isLoadingProfile: Boolean = false,
 )
 
 data class PlaybackConfig(

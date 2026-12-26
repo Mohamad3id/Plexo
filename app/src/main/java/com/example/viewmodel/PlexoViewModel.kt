@@ -666,6 +666,12 @@ class PlexoViewModel @JvmOverloads constructor(
     val allowManualUserPass: StateFlow<Boolean> = repository.prefs.allowManualUserPass
         .stateIn(viewModelScope, SharingStarted.Eagerly, true)
 
+    val allowMacInput: StateFlow<Boolean> = repository.prefs.allowMacInput
+        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
+    val allowServerUrlInput: StateFlow<Boolean> = repository.prefs.allowServerUrlInput
+        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
     val adminMessages: StateFlow<List<AdminPanelMessage>> = repository.prefs.adminMessagesHistory
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
@@ -1373,13 +1379,58 @@ class PlexoViewModel @JvmOverloads constructor(
         }
     }
 
+    private var personProfileJob: Job? = null
+
     fun openPersonCredits(name: String, isDirector: Boolean) {
-        recordUserInterest(name)
-        val scopeCatalog = visibleCatalog.value.ifEmpty { catalog.value }
-        _selectedPerson.value = repository.getPersonCredits(name, isDirector, scopeCatalog)
+        val cleanName = name.trim()
+        if (cleanName.isBlank()) return
+        recordUserInterest(cleanName)
+        personProfileJob?.cancel()
+
+        // Always scan the full server movie/series catalog (never limited to a single category)
+        val scopeCatalog = (visibleCatalog.value.ifEmpty { catalog.value })
+            .filter { it.type == MediaType.MOVIE || it.type == MediaType.SERIES }
+        val initialCredits = repository.getPersonCredits(
+            personName = cleanName,
+            isDirector = isDirector,
+            allItems = scopeCatalog,
+            isLoadingProfile = true,
+        )
+        _selectedPerson.value = initialCredits
+
+        val preferArabic = appLanguage.value == AppLanguage.ARABIC
+        personProfileJob = viewModelScope.launch(Dispatchers.IO) {
+            val meta = runCatching {
+                com.example.data.network.ImdbArabicMetadataFetcher.fetchPersonProfileMeta(
+                    personName = cleanName,
+                    preferArabic = preferArabic,
+                )
+            }.getOrNull()
+
+            if (_selectedPerson.value?.personName != cleanName) return@launch
+
+            val updatedCredits = withContext(Dispatchers.Default) {
+                val latestScope = (visibleCatalog.value.ifEmpty { catalog.value })
+                    .filter { it.type == MediaType.MOVIE || it.type == MediaType.SERIES }
+                repository.getPersonCredits(
+                    personName = cleanName,
+                    isDirector = isDirector,
+                    allItems = latestScope,
+                    extraKnownTitles = meta?.knownWorkTitles.orEmpty(),
+                    photoUrl = meta?.photoUrl.orEmpty(),
+                    bio = meta?.bio.orEmpty(),
+                    isLoadingProfile = false,
+                )
+            }
+            if (_selectedPerson.value?.personName == cleanName) {
+                _selectedPerson.value = updatedCredits
+            }
+        }
     }
 
     fun closePersonCredits() {
+        personProfileJob?.cancel()
+        personProfileJob = null
         _selectedPerson.value = null
     }
 
@@ -2478,6 +2529,8 @@ class PlexoViewModel @JvmOverloads constructor(
         repository.prefs.setPanelActivationState(
             activated = binding.activated,
             allowManualUserPass = binding.allowManualUserPass,
+            allowMacInput = binding.allowMacInput,
+            allowServerUrlInput = binding.allowServerUrlInput,
         )
         if (!binding.activated) {
             return false
@@ -2502,7 +2555,12 @@ class PlexoViewModel @JvmOverloads constructor(
 
     fun activateFromDeepLink(binding: ControlPanelDeviceBinding, onConnected: () -> Unit = {}) {
         viewModelScope.launch {
-            repository.prefs.setPanelActivationState(binding.activated, binding.allowManualUserPass)
+            repository.prefs.setPanelActivationState(
+                activated = binding.activated,
+                allowManualUserPass = binding.allowManualUserPass,
+                allowMacInput = binding.allowMacInput,
+                allowServerUrlInput = binding.allowServerUrlInput,
+            )
             repository.prefs.upsertControlPanelBinding(binding)
             if (binding.activated && binding.hasProvisionedCredentials()) {
                 connectControlPanelBindingInternal(binding, onConnected)
@@ -2517,6 +2575,14 @@ class PlexoViewModel @JvmOverloads constructor(
     ) {
         viewModelScope.launch {
             val isAr = strings.value.isArabic
+            if (!allowManualUserPass.value) {
+                _authError.value = if (isAr) {
+                    "تم تعطيل الدخول باسم المستخدم وكلمة المرور من لوحة التفعيل"
+                } else {
+                    "Username & password login is disabled by the activation panel"
+                }
+                return@launch
+            }
             val cleanUser = username.trim()
             val cleanPass = password.trim()
             if (cleanUser.isBlank() || cleanPass.isBlank()) {
@@ -2558,6 +2624,14 @@ class PlexoViewModel @JvmOverloads constructor(
     ) {
         viewModelScope.launch {
             val isAr = strings.value.isArabic
+            if (!allowServerUrlInput.value) {
+                _authError.value = if (isAr) {
+                    "تم تعطيل الدخول برابط السيرفر من لوحة التفعيل"
+                } else {
+                    "Server URL login is disabled by the activation panel"
+                }
+                return@launch
+            }
             val cleanUrl = serverUrl.trim()
             val cleanUser = username.trim()
             val cleanPass = password.trim()
@@ -2644,7 +2718,12 @@ class PlexoViewModel @JvmOverloads constructor(
                 val remoteMatch = outcome?.binding
                     ?: ControlPanelService.fetchBindingFromRemotePanel(remoteBase, normMac, normKey).getOrNull()
                 if (remoteMatch != null) {
-                    repository.prefs.setPanelActivationState(remoteMatch.activated, remoteMatch.allowManualUserPass)
+                    repository.prefs.setPanelActivationState(
+                        activated = remoteMatch.activated,
+                        allowManualUserPass = remoteMatch.allowManualUserPass,
+                        allowMacInput = remoteMatch.allowMacInput,
+                        allowServerUrlInput = remoteMatch.allowServerUrlInput,
+                    )
                     if (!remoteMatch.activated) {
                         _isConnecting.value = false
                         _authError.value = strings.value.panelNotFoundMsg
@@ -2666,7 +2745,12 @@ class PlexoViewModel @JvmOverloads constructor(
                     ControlPanelService.normalizeActivationKey(it.activationKey) == normKey
             }
             if (localMatch != null && localMatch.activated) {
-                repository.prefs.setPanelActivationState(localMatch.activated, localMatch.allowManualUserPass)
+                repository.prefs.setPanelActivationState(
+                    activated = localMatch.activated,
+                    allowManualUserPass = localMatch.allowManualUserPass,
+                    allowMacInput = localMatch.allowMacInput,
+                    allowServerUrlInput = localMatch.allowServerUrlInput,
+                )
                 if (localMatch.hasProvisionedCredentials()) {
                     connectControlPanelBindingInternal(localMatch, onConnected)
                     return@launch

@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.view.ViewGroup
+import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -50,6 +51,7 @@ import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SportsSoccer
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
@@ -116,8 +118,10 @@ import com.example.ui.components.AquaIconButton
 import com.example.ui.components.AquaPalette
 import com.example.ui.components.AquaStyle
 import com.example.ui.components.LocalMeasuredResolutions
+import com.example.ui.components.SectionSearchBar
 import com.example.ui.components.aquaGlassBorder
 import com.example.ui.components.aquaLiquidSurface
+import com.example.ui.components.filterAndRankSectionItems
 import com.example.model.PlexoProfileMode
 import com.example.player.PlayerTelemetry
 import com.example.player.PlexoPlayerFactory
@@ -279,7 +283,16 @@ fun LiveTvScreen(
         if (cursorState != null) cursorState.showListsOverlay = next else localShowListsOverlay = next
     }
 
-    val filtered = remember(
+    var showSearchBar by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    val isSearchFiltering = searchQuery.trim().length >= 2
+
+    BackHandler(enabled = showSearchBar) {
+        searchQuery = ""
+        showSearchBar = false
+    }
+
+    val categoryFiltered = remember(
         channels,
         visibleChannels,
         selectedCategory,
@@ -295,6 +308,25 @@ fun LiveTvScreen(
                 val isCatLocked = selectedCategory in lockedCategories && selectedCategory !in unlockedCategories
                 if (isCatLocked) emptyList() else channels.filter { it.categoryName.trim() == selectedCategory }
             }
+        }
+    }
+
+    val filtered by produceState(
+        initialValue = categoryFiltered,
+        categoryFiltered,
+        visibleChannels,
+        searchQuery,
+    ) {
+        value = if (searchQuery.trim().length >= 2) {
+            withContext(Dispatchers.Default) {
+                filterAndRankSectionItems(
+                    items = visibleChannels,
+                    rawQuery = searchQuery,
+                    maxResults = 300,
+                )
+            }
+        } else {
+            categoryFiltered
         }
     }
 
@@ -642,9 +674,57 @@ fun LiveTvScreen(
                             color = TextSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(0.6f, fill = false),
+                        )
+                    }
+                    AquaButton(
+                        onClick = {
+                            rememberLiveFocus("live_search_button")
+                            showSearchBar = !showSearchBar
+                            if (!showSearchBar) searchQuery = ""
+                        },
+                        style = if (showSearchBar || isSearchFiltering) AquaStyle.AMBER else AquaStyle.SKY,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .rememberPageFocus("live_search_button", restoreFocusKey, restoreFocusRequester, rememberLiveFocus)
+                            .testTag("live_search_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = if (strings.isArabic) "بحث في القنوات" else "Search channels",
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (strings.isArabic) "بحث" else "Search",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Color.White,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
                         )
                     }
                 }
+            }
+
+            if (showListsOverlay) {
+                SectionSearchBar(
+                    visible = showSearchBar,
+                    query = searchQuery,
+                    placeholder = if (strings.isArabic) "ابحث في القنوات (حرفين أو أكثر)..." else "Search live channels (2+ chars)...",
+                    resultCount = filtered.size,
+                    isArabic = strings.isArabic,
+                    fieldTestTag = "live_search_input",
+                    clearTestTag = "live_search_clear",
+                    closeTestTag = "live_search_close",
+                    accentColor = LiveEmerald,
+                    onQueryChange = { next -> searchQuery = next },
+                    onClose = {
+                        searchQuery = ""
+                        showSearchBar = false
+                    },
+                )
             }
 
             val showLiveModeBanner = isKidsMode || profileMode != PlexoProfileMode.ORIGINAL
@@ -833,9 +913,13 @@ fun LiveTvScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Text(
-                                text = selectedBouquetLabel,
+                                text = if (isSearchFiltering) {
+                                    if (strings.isArabic) "نتائج البحث" else "Search Results"
+                                } else {
+                                    selectedBouquetLabel
+                                },
                                 style = MaterialTheme.typography.labelLarge,
-                                color = TextPrimary,
+                                color = if (isSearchFiltering) LiveEmerald else TextPrimary,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -853,10 +937,10 @@ fun LiveTvScreen(
                         if (filtered.isEmpty()) {
                             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 Text(
-                                    text = if (selectedCategory == favFilterKey) {
-                                        if (strings.isArabic) "لم تضف أي قناة إلى مفضلة القنوات بعد" else "No favorite channels saved yet"
-                                    } else {
-                                        if (strings.isArabic) "لا توجد قنوات بث مباشر في هذه الباقة" else "No live channels in this package"
+                                    text = when {
+                                        isSearchFiltering -> if (strings.isArabic) "لا توجد قنوات مطابقة لبحثك" else "No channels match your search"
+                                        selectedCategory == favFilterKey -> if (strings.isArabic) "لم تضف أي قناة إلى مفضلة القنوات بعد" else "No favorite channels saved yet"
+                                        else -> if (strings.isArabic) "لا توجد قنوات بث مباشر في هذه الباقة" else "No live channels in this package"
                                     },
                                     color = TextPrimary,
                                     style = MaterialTheme.typography.bodyMedium,
