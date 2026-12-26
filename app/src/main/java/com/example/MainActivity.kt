@@ -1816,10 +1816,22 @@ fun PlexoRootApp(
         }
 
         if (showNotificationsSheet) {
+            val posterByMediaId = remember(notifications, fullCatalog) {
+                val needed = notifications.mapNotNull { it.mediaId.takeIf(String::isNotBlank) }.toSet()
+                if (needed.isEmpty()) emptyMap()
+                else fullCatalog.asSequence()
+                    .filter { it.id in needed }
+                    .mapNotNull { item ->
+                        val url = item.posterUrl.ifBlank { item.backdropUrl }
+                        if (url.isNotBlank()) item.id to url else null
+                    }
+                    .toMap()
+            }
             NotificationsSheet(
                 strings = strings,
                 notifications = notifications,
                 adminMessages = adminMessages,
+                posterByMediaId = posterByMediaId,
                 onCheckNewReleases = viewModel::triggerReleaseCheckNotification,
                 onDismiss = { showNotificationsSheet = false },
             )

@@ -2886,6 +2886,41 @@ class ExampleUnitTest {
     }
 
     @Test
+    fun tvAndMobileFullPosterFitLayout_neverCropsAnyAspectRatio() {
+        val targets = listOf(
+            Triple(640, 360, 0.90f to 0.92f), // Google TV card
+            Triple(900, 450, 0.86f to 0.90f), // Mobile BigPictureStyle (2:1)
+            Triple(256, 256, 0.92f to 0.92f), // Mobile collapsed large icon (1:1)
+        )
+        val sources = listOf(
+            600 to 900,   // Portrait 2:3
+            800 to 800,   // Square 1:1
+            1280 to 720,  // Landscape 16:9
+            2100 to 900,  // Ultrawide 21:9
+        )
+        for ((dstW, dstH, ratios) in targets) {
+            for ((srcW, srcH) in sources) {
+                val layout = com.example.tv.PlexoTvChannelPublisher.computeFullPosterFitLayout(
+                    srcWidth = srcW,
+                    srcHeight = srcH,
+                    dstWidth = dstW,
+                    dstHeight = dstH,
+                    heightFillRatio = ratios.first,
+                    widthFillRatio = ratios.second,
+                )
+                assertFalse(layout.isLandscapeFill)
+                assertTrue(layout.destLeft >= 0f)
+                assertTrue(layout.destTop >= 0f)
+                assertTrue(layout.destRight <= dstW.toFloat() + 0.01f)
+                assertTrue(layout.destBottom <= dstH.toFloat() + 0.01f)
+                val outAspect = (layout.destRight - layout.destLeft) / (layout.destBottom - layout.destTop)
+                val srcAspect = srcW.toFloat() / srcH.toFloat()
+                assertEquals(srcAspect, outAspect, 0.01f)
+            }
+        }
+    }
+
+    @Test
     fun updateAppWillCloseWarning_isPresentInArabicAndEnglish() {
         val ar = resolveStrings(AppLanguage.ARABIC)
         val en = resolveStrings(AppLanguage.ENGLISH)

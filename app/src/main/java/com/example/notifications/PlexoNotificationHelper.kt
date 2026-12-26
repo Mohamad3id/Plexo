@@ -108,6 +108,7 @@ class PlexoNotificationHelper(private val context: Context) {
         body: String,
         isArabic: Boolean,
         posterBitmap: Bitmap? = null,
+        largeIconBitmap: Bitmap? = null,
         notificationId: Int = 3001,
     ) {
         val channelId = "plexo_latest_additions"
@@ -144,6 +145,7 @@ class PlexoNotificationHelper(private val context: Context) {
         } else {
             NotificationCompat.BigTextStyle().bigText(body)
         }
+        val collapsedIcon = largeIconBitmap ?: posterBitmap
         val notification = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle(title)
@@ -153,7 +155,7 @@ class PlexoNotificationHelper(private val context: Context) {
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
             .apply {
-                if (posterBitmap != null) setLargeIcon(posterBitmap)
+                if (collapsedIcon != null) setLargeIcon(collapsedIcon)
             }
             .build()
         runCatching {

@@ -1851,6 +1851,7 @@ fun NotificationsSheet(
     strings: PlexoStrings,
     notifications: List<ReleaseNotificationEntity>,
     adminMessages: List<AdminPanelMessage> = emptyList(),
+    posterByMediaId: Map<String, String> = emptyMap(),
     onCheckNewReleases: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -1921,15 +1922,43 @@ fun NotificationsSheet(
                         }
                     }
                     items(notifications, key = { it.id }) { n ->
+                        val posterUrl = posterByMediaId[n.mediaId].orEmpty()
                         Card(
                             colors = CardDefaults.cardColors(containerColor = ElevatedSlate),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Column(modifier = Modifier.padding(12.dp)) {
-                                Text(n.title, style = MaterialTheme.typography.titleSmall, color = RoyalGold)
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(n.body, style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (posterUrl.isNotBlank()) {
+                                    Surface(
+                                        color = ObsidianBlack,
+                                        shape = RoundedCornerShape(10.dp),
+                                        border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.35f)),
+                                        modifier = Modifier
+                                            .width(64.dp)
+                                            .height(92.dp),
+                                    ) {
+                                        AsyncImage(
+                                            model = posterUrl,
+                                            contentDescription = n.title,
+                                            contentScale = ContentScale.Fit,
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .padding(2.dp),
+                                        )
+                                    }
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(n.title, style = MaterialTheme.typography.titleSmall, color = RoyalGold)
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(n.body, style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
+                                }
                             }
                         }
                     }

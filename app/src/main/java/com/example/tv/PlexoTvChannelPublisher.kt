@@ -65,6 +65,9 @@ object PlexoTvChannelPublisher {
     private const val MAX_HOME_CARDS = 14
     private const val TV_CARD_WIDTH = 640
     private const val TV_CARD_HEIGHT = 360
+    private const val NOTIF_WIDE_WIDTH = 900
+    private const val NOTIF_WIDE_HEIGHT = 450
+    private const val NOTIF_ICON_SIZE = 256
     private const val ART_CACHE_DIR = "tv_channel_art"
     private const val LANDSCAPE_RATIO_THRESHOLD = 1.35f
 
@@ -126,6 +129,37 @@ object PlexoTvChannelPublisher {
         // Keep portrait or square poster uncropped, with subtle vertical padding for crisp framing
         val maxFgHeight = dstHeight * 0.94f
         val scale = min(dstWidth.toFloat() / srcWidth.toFloat(), maxFgHeight / srcHeight.toFloat())
+        val drawW = srcWidth * scale
+        val drawH = srcHeight * scale
+        val left = (dstWidth - drawW) / 2f
+        val top = (dstHeight - drawH) / 2f
+        return CardFramingLayout(
+            isLandscapeFill = false,
+            destLeft = left,
+            destTop = top,
+            destRight = left + drawW,
+            destBottom = top + drawH,
+        )
+    }
+
+    /**
+     * Always fits the entire source poster completely inside the destination rectangle
+     * (never cropping top, bottom, or sides) regardless of portrait, square, or landscape aspect ratio.
+     */
+    fun computeFullPosterFitLayout(
+        srcWidth: Int,
+        srcHeight: Int,
+        dstWidth: Int,
+        dstHeight: Int,
+        heightFillRatio: Float = 0.88f,
+        widthFillRatio: Float = 0.90f,
+    ): CardFramingLayout {
+        if (srcWidth <= 0 || srcHeight <= 0 || dstWidth <= 0 || dstHeight <= 0) {
+            return CardFramingLayout(false, 0f, 0f, dstWidth.toFloat(), dstHeight.toFloat())
+        }
+        val safeW = dstWidth * widthFillRatio.coerceIn(0.5f, 1f)
+        val safeH = dstHeight * heightFillRatio.coerceIn(0.5f, 1f)
+        val scale = min(safeW / srcWidth.toFloat(), safeH / srcHeight.toFloat())
         val drawW = srcWidth * scale
         val drawH = srcHeight * scale
         val left = (dstWidth - drawW) / 2f
@@ -260,7 +294,7 @@ object PlexoTvChannelPublisher {
 
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val fingerprint = buildString {
-            append(if (isArabic) "ar_v2|" else "en_v2|")
+            append(if (isArabic) "ar_v3|" else "en_v3|")
             selected.forEach { item ->
                 append(item.id).append(':').append(item.qualityLabel).append(':').append(item.posterUrl).append(':').append(item.backdropUrl).append('|')
             }
@@ -278,24 +312,28 @@ object PlexoTvChannelPublisher {
 
         val composedCards = HashMap<String, Uri>(selected.size)
         val activeFileNames = HashSet<String>(selected.size)
-        var featuredNotifBitmap: Bitmap? = null
+        var featuredNotifWideBitmap: Bitmap? = null
+        var featuredNotifIconBitmap: Bitmap? = null
         val featuredId = newlyArrived.firstOrNull()?.id
 
-        // 1. Update the Google TV / Android TV Home Screen Preview Channel row with crisp 16:9 cards
+        // 1. Update the Google TV / Android TV Home Screen Preview Channel row with full uncropped posters
         val canPublishChannel = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && isTvProviderAvailable(context)
         if (canPublishChannel) {
             val channelId = ensureDefaultChannelExists(context, isArabic)
             if (channelId != null && channelId > 0L) {
                 selected.forEach { item ->
-                    val artworkUrl = item.backdropUrl.ifBlank { item.posterUrl }
-                    val sourceBitmap = downloadCompactBitmap(artworkUrl)
-                        ?: if (artworkUrl != item.posterUrl) downloadCompactBitmap(item.posterUrl) else null
+                    val primaryPosterUrl = item.posterUrl.ifBlank { item.backdropUrl }
+                    val sourceBitmap = downloadCompactBitmap(primaryPosterUrl)
+                        ?: if (primaryPosterUrl != item.backdropUrl) downloadCompactBitmap(item.backdropUrl) else null
                     if (sourceBitmap != null) {
-                        val composed = composeLandscapeCardBitmap(sourceBitmap, TV_CARD_WIDTH, TV_CARD_HEIGHT)
+                        val composed = composeFullPosterCardBitmap(
+                            source = sourceBitmap,
+                            dstWidth = TV_CARD_WIDTH,
+                            dstHeight = TV_CARD_HEIGHT,
+                            heightFillRatio = 0.90f,
+                            widthFillRatio = 0.92f,
+                        )
                         if (composed != null) {
-                            if (item.id == featuredId && notifyNewAdditions && newlyArrived.isNotEmpty()) {
-                                featuredNotifBitmap = composed.copy(Bitmap.Config.RGB_565, false)
-                            }
                             val saved = saveAndGrantCardUri(context, item.id, composed)
                             if (saved != null) {
                                 composedCards[item.id] = saved.first
@@ -305,6 +343,24 @@ object PlexoTvChannelPublisher {
                                 composed.recycle()
                             }
                         }
+                        if (item.id == featuredId && notifyNewAdditions && newlyArrived.isNotEmpty()) {
+                            // Build dedicated 2:1 full-poster wide bitmap for mobile BigPictureStyle
+                            // and 1:1 full-poster square bitmap for collapsed mobile large icon
+                            featuredNotifWideBitmap = composeFullPosterCardBitmap(
+                                source = sourceBitmap,
+                                dstWidth = NOTIF_WIDE_WIDTH,
+                                dstHeight = NOTIF_WIDE_HEIGHT,
+                                heightFillRatio = 0.86f,
+                                widthFillRatio = 0.90f,
+                            )
+                            featuredNotifIconBitmap = composeFullPosterCardBitmap(
+                                source = sourceBitmap,
+                                dstWidth = NOTIF_ICON_SIZE,
+                                dstHeight = NOTIF_ICON_SIZE,
+                                heightFillRatio = 0.92f,
+                                widthFillRatio = 0.92f,
+                            )
+                        }
                         sourceBitmap.recycle()
                     }
                 }
@@ -313,7 +369,7 @@ object PlexoTvChannelPublisher {
             }
         }
 
-        // 2. Post a Prime Video–style rich poster notification when genuinely new additions arrive
+        // 2. Post a rich uncropped poster notification when genuinely new additions arrive
         if (notifyNewAdditions && newlyArrived.isNotEmpty()) {
             val featured = newlyArrived.first()
             val notifHelper = PlexoNotificationHelper(context)
@@ -331,27 +387,52 @@ object PlexoTvChannelPublisher {
                 } else {
                     baseDesc
                 }
-                val posterBitmap = featuredNotifBitmap ?: run {
-                    val artworkUrl = featured.backdropUrl.ifBlank { featured.posterUrl }
-                    val raw = downloadCompactBitmap(artworkUrl)
-                        ?: if (artworkUrl != featured.posterUrl) downloadCompactBitmap(featured.posterUrl) else null
+                var widePoster = featuredNotifWideBitmap
+                var squareIcon = featuredNotifIconBitmap
+                if (widePoster == null || squareIcon == null) {
+                    val primaryPosterUrl = featured.posterUrl.ifBlank { featured.backdropUrl }
+                    val raw = downloadCompactBitmap(primaryPosterUrl)
+                        ?: if (primaryPosterUrl != featured.backdropUrl) downloadCompactBitmap(featured.backdropUrl) else null
                     if (raw != null) {
-                        val composed = composeLandscapeCardBitmap(raw, TV_CARD_WIDTH, TV_CARD_HEIGHT)
+                        if (widePoster == null) {
+                            widePoster = composeFullPosterCardBitmap(
+                                source = raw,
+                                dstWidth = NOTIF_WIDE_WIDTH,
+                                dstHeight = NOTIF_WIDE_HEIGHT,
+                                heightFillRatio = 0.86f,
+                                widthFillRatio = 0.90f,
+                            )
+                        }
+                        if (squareIcon == null) {
+                            squareIcon = composeFullPosterCardBitmap(
+                                source = raw,
+                                dstWidth = NOTIF_ICON_SIZE,
+                                dstHeight = NOTIF_ICON_SIZE,
+                                heightFillRatio = 0.92f,
+                                widthFillRatio = 0.92f,
+                            )
+                        }
                         raw.recycle()
-                        composed
-                    } else null
+                    }
                 }
                 notifHelper.postLatestAdditionNotification(
                     mediaId = featured.id,
                     title = notifTitle,
                     body = notifBody,
                     isArabic = isArabic,
-                    posterBitmap = posterBitmap,
+                    posterBitmap = widePoster,
+                    largeIconBitmap = squareIcon,
                     notificationId = 3001 + (featured.id.hashCode() and 0x0FFF),
                 )
+                widePoster?.recycle()
+                squareIcon?.recycle()
+            } else {
+                featuredNotifWideBitmap?.recycle()
+                featuredNotifIconBitmap?.recycle()
             }
         } else {
-            featuredNotifBitmap?.recycle()
+            featuredNotifWideBitmap?.recycle()
+            featuredNotifIconBitmap?.recycle()
         }
 
         prefs.edit()
@@ -448,52 +529,61 @@ object PlexoTvChannelPublisher {
         }
     }
 
-    private fun composeLandscapeCardBitmap(
+    private fun composeFullPosterCardBitmap(
         source: Bitmap,
         dstWidth: Int,
         dstHeight: Int,
+        heightFillRatio: Float = 0.88f,
+        widthFillRatio: Float = 0.90f,
     ): Bitmap? {
         return runCatching {
             val out = Bitmap.createBitmap(dstWidth, dstHeight, Bitmap.Config.RGB_565)
             val canvas = Canvas(out)
             canvas.drawColor(Color.rgb(10, 14, 22))
             val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-            val framing = computeCardFramingLayout(source.width, source.height, dstWidth, dstHeight)
 
-            if (framing.isLandscapeFill) {
-                val srcRect = centerCropSrcRect(source.width, source.height, dstWidth.toFloat() / dstHeight.toFloat())
-                canvas.drawBitmap(source, srcRect, Rect(0, 0, dstWidth, dstHeight), paint)
-            } else {
-                // Soft blurred backdrop by downscaling to 32x18 and scaling back up across 16:9 canvas
-                val tiny = Bitmap.createScaledBitmap(source, 32, 18, true)
-                val bgSrcRect = centerCropSrcRect(tiny.width, tiny.height, dstWidth.toFloat() / dstHeight.toFloat())
-                canvas.drawBitmap(tiny, bgSrcRect, Rect(0, 0, dstWidth, dstHeight), paint)
-                tiny.recycle()
+            // Soft blurred ambient backdrop across the full notification/TV frame
+            val bgW = max(16, (dstWidth / 24).coerceAtMost(40))
+            val bgH = max(12, (dstHeight / 24).coerceAtMost(24))
+            val tiny = Bitmap.createScaledBitmap(source, bgW, bgH, true)
+            val bgSrcRect = centerCropSrcRect(tiny.width, tiny.height, dstWidth.toFloat() / max(1, dstHeight).toFloat())
+            canvas.drawBitmap(tiny, bgSrcRect, Rect(0, 0, dstWidth, dstHeight), paint)
+            tiny.recycle()
 
-                // Dark cinema scrim so the uncropped centered poster pops cleanly on Google TV
-                val scrimPaint = Paint().apply {
-                    color = Color.argb(150, 6, 10, 18)
-                }
-                canvas.drawRect(0f, 0f, dstWidth.toFloat(), dstHeight.toFloat(), scrimPaint)
-
-                val destRect = RectF(
-                    framing.destLeft,
-                    framing.destTop,
-                    framing.destRight,
-                    framing.destBottom,
-                )
-                // Subtle dark halo behind the poster edge
-                val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = Color.argb(135, 0, 0, 0)
-                }
-                canvas.drawRoundRect(
-                    RectF(destRect.left - 5f, destRect.top + 2f, destRect.right + 5f, destRect.bottom + 4f),
-                    10f,
-                    10f,
-                    shadowPaint,
-                )
-                canvas.drawBitmap(source, null, destRect, paint)
+            // Dark cinema scrim so the full uncropped poster stands out clearly
+            val scrimPaint = Paint().apply {
+                color = Color.argb(165, 6, 10, 18)
             }
+            canvas.drawRect(0f, 0f, dstWidth.toFloat(), dstHeight.toFloat(), scrimPaint)
+
+            val framing = computeFullPosterFitLayout(
+                srcWidth = source.width,
+                srcHeight = source.height,
+                dstWidth = dstWidth,
+                dstHeight = dstHeight,
+                heightFillRatio = heightFillRatio,
+                widthFillRatio = widthFillRatio,
+            )
+            val destRect = RectF(
+                framing.destLeft,
+                framing.destTop,
+                framing.destRight,
+                framing.destBottom,
+            )
+
+            // Subtle halo shadow around the full uncropped poster
+            val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.argb(145, 0, 0, 0)
+            }
+            val pad = max(3f, dstHeight * 0.012f)
+            val corner = max(6f, dstHeight * 0.025f)
+            canvas.drawRoundRect(
+                RectF(destRect.left - pad, destRect.top + pad * 0.4f, destRect.right + pad, destRect.bottom + pad),
+                corner,
+                corner,
+                shadowPaint,
+            )
+            canvas.drawBitmap(source, null, destRect, paint)
             out
         }.getOrNull()
     }
@@ -606,13 +696,24 @@ object PlexoTvChannelPublisher {
                 readTimeout = 4_500
                 instanceFollowRedirects = true
             }
-            conn.inputStream.use { stream ->
+            try {
+                val bytes = conn.inputStream.use { it.readBytes() }
+                if (bytes.isEmpty() || bytes.size > 8 * 1024 * 1024) return null
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                var sample = 1
+                val maxDim = max(bounds.outWidth, bounds.outHeight)
+                while (maxDim / sample > 960) {
+                    sample *= 2
+                }
                 val opts = BitmapFactory.Options().apply {
                     inPreferredConfig = Bitmap.Config.RGB_565
-                    inSampleSize = 2
+                    inSampleSize = sample
                 }
-                BitmapFactory.decodeStream(stream, null, opts)
-            }.also { conn.disconnect() }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+            } finally {
+                conn.disconnect()
+            }
         }.getOrNull()
     }
 }

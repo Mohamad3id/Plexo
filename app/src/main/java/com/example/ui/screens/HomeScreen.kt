@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PowerSettingsNew
+import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
@@ -863,8 +864,8 @@ fun HomeScreen(
                     }
                 }
 
-                // --- THE 5 REQUIRED PRIMARY ACTION BUTTONS ---
-                // Live Channels • Movies • Series • Favorites • Refresh Server
+                // --- PRIMARY ACTION BUTTONS ---
+                // Live Channels • Movies • Series • Favorites • Pair Phone • Refresh Server
                 val refreshLabel = when {
                     isRefreshingServer && serverSyncProgress.percent > 0 ->
                         if (strings.isArabic) "تحديث ${serverSyncProgress.percent}%" else "Sync ${serverSyncProgress.percent}%"
@@ -873,78 +874,104 @@ fun HomeScreen(
                     else ->
                         if (strings.isArabic) "تحديث السيرفر" else "Refresh Server"
                 }
+                val pairPhoneLabel = if (strings.isArabic) "الربط بالهاتف" else "Pair Phone"
 
                 if (isCompact) {
-                    FlowRow(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("home_primary_buttons_bar"),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        HomePrimaryActionTile(
-                            label = if (strings.isArabic) "القنوات" else "Live TV",
-                            icon = Icons.Default.LiveTv,
-                            style = AquaStyle.LAGOON,
-                            focusKey = "home_btn_live",
-                            activeRestoreKey = activeRestoreKey,
-                            restoreFocusRequester = restoreFocusRequester,
-                            onRememberFocus = rememberHomeFocus,
-                            onClick = onSeeAllLive,
-                            modifier = Modifier.weight(1f),
-                        )
-                        HomePrimaryActionTile(
-                            label = if (strings.isArabic) "الأفلام" else "Movies",
-                            icon = Icons.Default.Movie,
-                            style = AquaStyle.OCEAN,
-                            focusKey = "home_btn_movies",
-                            activeRestoreKey = activeRestoreKey,
-                            restoreFocusRequester = restoreFocusRequester,
-                            onRememberFocus = rememberHomeFocus,
-                            onClick = onSeeAllMovies,
-                            modifier = Modifier.weight(1f),
-                        )
-                        HomePrimaryActionTile(
-                            label = if (strings.isArabic) "المسلسلات" else "Series",
-                            icon = Icons.Default.Tv,
-                            style = AquaStyle.AMETHYST,
-                            focusKey = "home_btn_series",
-                            activeRestoreKey = activeRestoreKey,
-                            restoreFocusRequester = restoreFocusRequester,
-                            onRememberFocus = rememberHomeFocus,
-                            onClick = onSeeAllSeries,
-                            modifier = Modifier.weight(1f),
-                        )
-                        HomePrimaryActionTile(
-                            label = if (strings.isArabic) "المفضلة" else "Favorites",
-                            icon = Icons.Default.Favorite,
-                            style = AquaStyle.CORAL,
-                            focusKey = "home_btn_favorites",
-                            activeRestoreKey = activeRestoreKey,
-                            restoreFocusRequester = restoreFocusRequester,
-                            onRememberFocus = rememberHomeFocus,
-                            onClick = onOpenFavorites,
-                            modifier = Modifier.weight(1f),
-                        )
-                        HomePrimaryActionTile(
-                            label = refreshLabel,
-                            icon = Icons.Default.Refresh,
-                            style = AquaStyle.AMBER,
-                            isLoading = isRefreshingServer,
-                            focusKey = "home_btn_refresh",
-                            activeRestoreKey = activeRestoreKey,
-                            restoreFocusRequester = restoreFocusRequester,
-                            onRememberFocus = rememberHomeFocus,
-                            onClick = { if (!isRefreshingServer) onRefreshServerCatalog() },
+                        Row(
                             modifier = Modifier.fillMaxWidth(),
-                        )
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            HomePrimaryActionTile(
+                                label = if (strings.isArabic) "القنوات" else "Live TV",
+                                icon = Icons.Default.LiveTv,
+                                style = AquaStyle.LAGOON,
+                                focusKey = "home_btn_live",
+                                activeRestoreKey = activeRestoreKey,
+                                restoreFocusRequester = restoreFocusRequester,
+                                onRememberFocus = rememberHomeFocus,
+                                onClick = onSeeAllLive,
+                                modifier = Modifier.weight(1f),
+                            )
+                            HomePrimaryActionTile(
+                                label = if (strings.isArabic) "الأفلام" else "Movies",
+                                icon = Icons.Default.Movie,
+                                style = AquaStyle.OCEAN,
+                                focusKey = "home_btn_movies",
+                                activeRestoreKey = activeRestoreKey,
+                                restoreFocusRequester = restoreFocusRequester,
+                                onRememberFocus = rememberHomeFocus,
+                                onClick = onSeeAllMovies,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            HomePrimaryActionTile(
+                                label = if (strings.isArabic) "المسلسلات" else "Series",
+                                icon = Icons.Default.Tv,
+                                style = AquaStyle.AMETHYST,
+                                focusKey = "home_btn_series",
+                                activeRestoreKey = activeRestoreKey,
+                                restoreFocusRequester = restoreFocusRequester,
+                                onRememberFocus = rememberHomeFocus,
+                                onClick = onSeeAllSeries,
+                                modifier = Modifier.weight(1f),
+                            )
+                            HomePrimaryActionTile(
+                                label = if (strings.isArabic) "المفضلة" else "Favorites",
+                                icon = Icons.Default.Favorite,
+                                style = AquaStyle.CORAL,
+                                focusKey = "home_btn_favorites",
+                                activeRestoreKey = activeRestoreKey,
+                                restoreFocusRequester = restoreFocusRequester,
+                                onRememberFocus = rememberHomeFocus,
+                                onClick = onOpenFavorites,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            HomePrimaryActionTile(
+                                label = pairPhoneLabel,
+                                icon = Icons.Default.QrCode2,
+                                style = AquaStyle.SKY,
+                                focusKey = "home_btn_pair_phone",
+                                activeRestoreKey = activeRestoreKey,
+                                restoreFocusRequester = restoreFocusRequester,
+                                onRememberFocus = rememberHomeFocus,
+                                onClick = onOpenQrPairing,
+                                modifier = Modifier.weight(1f),
+                            )
+                            HomePrimaryActionTile(
+                                label = refreshLabel,
+                                icon = Icons.Default.Refresh,
+                                style = AquaStyle.AMBER,
+                                isLoading = isRefreshingServer,
+                                focusKey = "home_btn_refresh",
+                                activeRestoreKey = activeRestoreKey,
+                                restoreFocusRequester = restoreFocusRequester,
+                                onRememberFocus = rememberHomeFocus,
+                                onClick = { if (!isRefreshingServer) onRefreshServerCatalog() },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
                     }
                 } else {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("home_primary_buttons_bar"),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         HomePrimaryActionTile(
@@ -989,6 +1016,17 @@ fun HomeScreen(
                             restoreFocusRequester = restoreFocusRequester,
                             onRememberFocus = rememberHomeFocus,
                             onClick = onOpenFavorites,
+                            modifier = Modifier.weight(1f),
+                        )
+                        HomePrimaryActionTile(
+                            label = pairPhoneLabel,
+                            icon = Icons.Default.QrCode2,
+                            style = AquaStyle.SKY,
+                            focusKey = "home_btn_pair_phone",
+                            activeRestoreKey = activeRestoreKey,
+                            restoreFocusRequester = restoreFocusRequester,
+                            onRememberFocus = rememberHomeFocus,
+                            onClick = onOpenQrPairing,
                             modifier = Modifier.weight(1f),
                         )
                         HomePrimaryActionTile(
