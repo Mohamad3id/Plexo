@@ -30,7 +30,7 @@
     <application
         android:name=".PlexoApplication"
         android:allowBackup="true"
-        android:banner="@drawable/plexo_app_icon_fg"
+        android:banner="@drawable/tv_banner"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
@@ -43,6 +43,7 @@
         <activity
             android:name=".MainActivity"
             android:alwaysRetainTaskState="true"
+            android:banner="@drawable/tv_banner"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode|density"
             android:exported="true"
             android:label="@string/app_name"

@@ -7,6 +7,9 @@
         name="tv_channel_art"
         path="tv_channel_art/" />
     <files-path
+        name="tv_channel_art_files"
+        path="tv_channel_art/" />
+    <files-path
         name="app_files"
         path="." />
     <external-files-path

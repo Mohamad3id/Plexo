@@ -45,7 +45,8 @@ class PlexoNotificationHelper(private val context: Context) {
         if (!hasPermission()) return
         val channelId = context.getString(R.string.notification_channel_id)
         val notification = NotificationCompat.Builder(context, channelId)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_plexo)
+            .setColor(0xFFFF2E63.toInt())
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
@@ -87,7 +88,8 @@ class PlexoNotificationHelper(private val context: Context) {
             )
         }
         val notification = NotificationCompat.Builder(context, adminChannelId)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_plexo)
+            .setColor(0xFFFF2E63.toInt())
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
@@ -147,7 +149,8 @@ class PlexoNotificationHelper(private val context: Context) {
         }
         val collapsedIcon = largeIconBitmap ?: posterBitmap
         val notification = NotificationCompat.Builder(context, channelId)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_plexo)
+            .setColor(0xFFFF2E63.toInt())
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(style)

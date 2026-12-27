@@ -102,4 +102,14 @@ class ExampleRobolectricTest {
     assertEquals(false, available)
     assertEquals(null, com.example.tv.PlexoTvChannelPublisher.ensureDefaultChannelExists(context, true))
   }
+
+  @Test
+  fun `google tv banner and notification monochrome icon are configured`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val component = android.content.ComponentName(context, MainActivity::class.java)
+    val info = context.packageManager.getActivityInfo(component, 0)
+    assertEquals(R.drawable.tv_banner, info.banner)
+    assertNotNull(androidx.core.content.ContextCompat.getDrawable(context, R.drawable.tv_banner))
+    assertNotNull(androidx.core.content.ContextCompat.getDrawable(context, R.drawable.ic_stat_plexo))
+  }
 }

@@ -62,16 +62,19 @@ object PlexoTvChannelPublisher {
     private const val KEY_FINGERPRINT = "latest_fingerprint"
     private const val KEY_SEEN_IDS = "latest_seen_ids"
     private const val KEY_LANG_AR = "latest_lang_ar"
+    private const val KEY_LOGO_VER = "latest_logo_ver"
+    private const val LOGO_VERSION = 5
     private const val INTERNAL_PROVIDER_ID = "plexo_latest_additions_channel"
     private const val MAX_HOME_CARDS = 14
     private const val TV_CARD_WIDTH = 640
     private const val TV_CARD_HEIGHT = 360
-    private const val TV_POSTER_WIDTH = 400
-    private const val TV_POSTER_HEIGHT = 600
-    private const val NOTIF_WIDE_WIDTH = 900
-    private const val NOTIF_WIDE_HEIGHT = 450
-    private const val NOTIF_ICON_SIZE = 256
+    private const val TV_POSTER_WIDTH = 600
+    private const val TV_POSTER_HEIGHT = 900
+    private const val NOTIF_WIDE_WIDTH = 1280
+    private const val NOTIF_WIDE_HEIGHT = 720
+    private const val NOTIF_ICON_SIZE = 512
     private const val ART_CACHE_DIR = "tv_channel_art"
+    private const val CARD_FILE_PREFIX = "card_v5_"
     private const val LANDSCAPE_RATIO_THRESHOLD = 1.35f
 
     private val TV_LAUNCHER_PACKAGES = listOf(
@@ -248,6 +251,7 @@ object PlexoTvChannelPublisher {
         return runCatching {
             val channelId = if (existingId > 0L) {
                 val prevAr = prefs.getBoolean(KEY_LANG_AR, isArabic)
+                val prevLogoVer = prefs.getInt(KEY_LOGO_VER, 0)
                 if (prevAr != isArabic) {
                     val updated = PreviewChannel.Builder()
                         .setDisplayName(channelTitle)
@@ -257,6 +261,14 @@ object PlexoTvChannelPublisher {
                         .build()
                     helper.updatePreviewChannel(existingId, updated)
                     prefs.edit().putBoolean(KEY_LANG_AR, isArabic).apply()
+                }
+                if (prevLogoVer < LOGO_VERSION) {
+                    val logoBitmap = loadChannelLogoBitmap(context)
+                    if (logoBitmap != null) {
+                        runCatching { ChannelLogoUtils.storeChannelLogo(context, existingId, logoBitmap) }
+                        logoBitmap.recycle()
+                        prefs.edit().putInt(KEY_LOGO_VER, LOGO_VERSION).apply()
+                    }
                 }
                 existingId
             } else {
@@ -272,10 +284,12 @@ object PlexoTvChannelPublisher {
                 val newId = helper.publishDefaultChannel(builder.build())
                 if (logoBitmap != null && newId > 0L) {
                     runCatching { ChannelLogoUtils.storeChannelLogo(context, newId, logoBitmap) }
+                    logoBitmap.recycle()
                 }
                 prefs.edit()
                     .putLong(KEY_CHANNEL_ID, newId)
                     .putBoolean(KEY_LANG_AR, isArabic)
+                    .putInt(KEY_LOGO_VER, LOGO_VERSION)
                     .apply()
                 newId
             }
@@ -297,7 +311,7 @@ object PlexoTvChannelPublisher {
 
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val fingerprint = buildString {
-            append(if (isArabic) "ar_v4|" else "en_v4|")
+            append(if (isArabic) "ar_v5|" else "en_v5|")
             selected.forEach { item ->
                 append(item.id).append(':').append(item.qualityLabel).append(':').append(item.posterUrl).append(':').append(item.backdropUrl).append('|')
             }
@@ -329,12 +343,10 @@ object PlexoTvChannelPublisher {
                     val sourceBitmap = downloadCompactBitmap(primaryPosterUrl)
                         ?: if (primaryPosterUrl != item.backdropUrl) downloadCompactBitmap(item.backdropUrl) else null
                     if (sourceBitmap != null) {
-                        val composed = composeFullPosterCardBitmap(
+                        val composed = composeTvHomePosterBitmap(
                             source = sourceBitmap,
                             dstWidth = TV_POSTER_WIDTH,
                             dstHeight = TV_POSTER_HEIGHT,
-                            heightFillRatio = 0.96f,
-                            widthFillRatio = 0.96f,
                         )
                         if (composed != null) {
                             val saved = saveAndGrantCardUri(context, item.id, composed)
@@ -532,6 +544,39 @@ object PlexoTvChannelPublisher {
         }
     }
 
+    /**
+     * Composes a razor-sharp 2:3 ARGB_8888 poster for the Google TV home screen row:
+     * - Standard portrait posters (ratio 0.55..0.82) fill edge-to-edge cleanly without dark borders
+     *   or muddy backgrounds so they stay ultra-crisp on 1080p and 4K TVs.
+     * - Square or landscape artwork stays completely uncropped over a smooth dark gradient backdrop.
+     */
+    private fun composeTvHomePosterBitmap(
+        source: Bitmap,
+        dstWidth: Int,
+        dstHeight: Int,
+    ): Bitmap? {
+        return runCatching {
+            val srcRatio = if (source.height > 0) source.width.toFloat() / source.height.toFloat() else 0.67f
+            val isPortraitPoster = srcRatio in 0.55f..0.82f
+            if (isPortraitPoster) {
+                val out = Bitmap.createBitmap(dstWidth, dstHeight, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(out)
+                val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
+                val srcRect = centerCropSrcRect(source.width, source.height, dstWidth.toFloat() / max(1, dstHeight).toFloat())
+                canvas.drawBitmap(source, srcRect, Rect(0, 0, dstWidth, dstHeight), paint)
+                out
+            } else {
+                composeFullPosterCardBitmap(
+                    source = source,
+                    dstWidth = dstWidth,
+                    dstHeight = dstHeight,
+                    heightFillRatio = 0.94f,
+                    widthFillRatio = 0.96f,
+                )
+            }
+        }.getOrNull()
+    }
+
     private fun composeFullPosterCardBitmap(
         source: Bitmap,
         dstWidth: Int,
@@ -540,22 +585,22 @@ object PlexoTvChannelPublisher {
         widthFillRatio: Float = 0.90f,
     ): Bitmap? {
         return runCatching {
-            val out = Bitmap.createBitmap(dstWidth, dstHeight, Bitmap.Config.RGB_565)
+            val out = Bitmap.createBitmap(dstWidth, dstHeight, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(out)
-            canvas.drawColor(Color.rgb(10, 14, 22))
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            canvas.drawColor(Color.rgb(8, 12, 20))
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
 
-            // Soft blurred ambient backdrop across the full notification/TV frame
-            val bgW = max(16, (dstWidth / 24).coerceAtMost(40))
-            val bgH = max(12, (dstHeight / 24).coerceAtMost(24))
-            val tiny = Bitmap.createScaledBitmap(source, bgW, bgH, true)
-            val bgSrcRect = centerCropSrcRect(tiny.width, tiny.height, dstWidth.toFloat() / max(1, dstHeight).toFloat())
-            canvas.drawBitmap(tiny, bgSrcRect, Rect(0, 0, dstWidth, dstHeight), paint)
-            tiny.recycle()
+            // Smooth ambient backdrop across the frame using higher-resolution scaling to avoid blockiness
+            val bgW = max(32, (dstWidth / 12).coerceAtMost(96))
+            val bgH = max(24, (dstHeight / 12).coerceAtMost(64))
+            val ambient = Bitmap.createScaledBitmap(source, bgW, bgH, true)
+            val bgSrcRect = centerCropSrcRect(ambient.width, ambient.height, dstWidth.toFloat() / max(1, dstHeight).toFloat())
+            canvas.drawBitmap(ambient, bgSrcRect, Rect(0, 0, dstWidth, dstHeight), paint)
+            ambient.recycle()
 
-            // Dark cinema scrim so the full uncropped poster stands out clearly
+            // Balanced cinema scrim so the crisp uncropped poster pops cleanly
             val scrimPaint = Paint().apply {
-                color = Color.argb(165, 6, 10, 18)
+                color = Color.argb(155, 6, 10, 18)
             }
             canvas.drawRect(0f, 0f, dstWidth.toFloat(), dstHeight.toFloat(), scrimPaint)
 
@@ -572,19 +617,6 @@ object PlexoTvChannelPublisher {
                 framing.destTop,
                 framing.destRight,
                 framing.destBottom,
-            )
-
-            // Subtle halo shadow around the full uncropped poster
-            val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.argb(145, 0, 0, 0)
-            }
-            val pad = max(3f, dstHeight * 0.012f)
-            val corner = max(6f, dstHeight * 0.025f)
-            canvas.drawRoundRect(
-                RectF(destRect.left - pad, destRect.top + pad * 0.4f, destRect.right + pad, destRect.bottom + pad),
-                corner,
-                corner,
-                shadowPaint,
             )
             canvas.drawBitmap(source, null, destRect, paint)
             out
@@ -610,11 +642,11 @@ object PlexoTvChannelPublisher {
         bitmap: Bitmap,
     ): Pair<Uri, String>? {
         return runCatching {
-            val dir = File(context.cacheDir, ART_CACHE_DIR).apply { mkdirs() }
-            val safeName = "card_${itemId.hashCode().toUInt().toString(16)}.jpg"
+            val dir = File(context.filesDir, ART_CACHE_DIR).apply { mkdirs() }
+            val safeName = "$CARD_FILE_PREFIX${itemId.hashCode().toUInt().toString(16)}.jpg"
             val file = File(dir, safeName)
             FileOutputStream(file).use { out ->
-                bitmap.compress(Bitmap.CompressFormat.JPEG, 82, out)
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 94, out)
             }
             val uri = FileProvider.getUriForFile(
                 context,
@@ -632,12 +664,18 @@ object PlexoTvChannelPublisher {
 
     private fun pruneArtCache(context: Context, keepFileNames: Set<String>) {
         runCatching {
-            val dir = File(context.cacheDir, ART_CACHE_DIR)
-            if (!dir.exists()) return@runCatching
-            dir.listFiles()?.forEach { file ->
-                if (file.isFile && file.name !in keepFileNames) {
-                    file.delete()
+            val dir = File(context.filesDir, ART_CACHE_DIR)
+            if (dir.exists()) {
+                dir.listFiles()?.forEach { file ->
+                    if (file.isFile && file.name !in keepFileNames) {
+                        file.delete()
+                    }
                 }
+            }
+            // Also clean up any legacy low-res posters left in cacheDir
+            val legacyDir = File(context.cacheDir, ART_CACHE_DIR)
+            if (legacyDir.exists()) {
+                legacyDir.deleteRecursively()
             }
         }
     }
@@ -692,8 +730,10 @@ object PlexoTvChannelPublisher {
 
     private fun loadChannelLogoBitmap(context: Context): Bitmap? {
         return runCatching {
-            val drawable = ContextCompat.getDrawable(context, R.mipmap.ic_launcher) ?: return null
-            val size = 128
+            val drawable = ContextCompat.getDrawable(context, R.drawable.plexo_app_icon_fg)
+                ?: ContextCompat.getDrawable(context, R.mipmap.ic_launcher)
+                ?: return null
+            val size = 256
             val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bitmap)
             drawable.setBounds(0, 0, size, size)
@@ -710,22 +750,22 @@ object PlexoTvChannelPublisher {
         }
         return runCatching {
             val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 4_500
-                readTimeout = 4_500
+                connectTimeout = 5_000
+                readTimeout = 5_000
                 instanceFollowRedirects = true
             }
             try {
                 val bytes = conn.inputStream.use { it.readBytes() }
-                if (bytes.isEmpty() || bytes.size > 8 * 1024 * 1024) return null
+                if (bytes.isEmpty() || bytes.size > 10 * 1024 * 1024) return null
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
                 var sample = 1
                 val maxDim = max(bounds.outWidth, bounds.outHeight)
-                while (maxDim / sample > 960) {
+                while (maxDim / sample > 1440) {
                     sample *= 2
                 }
                 val opts = BitmapFactory.Options().apply {
-                    inPreferredConfig = Bitmap.Config.RGB_565
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
                     inSampleSize = sample
                 }
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
