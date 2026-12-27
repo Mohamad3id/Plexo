@@ -1095,10 +1095,6 @@ class PlexoViewModel @JvmOverloads constructor(
     fun useSavedServer(serverId: Long, onConnected: () -> Unit) {
         viewModelScope.launch {
             val isAr = strings.value.isArabic
-            if (!isPanelActivated.value) {
-                _authError.value = panelPermissionRequiredMessage(isAr)
-                return@launch
-            }
             _isConnecting.value = true
             _authError.value = null
             _refreshMessage.value = null

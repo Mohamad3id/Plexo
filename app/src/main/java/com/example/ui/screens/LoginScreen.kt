@@ -1387,31 +1387,6 @@ fun LoginScreen(
                                     color = RoyalGold,
                                     fontWeight = FontWeight.ExtraBold,
                                 )
-                                if (!isPanelActivated) {
-                                    Surface(
-                                        color = WarningAmber.copy(alpha = 0.14f),
-                                        border = BorderStroke(1.dp, WarningAmber.copy(alpha = 0.5f)),
-                                        shape = RoundedCornerShape(10.dp),
-                                        modifier = Modifier.fillMaxWidth(),
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        ) {
-                                            Icon(Icons.Default.Lock, contentDescription = null, tint = WarningAmber, modifier = Modifier.size(16.dp))
-                                            Text(
-                                                text = if (strings.isArabic) {
-                                                    "الدخول إلى السيرفرات المحفوظة يتطلب إذن لوحة التفعيل أولاً"
-                                                } else {
-                                                    "Saved server sign-in requires activation panel approval first"
-                                                },
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = WarningAmber,
-                                            )
-                                        }
-                                    }
-                                }
                                 if (savedServers.isEmpty()) {
                                     Surface(
                                         color = ElevatedSlate.copy(alpha = 0.6f),
@@ -1445,7 +1420,7 @@ fun LoginScreen(
                                             SavedServerStatusCard(
                                                 server = srv,
                                                 strings = strings,
-                                                isLockedByPanel = !isPanelActivated,
+                                                isLockedByPanel = false,
                                                 onSelect = { onUseSavedServer(srv.id) },
                                                 onDelete = { serverPendingDelete = srv },
                                             )
