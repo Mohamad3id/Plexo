@@ -73,14 +73,16 @@ fun AnimatedMoviesBackdrop(
 ) {
     val context = LocalContext.current
     val lowRam = remember(context) { DeviceMemoryProfile.isLowRam(context) }
+    val isTv = rememberIsTvDevice()
+    val liteMode = lowRam || isTv
 
-    val basePosters = remember(posterUrls, lowRam) {
+    val basePosters = remember(posterUrls, liteMode) {
         val cleanedUrls = posterUrls
             .asSequence()
             .map { it.trim() }
             .filter { it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true) }
             .distinct()
-            .take(if (lowRam) 6 else 12)
+            .take(if (liteMode) 6 else 12)
             .toList()
 
         if (cleanedUrls.isEmpty()) {
@@ -146,8 +148,8 @@ fun AnimatedMoviesBackdrop(
             .background(ObsidianBlack)
             .clip(RoundedCornerShape(0.dp)),
     ) {
-        val rowCount = if (lowRam) 2 else 3
-        val verticalGap = if (lowRam) 14.dp else 12.dp
+        val rowCount = if (liteMode) 2 else 3
+        val verticalGap = if (liteMode) 14.dp else 12.dp
         val posterGap = 12.dp
         val desiredHeight = (maxHeight / rowCount) * 1.18f
         val tileHeight = desiredHeight.coerceIn(165.dp, 310.dp)
@@ -156,9 +158,10 @@ fun AnimatedMoviesBackdrop(
         // Ensure each row loop is wider than the screen diagonal so tiles never gap out
         val minCycleWidthDp = maxOf(maxWidth.value * 1.45f, 920f)
         val unitWidthDp = tileWidth.value + posterGap.value
+        val maxTiles = if (liteMode) 8 else 14
         val itemsPerCycle = maxOf(
-            basePosters.size,
-            ceil(minCycleWidthDp / unitWidthDp).toInt().coerceAtMost(14),
+            basePosters.size.coerceAtMost(maxTiles),
+            ceil(minCycleWidthDp / unitWidthDp).toInt().coerceAtMost(maxTiles),
         )
         val density = LocalDensity.current
         val cyclePx = with(density) { (itemsPerCycle * unitWidthDp).dp.toPx() }
@@ -203,7 +206,7 @@ fun AnimatedMoviesBackdrop(
                         tileHeight = tileHeight,
                         posterGap = posterGap,
                         rowRequiredWidth = rowRequiredWidth,
-                        lowRam = lowRam,
+                        lowRam = liteMode,
                         translationXProvider = {
                             val progress = progressState.value
                             if (moveRight) -cyclePx + (progress * cyclePx) else -(progress * cyclePx)
@@ -307,7 +310,7 @@ private fun ScrollingMoviePosterRow(
                             val req = remember(source.url, source.fallbackResId, lowRam) {
                                 ImageRequest.Builder(context)
                                     .data(source.url)
-                                    .size(if (lowRam) 180 else 240, if (lowRam) 240 else 320)
+                                    .size(if (lowRam) 160 else 240, if (lowRam) 220 else 320)
                                     .allowRgb565(lowRam)
                                     .crossfade(false)
                                     .placeholder(source.fallbackResId)

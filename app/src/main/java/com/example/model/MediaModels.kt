@@ -390,29 +390,27 @@ enum class ServerUpdateInterval(val hours: Int) {
 @kotlinx.serialization.Serializable
 data class HomeSectionVisibility(
     val showWeatherClock: Boolean = true,
-    val showQuickAccess: Boolean = true,
+    val showSubscriptionInfo: Boolean = true,
+    val showSeasonalDecor: Boolean = true,
+    val showAmbientBackdrop: Boolean = true,
     val showHeroSpotlight: Boolean = true,
-    val showContinueWatching: Boolean = true,
-    val showPickedMovies: Boolean = true,
-    val showPickedSeries: Boolean = true,
-    val showFavorites: Boolean = true,
+    val showHeroPoster: Boolean = true,
     val showSportsHub: Boolean = true,
-    val showSportsQuickNav: Boolean = true,
+    val showQuickAccess: Boolean = true,
 ) {
     fun enabledCount(): Int = listOf(
         showWeatherClock,
-        showQuickAccess,
+        showSubscriptionInfo,
+        showSeasonalDecor,
+        showAmbientBackdrop,
         showHeroSpotlight,
-        showContinueWatching,
-        showPickedMovies,
-        showPickedSeries,
-        showFavorites,
+        showHeroPoster,
         showSportsHub,
-        showSportsQuickNav,
+        showQuickAccess,
     ).count { it }
 
     companion object {
-        const val TOTAL_SECTIONS = 9
+        const val TOTAL_SECTIONS = 8
     }
 }
 

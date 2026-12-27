@@ -707,11 +707,25 @@ fun AppSettingsScreen(
                         ) { onUpdateHomeVisibility(homeVisibility.copy(showWeatherClock = it)) }
 
                         HomeVisibilityRow(
-                            title = strings.homeToggleQuickAccess,
-                            subtitle = strings.homeToggleQuickAccessDesc,
-                            checked = homeVisibility.showQuickAccess,
-                            tag = "home_toggle_quick_access",
-                        ) { onUpdateHomeVisibility(homeVisibility.copy(showQuickAccess = it)) }
+                            title = strings.homeToggleSubscriptionInfo,
+                            subtitle = strings.homeToggleSubscriptionInfoDesc,
+                            checked = homeVisibility.showSubscriptionInfo,
+                            tag = "home_toggle_subscription_info",
+                        ) { onUpdateHomeVisibility(homeVisibility.copy(showSubscriptionInfo = it)) }
+
+                        HomeVisibilityRow(
+                            title = strings.homeToggleSeasonalDecor,
+                            subtitle = strings.homeToggleSeasonalDecorDesc,
+                            checked = homeVisibility.showSeasonalDecor,
+                            tag = "home_toggle_seasonal_decor",
+                        ) { onUpdateHomeVisibility(homeVisibility.copy(showSeasonalDecor = it)) }
+
+                        HomeVisibilityRow(
+                            title = strings.homeToggleAmbientBackdrop,
+                            subtitle = strings.homeToggleAmbientBackdropDesc,
+                            checked = homeVisibility.showAmbientBackdrop,
+                            tag = "home_toggle_ambient_backdrop",
+                        ) { onUpdateHomeVisibility(homeVisibility.copy(showAmbientBackdrop = it)) }
 
                         HomeVisibilityRow(
                             title = strings.homeToggleHeroSpotlight,
@@ -721,32 +735,11 @@ fun AppSettingsScreen(
                         ) { onUpdateHomeVisibility(homeVisibility.copy(showHeroSpotlight = it)) }
 
                         HomeVisibilityRow(
-                            title = strings.homeToggleContinueWatching,
-                            subtitle = strings.homeToggleContinueWatchingDesc,
-                            checked = homeVisibility.showContinueWatching,
-                            tag = "home_toggle_continue_watching",
-                        ) { onUpdateHomeVisibility(homeVisibility.copy(showContinueWatching = it)) }
-
-                        HomeVisibilityRow(
-                            title = strings.homeTogglePickedMovies,
-                            subtitle = strings.homeTogglePickedMoviesDesc,
-                            checked = homeVisibility.showPickedMovies,
-                            tag = "home_toggle_picked_movies",
-                        ) { onUpdateHomeVisibility(homeVisibility.copy(showPickedMovies = it)) }
-
-                        HomeVisibilityRow(
-                            title = strings.homeTogglePickedSeries,
-                            subtitle = strings.homeTogglePickedSeriesDesc,
-                            checked = homeVisibility.showPickedSeries,
-                            tag = "home_toggle_picked_series",
-                        ) { onUpdateHomeVisibility(homeVisibility.copy(showPickedSeries = it)) }
-
-                        HomeVisibilityRow(
-                            title = strings.homeToggleFavorites,
-                            subtitle = strings.homeToggleFavoritesDesc,
-                            checked = homeVisibility.showFavorites,
-                            tag = "home_toggle_favorites",
-                        ) { onUpdateHomeVisibility(homeVisibility.copy(showFavorites = it)) }
+                            title = strings.homeToggleHeroPoster,
+                            subtitle = strings.homeToggleHeroPosterDesc,
+                            checked = homeVisibility.showHeroPoster,
+                            tag = "home_toggle_hero_poster",
+                        ) { onUpdateHomeVisibility(homeVisibility.copy(showHeroPoster = it)) }
 
                         HomeVisibilityRow(
                             title = strings.homeToggleSportsHub,
@@ -756,11 +749,29 @@ fun AppSettingsScreen(
                         ) { onUpdateHomeVisibility(homeVisibility.copy(showSportsHub = it)) }
 
                         HomeVisibilityRow(
-                            title = strings.homeToggleSportsQuickNav,
-                            subtitle = strings.homeToggleSportsQuickNavDesc,
-                            checked = homeVisibility.showSportsQuickNav,
-                            tag = "home_toggle_sports_quick_nav",
-                        ) { onUpdateHomeVisibility(homeVisibility.copy(showSportsQuickNav = it)) }
+                            title = strings.homeToggleQuickAccess,
+                            subtitle = strings.homeToggleQuickAccessDesc,
+                            checked = homeVisibility.showQuickAccess,
+                            tag = "home_toggle_quick_access",
+                        ) { onUpdateHomeVisibility(homeVisibility.copy(showQuickAccess = it)) }
+
+                        Surface(
+                            color = LiveEmerald.copy(alpha = 0.12f),
+                            border = BorderStroke(1.dp, LiveEmerald.copy(alpha = 0.35f)),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = if (strings.isArabic) {
+                                    "ملاحظة: عند تفعيل وضع الرياضة، يظهر جدول الأحداث الرياضية المباشر تلقائياً مكان قسم أحدث الإضافات."
+                                } else {
+                                    "Note: In Sports Mode, the live Sports Events Schedule automatically replaces Latest Additions."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextPrimary.copy(alpha = 0.9f),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            )
+                        }
 
                         Spacer(modifier = Modifier.height(4.dp))
 
@@ -769,7 +780,7 @@ fun AppSettingsScreen(
                             border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.7f)),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(48.dp)
+                                .heightIn(min = 48.dp)
                                 .tvFocusHighlight(RoundedCornerShape(24.dp))
                                 .testTag("home_visibility_reset_btn"),
                         ) {

@@ -706,10 +706,19 @@ class PlexoViewModel @JvmOverloads constructor(
         _activeAdminBannerMessage.value = null
     }
 
+    private val _isAppInForeground = MutableStateFlow(true)
+
+    fun setAppInForeground(inForeground: Boolean) {
+        _isAppInForeground.value = inForeground
+    }
+
     init {
         viewModelScope.launch {
-            repository.prefs.ensureDeviceIdentity()
+            runCatching { repository.prefs.ensureDeviceIdentity() }
             while (true) {
+                if (!_isAppInForeground.value) {
+                    _isAppInForeground.first { it }
+                }
                 runCatching { performControlPanelHeartbeatAndPoll() }
                 delay(15_000L)
             }
@@ -763,7 +772,9 @@ class PlexoViewModel @JvmOverloads constructor(
                 modeCatalogCache.clear()
                 if (sid != null) {
                     val srv = savedServers.value.firstOrNull { it.id == sid }
-                    repository.ensureServerPresetProfiles(sid, srv?.username.orEmpty(), strings.value.isArabic)
+                    runCatching {
+                        repository.ensureServerPresetProfiles(sid, srv?.username.orEmpty(), strings.value.isArabic)
+                    }
                     testActiveServerSpeed()
                 } else {
                     _serverSpeedReport.value = ServerSpeedReport()
@@ -2500,26 +2511,29 @@ class PlexoViewModel @JvmOverloads constructor(
 
     fun syncDreamScreensaverCache(items: List<MediaItem>, isArabic: Boolean, slideSeconds: Int) {
         viewModelScope.launch(Dispatchers.Default) {
-            PlexoDreamCache.saveSlideSeconds(getApplication(), slideSeconds)
-            if (items.isNotEmpty()) {
-                val entries = items
-                    .filter { it.backdropUrl.isNotBlank() || it.posterUrl.isNotBlank() }
-                    .take(16)
-                    .map { item ->
-                        val metaParts = buildList {
-                            if (item.year > 1900) add(item.year.toString())
-                            if (item.rating > 0.0) add("★ ${String.format(java.util.Locale.US, "%.1f", item.rating)}")
-                            if (item.categoryName.isNotBlank()) add(item.categoryName)
+            runCatching {
+                PlexoDreamCache.saveSlideSeconds(getApplication(), slideSeconds)
+                if (items.isNotEmpty()) {
+                    val entries = items
+                        .filter { it.backdropUrl.isNotBlank() || it.posterUrl.isNotBlank() }
+                        .take(16)
+                        .map { item ->
+                            val metaParts = buildList {
+                                if (item.year > 1900) add(item.year.toString())
+                                val safeRating = item.rating.takeIf { it.isFinite() && it > 0.0 }
+                                if (safeRating != null) add("★ ${String.format(java.util.Locale.US, "%.1f", safeRating)}")
+                                if (item.categoryName.isNotBlank()) add(item.categoryName)
+                            }
+                            DreamSlideEntry(
+                                title = item.title.ifBlank { item.originalTitle },
+                                subtitle = metaParts.joinToString(" • "),
+                                imageUrl = com.example.screensaver.upgradeImageUrlToHighRes(
+                                    item.backdropUrl.ifBlank { item.posterUrl }
+                                ),
+                            )
                         }
-                        DreamSlideEntry(
-                            title = item.title.ifBlank { item.originalTitle },
-                            subtitle = metaParts.joinToString(" • "),
-                            imageUrl = com.example.screensaver.upgradeImageUrlToHighRes(
-                                item.backdropUrl.ifBlank { item.posterUrl }
-                            ),
-                        )
-                    }
-                PlexoDreamCache.saveSlides(getApplication(), entries, isArabic)
+                    PlexoDreamCache.saveSlides(getApplication(), entries, isArabic)
+                }
             }
         }
     }

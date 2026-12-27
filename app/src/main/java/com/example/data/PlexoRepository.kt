@@ -106,9 +106,11 @@ class PlexoRepository(private val context: Context) {
     private val lastMeasuredQualityById = ConcurrentHashMap<String, String>()
     private val measuredPrefs = context.getSharedPreferences("plexo_measured_res", Context.MODE_PRIVATE)
     private val _measuredResolutions = MutableStateFlow<Map<String, String>>(
-        measuredPrefs.all.entries
-            .mapNotNull { (k, v) -> (v as? String)?.takeIf { it.isNotBlank() }?.let { k to it } }
-            .toMap()
+        runCatching {
+            measuredPrefs.all.entries
+                .mapNotNull { (k, v) -> (v as? String)?.takeIf { it.isNotBlank() }?.let { k to it } }
+                .toMap()
+        }.getOrDefault(emptyMap())
     )
     val measuredResolutions: StateFlow<Map<String, String>> = _measuredResolutions.asStateFlow()
 

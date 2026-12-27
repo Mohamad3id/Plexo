@@ -54,11 +54,60 @@ class PlexoApplication : Application(), ImageLoaderFactory {
     }
 
     companion object {
-        private const val CRASH_PREFS_NAME = "plexo_crash_diag"
-        private const val KEY_LAST_CRASH_TIME_MS = "last_crash_time_ms"
-        private const val KEY_LAST_CRASH_THREAD = "last_crash_thread"
-        private const val KEY_LAST_CRASH_MESSAGE = "last_crash_message"
-        private const val KEY_LAST_CRASH_TRACE = "last_crash_trace"
+        internal const val CRASH_PREFS_NAME = "plexo_crash_diag"
+        internal const val KEY_LAST_CRASH_TIME_MS = "last_crash_time_ms"
+        internal const val KEY_LAST_CRASH_THREAD = "last_crash_thread"
+        internal const val KEY_LAST_CRASH_MESSAGE = "last_crash_message"
+        internal const val KEY_LAST_CRASH_TRACE = "last_crash_trace"
+
+        data class CrashReport(
+            val timeMs: Long,
+            val threadName: String,
+            val message: String,
+            val stackTrace: String,
+        ) {
+            fun toCopyableText(): String = buildString {
+                appendLine("Plexo crash diagnostic")
+                appendLine("Time: $timeMs")
+                appendLine("Thread: $threadName")
+                appendLine("Error: $message")
+                if (stackTrace.isNotBlank()) {
+                    appendLine()
+                    append(stackTrace)
+                }
+            }
+        }
+
+        fun readLastCrashReport(context: Context): CrashReport? {
+            return runCatching {
+                val ctx = context.applicationContext ?: context
+                val prefs = ctx.getSharedPreferences(CRASH_PREFS_NAME, Context.MODE_PRIVATE)
+                val timeMs = prefs.getLong(KEY_LAST_CRASH_TIME_MS, 0L)
+                if (timeMs <= 0L) return null
+                val message = prefs.getString(KEY_LAST_CRASH_MESSAGE, null).orEmpty()
+                val trace = prefs.getString(KEY_LAST_CRASH_TRACE, null).orEmpty()
+                if (message.isBlank() && trace.isBlank()) return null
+                CrashReport(
+                    timeMs = timeMs,
+                    threadName = prefs.getString(KEY_LAST_CRASH_THREAD, "unknown").orEmpty().ifBlank { "unknown" },
+                    message = message.ifBlank { "Unexpected error" },
+                    stackTrace = trace,
+                )
+            }.getOrNull()
+        }
+
+        fun clearLastCrashReport(context: Context) {
+            runCatching {
+                val ctx = context.applicationContext ?: context
+                ctx.getSharedPreferences(CRASH_PREFS_NAME, Context.MODE_PRIVATE)
+                    .edit()
+                    .remove(KEY_LAST_CRASH_TIME_MS)
+                    .remove(KEY_LAST_CRASH_THREAD)
+                    .remove(KEY_LAST_CRASH_MESSAGE)
+                    .remove(KEY_LAST_CRASH_TRACE)
+                    .commit()
+            }
+        }
 
         internal fun buildSafeImageLoader(context: Context): ImageLoader {
             val ctx = context.applicationContext ?: context

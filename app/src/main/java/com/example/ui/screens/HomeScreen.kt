@@ -107,10 +107,13 @@ import com.example.model.WorldSportsEvent
 import com.example.ui.components.AquaButton
 import com.example.ui.components.AquaPalette
 import com.example.ui.components.AquaStyle
+import com.example.ui.components.HomeSportsSchedulePanel
 import com.example.ui.components.tvFocusHighlight
 import com.example.ui.state.HomeCursorState
 import com.example.ui.state.rememberOneShotFocusRestorer
 import com.example.ui.state.rememberPageFocus
+import com.example.ui.theme.LocalSeasonalOccasion
+import com.example.ui.theme.SeasonalOccasion
 import com.example.ui.theme.BorderSubtle
 import com.example.ui.theme.ElectricSky
 import com.example.ui.theme.ElevatedSlate
@@ -208,9 +211,12 @@ fun HomeScreen(
     }
     val heroItem = featuredPool.getOrNull(heroIndex)
 
-    // Auto-cycle latest additions backdrop smoothly every 10s
-    LaunchedEffect(featuredPool.size) {
-        if (featuredPool.size > 1) {
+    val isSportsScheduleActive = profileMode == PlexoProfileMode.SPORTS && homeVisibility.showSportsHub
+    val effectiveOccasion = if (homeVisibility.showSeasonalDecor) LocalSeasonalOccasion.current else SeasonalOccasion.NONE
+
+    // Auto-cycle latest additions backdrop smoothly every 10s (disabled in Sports Schedule mode or when hidden)
+    LaunchedEffect(featuredPool.size, isSportsScheduleActive, homeVisibility.showHeroSpotlight) {
+        if (!isSportsScheduleActive && homeVisibility.showHeroSpotlight && featuredPool.size > 1) {
             while (true) {
                 delay(10_000L)
                 updateHeroIndex(heroIndex + 1)
@@ -219,8 +225,8 @@ fun HomeScreen(
     }
 
     // Fetch live movie/series promo details for the visible hero item
-    LaunchedEffect(heroItem?.id) {
-        if (heroItem != null && heroItem.type != MediaType.LIVE) {
+    LaunchedEffect(heroItem?.id, isSportsScheduleActive, homeVisibility.showHeroSpotlight) {
+        if (!isSportsScheduleActive && homeVisibility.showHeroSpotlight && heroItem != null && heroItem.type != MediaType.LIVE) {
             onEnrichFocusedMovie(heroItem)
         }
     }
@@ -274,7 +280,7 @@ fun HomeScreen(
     val (activeRestoreKey, restoreFocusRequester) = rememberOneShotFocusRestorer(
         sessionKey = "home_fullscreen_${profileMode.name}",
         savedFocusKey = cursorState?.lastFocusedKey ?: lastFocusedKey,
-        defaultFocusKey = "home_btn_live",
+        defaultFocusKey = if (homeVisibility.showQuickAccess) "home_btn_live" else "home_settings_button",
         isReady = true,
     )
 
@@ -326,85 +332,109 @@ fun HomeScreen(
         val screenHeight = maxHeight
         val edgePad = if (isCompact) 14.dp else 24.dp
 
-        // 1. SOFT AMBIENT BACKDROP (never blows up portrait posters into giant zoomed crops)
-        Crossfade(
-            targetState = heroItem,
-            animationSpec = tween(durationMillis = 550),
-            label = "home_hero_backdrop",
-            modifier = Modifier.fillMaxSize(),
-        ) { item ->
-            val ambientUrl = item?.let { it.backdropUrl.ifBlank { it.posterUrl } }.orEmpty()
-            var isLandscapeBg by remember(ambientUrl) { mutableStateOf(false) }
-            if (ambientUrl.isNotBlank()) {
-                Box(modifier = Modifier.fillMaxSize()) {
-                    AsyncImage(
-                        model = ImageRequest.Builder(context)
-                            .data(ambientUrl)
-                            .crossfade(true)
-                            .build(),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        onSuccess = { state ->
-                            val d = state.result.drawable
-                            val w = d.intrinsicWidth
-                            val h = d.intrinsicHeight
-                            if (w > 0 && h > 0) {
-                                isLandscapeBg = (w.toFloat() / h.toFloat()) >= 1.38f
-                            }
-                        },
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .alpha(if (isLandscapeBg) 0.62f else 0.24f)
-                            .testTag("home_fullscreen_hero_image"),
-                    )
-                    // Subtle atmospheric scrims for crystal-clear typography without over-darkening
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    0.0f to ObsidianBlack.copy(alpha = 0.72f),
-                                    0.25f to ObsidianBlack.copy(alpha = 0.24f),
-                                    0.58f to ObsidianBlack.copy(alpha = 0.48f),
-                                    0.82f to ObsidianBlack.copy(alpha = 0.86f),
-                                    1.0f to ObsidianBlack.copy(alpha = 0.96f),
-                                )
+        // 1. SOFT AMBIENT BACKDROP (stadium glow in Sports Mode, cinematic backdrop otherwise)
+        if (homeVisibility.showAmbientBackdrop && isSportsScheduleActive) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.radialGradient(
+                            listOf(
+                                LiveEmerald.copy(alpha = 0.24f),
+                                Color(0xFF0A1D18),
+                                ObsidianBlack,
                             )
+                        )
                     )
+            )
+        } else if (homeVisibility.showAmbientBackdrop) {
+            Crossfade(
+                targetState = heroItem,
+                animationSpec = tween(durationMillis = 550),
+                label = "home_hero_backdrop",
+                modifier = Modifier.fillMaxSize(),
+            ) { item ->
+                val ambientUrl = item?.let { it.backdropUrl.ifBlank { it.posterUrl } }.orEmpty()
+                var isLandscapeBg by remember(ambientUrl) { mutableStateOf(false) }
+                if (ambientUrl.isNotBlank()) {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        AsyncImage(
+                            model = ImageRequest.Builder(context)
+                                .data(ambientUrl)
+                                .crossfade(true)
+                                .build(),
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            onSuccess = { state ->
+                                val d = state.result.drawable
+                                val w = d.intrinsicWidth
+                                val h = d.intrinsicHeight
+                                if (w > 0 && h > 0) {
+                                    isLandscapeBg = (w.toFloat() / h.toFloat()) >= 1.38f
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .alpha(if (isLandscapeBg) 0.62f else 0.24f)
+                                .testTag("home_fullscreen_hero_image"),
+                        )
+                        // Subtle atmospheric scrims for crystal-clear typography without over-darkening
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        0.0f to ObsidianBlack.copy(alpha = 0.72f),
+                                        0.25f to ObsidianBlack.copy(alpha = 0.24f),
+                                        0.58f to ObsidianBlack.copy(alpha = 0.48f),
+                                        0.82f to ObsidianBlack.copy(alpha = 0.86f),
+                                        1.0f to ObsidianBlack.copy(alpha = 0.96f),
+                                    )
+                                )
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.horizontalGradient(
+                                        listOf(
+                                            ObsidianBlack.copy(alpha = 0.64f),
+                                            Color.Transparent,
+                                            ObsidianBlack.copy(alpha = 0.45f),
+                                        )
+                                    )
+                                )
+                        )
+                    }
+                } else {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .background(
-                                Brush.horizontalGradient(
+                                Brush.radialGradient(
                                     listOf(
-                                        ObsidianBlack.copy(alpha = 0.64f),
-                                        Color.Transparent,
-                                        ObsidianBlack.copy(alpha = 0.45f),
+                                        themeSpec.primary.copy(alpha = 0.22f),
+                                        MidnightSurface,
+                                        ObsidianBlack,
                                     )
                                 )
                             )
                     )
                 }
-            } else {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.radialGradient(
-                                listOf(
-                                    themeSpec.primary.copy(alpha = 0.22f),
-                                    MidnightSurface,
-                                    ObsidianBlack,
-                                )
-                            )
-                        )
-                )
             }
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(ObsidianBlack)
+            )
         }
 
-        com.example.ui.components.SeasonalAmbientOverlay(
-            modifier = Modifier.fillMaxSize(),
-        )
+        if (homeVisibility.showSeasonalDecor) {
+            com.example.ui.components.SeasonalAmbientOverlay(
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
 
         // 2. FOREGROUND FULL-SCREEN HUD: TOP INFO BAR + HERO DETAILS + PRIMARY ACTION BUTTONS
         // Uses verticalScroll + heightIn(min = screenHeight) so short mobile landscape screens never clip bottom buttons.
@@ -427,89 +457,103 @@ fun HomeScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    // Left/Start group: Clock, Date & Weather
-                    Surface(
-                        color = ObsidianBlack.copy(alpha = 0.58f),
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.testTag("home_clock_weather_display"),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    // Left/Start group: Clock, Date & Weather (or compact logo if hidden)
+                    if (homeVisibility.showWeatherClock) {
+                        Surface(
+                            color = ObsidianBlack.copy(alpha = 0.58f),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.testTag("home_clock_weather_display"),
                         ) {
-                            com.example.ui.components.SeasonalPlexoLogo(
-                                size = if (isCompact) 34.dp else 40.dp,
-                                cornerRadius = 11.dp,
-                                showShadow = false,
-                            )
-                            Column {
-                                Text(
-                                    text = timeStr,
-                                    style = if (isCompact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.headlineSmall,
-                                    color = Color.White,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    maxLines = 1,
-                                )
-                                Text(
-                                    text = dateStr,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = TextPrimary.copy(alpha = 0.85f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .width(1.dp)
-                                    .height(30.dp)
-                                    .background(Color.White.copy(alpha = 0.25f)),
-                            )
                             Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier.clickable { onRefreshWeather() },
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                Icon(
-                                    imageVector = weatherIcon,
-                                    contentDescription = weatherLabel,
-                                    tint = if (weatherInfo?.condition == WeatherCondition.CLEAR) RoyalGold else ElectricSky,
-                                    modifier = Modifier.size(24.dp),
+                                com.example.ui.components.SeasonalPlexoLogo(
+                                    size = if (isCompact) 34.dp else 40.dp,
+                                    occasion = effectiveOccasion,
+                                    cornerRadius = 11.dp,
+                                    showShadow = false,
+                                    animate = homeVisibility.showSeasonalDecor,
                                 )
                                 Column {
                                     Text(
-                                        text = if (weatherInfo != null) "${weatherInfo.temperatureC}°C • $weatherLabel" else weatherLabel,
-                                        style = MaterialTheme.typography.labelLarge,
+                                        text = timeStr,
+                                        style = if (isCompact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.headlineSmall,
                                         color = Color.White,
-                                        fontWeight = FontWeight.Bold,
+                                        fontWeight = FontWeight.ExtraBold,
                                         maxLines = 1,
                                     )
-                                    if (weatherInfo != null && weatherInfo.city.isNotBlank()) {
+                                    Text(
+                                        text = dateStr,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = TextPrimary.copy(alpha = 0.85f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .width(1.dp)
+                                        .height(30.dp)
+                                        .background(Color.White.copy(alpha = 0.25f)),
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.clickable { onRefreshWeather() },
+                                ) {
+                                    Icon(
+                                        imageVector = weatherIcon,
+                                        contentDescription = weatherLabel,
+                                        tint = if (weatherInfo?.condition == WeatherCondition.CLEAR) RoyalGold else ElectricSky,
+                                        modifier = Modifier.size(24.dp),
+                                    )
+                                    Column {
                                         Text(
-                                            text = weatherInfo.city,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = TextSecondary,
+                                            text = if (weatherInfo != null) "${weatherInfo.temperatureC}°C • $weatherLabel" else weatherLabel,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = Color.White,
+                                            fontWeight = FontWeight.Bold,
                                             maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
                                         )
+                                        if (weatherInfo != null && weatherInfo.city.isNotBlank()) {
+                                            Text(
+                                                text = weatherInfo.city,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = TextSecondary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
+                    } else {
+                        com.example.ui.components.SeasonalPlexoLogo(
+                            size = if (isCompact) 36.dp else 44.dp,
+                            occasion = effectiveOccasion,
+                            cornerRadius = 12.dp,
+                            showShadow = false,
+                            animate = homeVisibility.showSeasonalDecor,
+                        )
                     }
 
-                    com.example.ui.components.SeasonalGreetingPill(
-                        isArabic = strings.isArabic,
-                        modifier = Modifier.align(Alignment.CenterVertically),
-                    )
+                    if (homeVisibility.showSeasonalDecor) {
+                        com.example.ui.components.SeasonalGreetingPill(
+                            isArabic = strings.isArabic,
+                            modifier = Modifier.align(Alignment.CenterVertically),
+                        )
+                    }
 
                     // Right/End group: Subscription Expiry + Modes / Settings / Switch Server / Exit
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        if (expiryInfo != null) {
+                        if (homeVisibility.showSubscriptionInfo && expiryInfo != null) {
                             val (srvName, expText, expColor) = expiryInfo
                             Surface(
                                 color = ObsidianBlack.copy(alpha = 0.62f),
@@ -711,12 +755,38 @@ fun HomeScreen(
                 }
             }
 
-            // --- BOTTOM AREA: HERO LATEST ADDITION INFO + 5 MAIN ACTION BUTTONS ---
+            // --- BOTTOM AREA: SPORTS SCHEDULE (in Sports Mode) OR HERO LATEST ADDITION + PRIMARY ACTION BUTTONS ---
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(if (isShort) 10.dp else 16.dp),
             ) {
-                if (heroItem != null) {
+                if (isSportsScheduleActive) {
+                    val scheduleHeight = when {
+                        isShort -> (screenHeight * 0.42f).coerceIn(140.dp, 220.dp)
+                        isCompact -> (screenHeight * 0.42f).coerceIn(240.dp, 360.dp)
+                        else -> (screenHeight * 0.46f).coerceIn(250.dp, 440.dp)
+                    }
+                    HomeSportsSchedulePanel(
+                        strings = strings,
+                        events = worldSportsEvents,
+                        catalog = catalog,
+                        isLoading = isLoadingSportsEvents,
+                        hasError = sportsEventsError,
+                        timezoneId = weatherInfo?.timezoneId.orEmpty(),
+                        locationCity = weatherInfo?.city.orEmpty(),
+                        followedTeams = followedTeams,
+                        selectedTeamDetails = selectedTeamDetails,
+                        scheduleHeight = scheduleHeight,
+                        isCompact = isCompact,
+                        isShort = isShort,
+                        onRefresh = onRefreshWorldSports,
+                        onPlayChannel = onPlayNow,
+                        onOpenAllSportsChannels = onSeeAllLive,
+                        onToggleFollowTeam = onToggleFollowTeam,
+                        onOpenTeamDetails = onOpenTeamDetails,
+                        onCloseTeamDetails = onCloseTeamDetails,
+                    )
+                } else if (homeVisibility.showHeroSpotlight && heroItem != null) {
                     val localizedType = when (heroItem.type) {
                         MediaType.MOVIE -> if (strings.isArabic) "فيلم" else "Movie"
                         MediaType.SERIES -> if (strings.isArabic) "مسلسل" else "Series"
@@ -741,7 +811,7 @@ fun HomeScreen(
                         (screenHeight * 0.44f).coerceIn(165.dp, 275.dp)
                     }
 
-                    if (isCompact && heroPosterUrl.isNotBlank()) {
+                    if (homeVisibility.showHeroPoster && isCompact && heroPosterUrl.isNotBlank()) {
                         Box(
                             modifier = Modifier.fillMaxWidth(),
                             contentAlignment = Alignment.Center,
@@ -934,7 +1004,7 @@ fun HomeScreen(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                if (heroPosterUrl.isNotBlank()) {
+                                if (homeVisibility.showHeroPoster && heroPosterUrl.isNotBlank()) {
                                     Surface(
                                         color = ObsidianBlack.copy(alpha = 0.85f),
                                         shape = RoundedCornerShape(18.dp),
@@ -983,6 +1053,7 @@ fun HomeScreen(
                     }
                 }
 
+                if (homeVisibility.showQuickAccess) {
                 // --- PRIMARY ACTION BUTTONS ---
                 // Live Channels • Movies • Series • Favorites • Pair Phone • Refresh Server
                 val refreshLabel = when {
@@ -1272,6 +1343,7 @@ fun HomeScreen(
                             modifier = Modifier.weight(1f),
                         )
                     }
+                }
                 }
             }
         }

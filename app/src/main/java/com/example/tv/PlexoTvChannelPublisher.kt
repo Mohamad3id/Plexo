@@ -273,18 +273,24 @@ object PlexoTvChannelPublisher {
                 existingId
             } else {
                 val logoBitmap = loadChannelLogoBitmap(context)
-                val builder = PreviewChannel.Builder()
-                    .setDisplayName(channelTitle)
-                    .setDescription(channelDesc)
-                    .setAppLinkIntentUri(appLink)
-                    .setInternalProviderId(INTERNAL_PROVIDER_ID)
-                if (logoBitmap != null) {
-                    builder.setLogo(logoBitmap)
-                }
-                val newId = helper.publishDefaultChannel(builder.build())
-                if (logoBitmap != null && newId > 0L) {
-                    runCatching { ChannelLogoUtils.storeChannelLogo(context, newId, logoBitmap) }
-                    logoBitmap.recycle()
+                val newId = try {
+                    val builder = PreviewChannel.Builder()
+                        .setDisplayName(channelTitle)
+                        .setDescription(channelDesc)
+                        .setAppLinkIntentUri(appLink)
+                        .setInternalProviderId(INTERNAL_PROVIDER_ID)
+                    if (logoBitmap != null) {
+                        builder.setLogo(logoBitmap)
+                    }
+                    val createdId = helper.publishDefaultChannel(builder.build())
+                    if (logoBitmap != null && createdId > 0L) {
+                        runCatching { ChannelLogoUtils.storeChannelLogo(context, createdId, logoBitmap) }
+                    }
+                    createdId
+                } finally {
+                    if (logoBitmap != null && !logoBitmap.isRecycled) {
+                        logoBitmap.recycle()
+                    }
                 }
                 prefs.edit()
                     .putLong(KEY_CHANNEL_ID, newId)

@@ -42,7 +42,6 @@
         android:usesCleartextTraffic="true">
         <activity
             android:name=".MainActivity"
-            android:alwaysRetainTaskState="true"
             android:banner="@drawable/tv_banner"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode|density"
             android:exported="true"

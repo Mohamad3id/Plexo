@@ -2645,24 +2645,39 @@ class ExampleUnitTest {
     @Test
     fun homeSectionVisibility_defaultsAndSerializationRoundTrip() {
         val defaults = com.example.model.HomeSectionVisibility()
+        assertEquals(8, com.example.model.HomeSectionVisibility.TOTAL_SECTIONS)
         assertEquals(com.example.model.HomeSectionVisibility.TOTAL_SECTIONS, defaults.enabledCount())
 
         val customized = defaults.copy(
             showWeatherClock = false,
-            showFavorites = false,
-            showSportsQuickNav = false,
+            showSeasonalDecor = false,
+            showHeroPoster = false,
         )
         assertEquals(com.example.model.HomeSectionVisibility.TOTAL_SECTIONS - 3, customized.enabledCount())
 
-        val encoded = kotlinx.serialization.json.Json.encodeToString(
+        val parser = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+        val encoded = parser.encodeToString(
             com.example.model.HomeSectionVisibility.serializer(),
             customized,
         )
-        val decoded = kotlinx.serialization.json.Json.decodeFromString(
+        val decoded = parser.decodeFromString(
             com.example.model.HomeSectionVisibility.serializer(),
             encoded,
         )
         assertEquals(customized, decoded)
+
+        // Legacy JSON containing removed row toggles must deserialize cleanly with new toggles defaulting to true
+        val legacyJson = """{"showWeatherClock":false,"showContinueWatching":false,"showPickedMovies":false,"showFavorites":false,"showSportsQuickNav":false}"""
+        val migrated = parser.decodeFromString(
+            com.example.model.HomeSectionVisibility.serializer(),
+            legacyJson,
+        )
+        assertFalse(migrated.showWeatherClock)
+        assertTrue(migrated.showSubscriptionInfo)
+        assertTrue(migrated.showSeasonalDecor)
+        assertTrue(migrated.showAmbientBackdrop)
+        assertTrue(migrated.showHeroPoster)
+        assertTrue(migrated.showSportsHub)
     }
 
     @Test

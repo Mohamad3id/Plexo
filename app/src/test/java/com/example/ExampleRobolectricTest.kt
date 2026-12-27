@@ -112,4 +112,35 @@ class ExampleRobolectricTest {
     assertNotNull(androidx.core.content.ContextCompat.getDrawable(context, R.drawable.tv_banner))
     assertNotNull(androidx.core.content.ContextCompat.getDrawable(context, R.drawable.ic_stat_plexo))
   }
+
+  @Test
+  fun `crash report helper reads formats and clears persisted crash diagnostics`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    PlexoApplication.clearLastCrashReport(context)
+    assertEquals(null, PlexoApplication.readLastCrashReport(context))
+
+    context.getSharedPreferences(PlexoApplication.CRASH_PREFS_NAME, Context.MODE_PRIVATE)
+      .edit()
+      .putLong(PlexoApplication.KEY_LAST_CRASH_TIME_MS, 123456L)
+      .putString(PlexoApplication.KEY_LAST_CRASH_THREAD, "main")
+      .putString(PlexoApplication.KEY_LAST_CRASH_MESSAGE, "Test crash boom")
+      .putString(PlexoApplication.KEY_LAST_CRASH_TRACE, "java.lang.IllegalStateException: Test")
+      .commit()
+
+    val report = PlexoApplication.readLastCrashReport(context)
+    assertNotNull(report)
+    assertEquals("main", report?.threadName)
+    assertEquals("Test crash boom", report?.message)
+    assertTrue(report?.toCopyableText()?.contains("Test crash boom") == true)
+
+    PlexoApplication.clearLastCrashReport(context)
+    assertEquals(null, PlexoApplication.readLastCrashReport(context))
+  }
+
+  @Test
+  fun `control panel network type detection never throws`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val result = com.example.data.sync.ControlPanelService.detectNetworkType(context)
+    assertTrue(result.isNotBlank())
+  }
 }

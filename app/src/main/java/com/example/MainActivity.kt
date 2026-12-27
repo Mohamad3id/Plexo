@@ -259,11 +259,18 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         isExplicitlyExiting = false
+        activeViewModelRef?.get()?.setAppInForeground(true)
     }
 
     override fun onResume() {
         super.onResume()
         isExplicitlyExiting = false
+        activeViewModelRef?.get()?.setAppInForeground(true)
+    }
+
+    override fun onStop() {
+        activeViewModelRef?.get()?.setAppInForeground(false)
+        super.onStop()
     }
 
     override fun onDestroy() {
@@ -317,11 +324,13 @@ class MainActivity : ComponentActivity() {
 
     private fun canUsePip(): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
-        val uiModeMgr = getSystemService(android.app.UiModeManager::class.java)
-        val isTv = uiModeMgr?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION ||
-            packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
-        if (isTv) return false
-        return packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+        return runCatching {
+            val uiModeMgr = getSystemService(android.app.UiModeManager::class.java)
+            val isTv = uiModeMgr?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION ||
+                packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+            if (isTv) return false
+            packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+        }.getOrDefault(false)
     }
 
     private fun enterPipSafely() {
@@ -434,11 +443,26 @@ fun PlexoRootApp(
         }
     }
 
+    var isActivityInForeground by remember { mutableStateOf(true) }
+    var lastCrashReport by remember { mutableStateOf(PlexoApplication.readLastCrashReport(context)) }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                viewModel.onResumeCheckInstallPermission(context)
+            when (event) {
+                Lifecycle.Event.ON_START -> {
+                    isActivityInForeground = true
+                    viewModel.setAppInForeground(true)
+                }
+                Lifecycle.Event.ON_RESUME -> {
+                    isActivityInForeground = true
+                    viewModel.setAppInForeground(true)
+                    viewModel.onResumeCheckInstallPermission(context)
+                }
+                Lifecycle.Event.ON_STOP -> {
+                    isActivityInForeground = false
+                    viewModel.setAppInForeground(false)
+                }
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -604,19 +628,22 @@ fun PlexoRootApp(
     ) { _ -> }
     var askedNotificationPerm by remember { mutableStateOf(false) }
 
-    LaunchedEffect(activeServerId, controlPanelRemoteUrl, notificationsEnabled) {
+    LaunchedEffect(activeServerId, controlPanelRemoteUrl, notificationsEnabled, isAppStartupReady, isTvDevice) {
+        if (!isAppStartupReady || isTvDevice) return@LaunchedEffect
         if ((activeServerId != null || controlPanelRemoteUrl.isNotBlank()) &&
             notificationsEnabled &&
             !askedNotificationPerm &&
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
         ) {
             askedNotificationPerm = true
-            val granted = ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.POST_NOTIFICATIONS
-            ) == PackageManager.PERMISSION_GRANTED
+            val granted = runCatching {
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) == PackageManager.PERMISSION_GRANTED
+            }.getOrDefault(true)
             if (!granted) {
-                postNotificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                runCatching { postNotificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
             }
         }
     }
@@ -773,24 +800,13 @@ fun PlexoRootApp(
         manualScreensaverPreview = false
         viewModel.closePlayer()
         viewModel.stopQrPairing()
+        viewModel.setAppInForeground(false)
         val act = context as? Activity
         if (act != null && !act.isFinishing && !act.isDestroyed) {
-            val exitAction = Runnable {
-                if (!act.isFinishing && !act.isDestroyed) {
-                    val moved = runCatching { act.moveTaskToBack(true) }.getOrDefault(false)
-                    if (!moved && !act.isFinishing && !act.isDestroyed) {
-                        act.finish()
-                    }
-                }
-            }
-            val decor = act.window?.decorView
-            if (decor != null) {
-                if (!decor.post(exitAction)) {
-                    exitAction.run()
-                }
-            } else {
-                exitAction.run()
-            }
+            // Cleanly finish only this Activity (never exitProcess/killProcess) so pending
+            // DataStore/Room writes complete safely and Google TV LauncherX always opens a
+            // fresh, responsive Activity on the next icon click.
+            runCatching { act.finish() }
         }
     }
 
@@ -920,9 +936,20 @@ fun PlexoRootApp(
     }
 
     // Publish Prime Video–style "Latest Additions" row directly to the Google TV / Android TV Home Screen
-    LaunchedEffect(latestCatalogShowcase, strings.isArabic, notificationsEnabled, activeServerId) {
-        if (activeServerId == null || latestCatalogShowcase.isEmpty()) return@LaunchedEffect
-        delay(1_200L)
+    // Deferred until startup finishes and Activity is in foreground to avoid cold-reopen memory spikes.
+    LaunchedEffect(
+        latestCatalogShowcase,
+        strings.isArabic,
+        notificationsEnabled,
+        activeServerId,
+        isAppStartupReady,
+        isActivityInForeground,
+    ) {
+        if (!isAppStartupReady || !isActivityInForeground || activeServerId == null || latestCatalogShowcase.isEmpty()) {
+            return@LaunchedEffect
+        }
+        delay(3_000L)
+        if (!isActivityInForeground) return@LaunchedEffect
         PlexoTvChannelPublisher.syncLatestAdditionsChannel(
             context = context.applicationContext,
             items = latestCatalogShowcase,
@@ -932,6 +959,7 @@ fun PlexoRootApp(
     }
 
     val screensaverEligible = isAppStartupReady &&
+        isActivityInForeground &&
         screensaverEnabled &&
         activeServerId != null &&
         activePlayback == null &&
@@ -940,8 +968,8 @@ fun PlexoRootApp(
         !showQrPairingSheet &&
         latestCatalogShowcase.isNotEmpty()
 
-    LaunchedEffect(activeServerId, serverUpdateInterval, activePlayback != null) {
-        if (activeServerId == null || activePlayback != null) return@LaunchedEffect
+    LaunchedEffect(activeServerId, serverUpdateInterval, activePlayback != null, isActivityInForeground) {
+        if (!isActivityInForeground || activeServerId == null || activePlayback != null) return@LaunchedEffect
         while (true) {
             delay(60_000L)
             val isActivelyUsingApp = activePlayback != null ||
@@ -2484,6 +2512,109 @@ fun PlexoRootApp(
                 stageIndex = startupStage,
                 posterUrls = startupBackdropPosters,
                 occasion = activeSeasonalOccasion,
+            )
+        }
+
+        val pendingCrash = lastCrashReport
+        if (isAppStartupReady && pendingCrash != null && activePlayback == null) {
+            AlertDialog(
+                onDismissRequest = {
+                    PlexoApplication.clearLastCrashReport(context)
+                    lastCrashReport = null
+                },
+                containerColor = ElevatedSlate,
+                titleContentColor = TextPrimary,
+                textContentColor = TextSecondary,
+                title = {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Warning,
+                            contentDescription = null,
+                            tint = RoyalGold,
+                        )
+                        Text(
+                            text = if (strings.isArabic) "تقرير إغلاق سابق" else "Previous Crash Report",
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                },
+                text = {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 260.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = if (strings.isArabic) {
+                                "تم رصد خطأ تسبب في إغلاق التطبيق سابقاً. يمكنك نسخ التقرير لمشاركته وحله فوراً:"
+                            } else {
+                                "A previous error caused the app to close. Copy the report below to fix it right away:"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary,
+                        )
+                        Surface(
+                            color = ObsidianBlack,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, BorderSubtle),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = pendingCrash.message + "\n" + pendingCrash.stackTrace.take(900),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFFFFB4B4),
+                                modifier = Modifier
+                                    .padding(10.dp)
+                                    .testTag("crash_report_text"),
+                            )
+                        }
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = {
+                            runCatching {
+                                val cm = context.getSystemService(android.content.ClipboardManager::class.java)
+                                cm?.setPrimaryClip(
+                                    android.content.ClipData.newPlainText(
+                                        "plexo_crash",
+                                        pendingCrash.toCopyableText(),
+                                    )
+                                )
+                                Toast.makeText(
+                                    context,
+                                    if (strings.isArabic) "تم نسخ التقرير" else "Report copied",
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            }
+                        },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .tvFocusHighlight(RoundedCornerShape(10.dp))
+                            .testTag("crash_report_copy_button"),
+                    ) {
+                        Text(if (strings.isArabic) "نسخ التقرير" else "Copy Report")
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            PlexoApplication.clearLastCrashReport(context)
+                            lastCrashReport = null
+                        },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .tvFocusHighlight(RoundedCornerShape(10.dp))
+                            .testTag("crash_report_dismiss_button"),
+                    ) {
+                        Text(if (strings.isArabic) "حسناً" else "Dismiss")
+                    }
+                },
             )
         }
         }
