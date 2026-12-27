@@ -1424,6 +1424,7 @@ fun AppSettingsScreen(
                                                     occasion = occasion,
                                                     cornerRadius = 9.dp,
                                                     showShadow = false,
+                                                    animate = isPinned,
                                                 )
                                                 Column(modifier = Modifier.weight(1f)) {
                                                     Text(

@@ -719,9 +719,25 @@ class PlexoViewModel @JvmOverloads constructor(
             _startupStage.value = 0
             try {
                 val sid = kotlinx.coroutines.withTimeoutOrNull(1_500L) {
-                    runCatching { repository.prefs.appTheme.first() }
-                    runCatching { appLanguage.first() }
-                    runCatching { activeServerId.first() }.getOrNull()
+                    try {
+                        repository.prefs.appTheme.first()
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (_: Throwable) {
+                    }
+                    try {
+                        appLanguage.first()
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (_: Throwable) {
+                    }
+                    try {
+                        activeServerId.first()
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (_: Throwable) {
+                        null
+                    }
                 }
                 delay(if (sid != null) 220L else 420L)
                 _startupProgress.value = 0.78f
@@ -2324,8 +2340,14 @@ class PlexoViewModel @JvmOverloads constructor(
     }
 
     fun stopQrPairing() {
-        QrSyncManager.stopLanPairingServer()
-        QrSyncManager.stopAppShareServer()
+        val lanGen = QrSyncManager.currentLanServerGen()
+        val shareGen = QrSyncManager.currentShareServerGen()
+        runCatching {
+            Thread({
+                runCatching { QrSyncManager.stopLanPairingServer(ifGenerationAtMost = lanGen) }
+                runCatching { QrSyncManager.stopAppShareServer(ifGenerationAtMost = shareGen) }
+            }, "plexo-qr-stop").start()
+        }
     }
 
     fun loadEpgForChannels(channels: List<MediaItem>) {
@@ -3201,10 +3223,12 @@ class PlexoViewModel @JvmOverloads constructor(
     override fun onCleared() {
         super.onCleared()
         modeCatalogCache.clear()
+        val lanGen = QrSyncManager.currentLanServerGen()
+        val shareGen = QrSyncManager.currentShareServerGen()
         runCatching {
             Thread({
-                runCatching { QrSyncManager.stopLanPairingServer() }
-                runCatching { QrSyncManager.stopAppShareServer() }
+                runCatching { QrSyncManager.stopLanPairingServer(ifGenerationAtMost = lanGen) }
+                runCatching { QrSyncManager.stopAppShareServer(ifGenerationAtMost = shareGen) }
             }, "plexo-vm-cleanup").start()
         }
     }

@@ -45,4 +45,31 @@ class ExampleRobolectricTest {
     assertNotNull(resolved)
     assertEquals(MainActivity::class.java.name, resolved?.activityInfo?.name)
   }
+
+  @Test
+  fun `main activity launches exits and reopens cleanly with single coil loader`() {
+    val firstController = org.robolectric.Robolectric.buildActivity(MainActivity::class.java)
+      .create()
+      .start()
+      .resume()
+    val firstLoader = Coil.imageLoader(firstController.get().applicationContext)
+    firstController.pause().stop().destroy()
+
+    val secondController = org.robolectric.Robolectric.buildActivity(MainActivity::class.java)
+      .create()
+      .start()
+      .resume()
+    val secondLoader = Coil.imageLoader(secondController.get().applicationContext)
+    assertSame(firstLoader, secondLoader)
+    secondController.pause().stop().destroy()
+  }
+
+  @Test
+  fun `qr sync manager generation check ignores stale stop requests`() {
+    val currentGen = com.example.data.sync.QrSyncManager.currentLanServerGen()
+    // Calling with older generation must safely no-op without throwing
+    com.example.data.sync.QrSyncManager.stopLanPairingServer(ifGenerationAtMost = currentGen - 1L)
+    val shareGen = com.example.data.sync.QrSyncManager.currentShareServerGen()
+    com.example.data.sync.QrSyncManager.stopAppShareServer(ifGenerationAtMost = shareGen - 1L)
+  }
 }

@@ -120,11 +120,20 @@ object QrSyncManager {
         .readTimeout(8, TimeUnit.SECONDS)
         .build()
 
+    @Volatile
     private var activeServerSocket: ServerSocket? = null
+    @Volatile
     private var serverJob: Job? = null
+    private val lanServerGen = java.util.concurrent.atomic.AtomicLong(0L)
+    @Volatile
     private var shareServerSocket: ServerSocket? = null
+    @Volatile
     private var shareServerJob: Job? = null
+    private val shareServerGen = java.util.concurrent.atomic.AtomicLong(0L)
     private val serverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    fun currentLanServerGen(): Long = lanServerGen.get()
+    fun currentShareServerGen(): Long = shareServerGen.get()
 
     fun encodeServerToken(rawUrl: String): String {
         if (rawUrl.isBlank()) return ""
@@ -296,6 +305,7 @@ object QrSyncManager {
         val localIp = findLocalIpv4Address() ?: return null
         return try {
             val server = ServerSocket(0)
+            lanServerGen.incrementAndGet()
             activeServerSocket = server
             val port = server.localPort
             serverJob = serverScope.launch {
@@ -330,6 +340,7 @@ object QrSyncManager {
         val localIp = findLocalIpv4Address() ?: return null
         return try {
             val server = ServerSocket(0)
+            lanServerGen.incrementAndGet()
             activeServerSocket = server
             val port = server.localPort
             serverJob = serverScope.launch {
@@ -356,7 +367,9 @@ object QrSyncManager {
         }
     }
 
-    fun stopLanPairingServer() {
+    @Synchronized
+    fun stopLanPairingServer(ifGenerationAtMost: Long = Long.MAX_VALUE) {
+        if (lanServerGen.get() > ifGenerationAtMost) return
         serverJob?.cancel()
         serverJob = null
         try {
@@ -375,6 +388,7 @@ object QrSyncManager {
         }
         return try {
             val server = ServerSocket(0)
+            shareServerGen.incrementAndGet()
             shareServerSocket = server
             val port = server.localPort
             shareServerJob = serverScope.launch {
@@ -396,7 +410,9 @@ object QrSyncManager {
         }
     }
 
-    fun stopAppShareServer() {
+    @Synchronized
+    fun stopAppShareServer(ifGenerationAtMost: Long = Long.MAX_VALUE) {
+        if (shareServerGen.get() > ifGenerationAtMost) return
         shareServerJob?.cancel()
         shareServerJob = null
         try {

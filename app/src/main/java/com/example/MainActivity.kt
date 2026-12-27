@@ -218,21 +218,39 @@ class MainActivity : ComponentActivity() {
                         .maxSizeBytes(memCfg.coilDiskCacheBytes)
                         .build()
                 }.getOrNull()
-                Coil.setImageLoader(
-                    ImageLoader.Builder(ctx)
-                        .memoryCache {
-                            MemoryCache.Builder(ctx)
-                                .maxSizePercent(memCfg.coilMemoryPercent)
+                val installed = runCatching {
+                    Coil.setImageLoader(
+                        ImageLoader.Builder(ctx)
+                            .memoryCache {
+                                MemoryCache.Builder(ctx)
+                                    .maxSizePercent(memCfg.coilMemoryPercent)
+                                    .build()
+                            }
+                            .apply {
+                                if (diskCache != null) diskCache(diskCache)
+                            }
+                            .allowRgb565(memCfg.preferRgb565)
+                            .crossfade(false)
+                            .respectCacheHeaders(false)
+                            .build()
+                    )
+                }.isSuccess
+                if (!installed) {
+                    runCatching {
+                        Coil.setImageLoader(
+                            ImageLoader.Builder(ctx)
+                                .memoryCache {
+                                    MemoryCache.Builder(ctx)
+                                        .maxSizePercent(memCfg.coilMemoryPercent)
+                                        .build()
+                                }
+                                .allowRgb565(memCfg.preferRgb565)
+                                .crossfade(false)
+                                .respectCacheHeaders(false)
                                 .build()
-                        }
-                        .apply {
-                            if (diskCache != null) diskCache(diskCache)
-                        }
-                        .allowRgb565(memCfg.preferRgb565)
-                        .crossfade(false)
-                        .respectCacheHeaders(false)
-                        .build()
-                )
+                        )
+                    }
+                }
                 isCoilInitialized = true
             }
         }
@@ -272,6 +290,16 @@ class MainActivity : ComponentActivity() {
                 onEnterPipRequest = { enterPipSafely() },
             )
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        isExplicitlyExiting = false
+    }
+
+    override fun onResume() {
+        super.onResume()
+        isExplicitlyExiting = false
     }
 
     override fun onDestroy() {
@@ -768,9 +796,27 @@ fun PlexoRootApp(
 
     val performExitApp: () -> Unit = {
         onExitAppFlag()
+        showProfileSheet = false
+        showNotificationsSheet = false
+        showQrPairingSheet = false
+        showScreenCastSheet = false
+        isScreensaverActive = false
+        manualScreensaverPreview = false
         viewModel.closePlayer()
         viewModel.stopQrPairing()
-        (context as? Activity)?.finishAndRemoveTask()
+        val act = context as? Activity
+        if (act != null && !act.isFinishing && !act.isDestroyed) {
+            val decor = act.window?.decorView
+            if (decor != null) {
+                decor.post {
+                    if (!act.isFinishing && !act.isDestroyed) {
+                        act.finish()
+                    }
+                }
+            } else {
+                act.finish()
+            }
+        }
     }
 
     val executeRemoteColorAction: (RemoteColorButton, RemoteColorAction) -> Unit = { _, action ->
@@ -1525,8 +1571,7 @@ fun PlexoRootApp(
                     else -> {
                         val now = System.currentTimeMillis()
                         if (now - lastHomeBackPressMs <= 2000L) {
-                            onExitAppFlag()
-                            (context as? Activity)?.finish()
+                            performExitApp()
                         } else {
                             lastHomeBackPressMs = now
                             Toast.makeText(context, strings.pressBackAgainToExit, Toast.LENGTH_SHORT).show()
