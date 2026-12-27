@@ -19,11 +19,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import coil.Coil
-import coil.ImageLoader
-import coil.disk.DiskCache
-import coil.memory.MemoryCache
 import coil.size.Precision
-import com.example.util.DeviceMemoryProfile
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -211,46 +207,14 @@ class MainActivity : ComponentActivity() {
             synchronized(coilInitLock) {
                 if (isCoilInitialized) return
                 val ctx = appContext.applicationContext ?: appContext
-                val memCfg = DeviceMemoryProfile.of(ctx)
-                val diskCache = runCatching {
-                    DiskCache.Builder()
-                        .directory(ctx.cacheDir.resolve("plexo_image_cache"))
-                        .maxSizeBytes(memCfg.coilDiskCacheBytes)
-                        .build()
-                }.getOrNull()
-                val installed = runCatching {
-                    Coil.setImageLoader(
-                        ImageLoader.Builder(ctx)
-                            .memoryCache {
-                                MemoryCache.Builder(ctx)
-                                    .maxSizePercent(memCfg.coilMemoryPercent)
-                                    .build()
-                            }
-                            .apply {
-                                if (diskCache != null) diskCache(diskCache)
-                            }
-                            .allowRgb565(memCfg.preferRgb565)
-                            .crossfade(false)
-                            .respectCacheHeaders(false)
-                            .build()
-                    )
-                }.isSuccess
-                if (!installed) {
-                    runCatching {
-                        Coil.setImageLoader(
-                            ImageLoader.Builder(ctx)
-                                .memoryCache {
-                                    MemoryCache.Builder(ctx)
-                                        .maxSizePercent(memCfg.coilMemoryPercent)
-                                        .build()
-                                }
-                                .allowRgb565(memCfg.preferRgb565)
-                                .crossfade(false)
-                                .respectCacheHeaders(false)
-                                .build()
-                        )
-                    }
+                if (ctx is coil.ImageLoaderFactory) {
+                    // PlexoApplication owns the single process-wide ImageLoader & DiskCache.
+                    runCatching { Coil.imageLoader(ctx) }
+                    isCoilInitialized = true
+                    return
                 }
+                val loader = PlexoApplication.buildSafeImageLoader(ctx)
+                runCatching { Coil.setImageLoader(loader) }
                 isCoilInitialized = true
             }
         }
@@ -270,7 +234,7 @@ class MainActivity : ComponentActivity() {
         isPlayerActiveFlag = false
         isInPipMode = false
         ensureCoilImageLoader(applicationContext)
-        if (!isLaunchedFromHistory(intent)) {
+        if (shouldHandleDeepLink(intent)) {
             extractSyncUri(intent)?.let { incomingSyncLink = it }
             extractMediaDeepLinkId(intent)?.let { incomingMediaDeepLinkId = it }
         }
@@ -330,7 +294,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         isExplicitlyExiting = false
-        if (!isLaunchedFromHistory(intent)) {
+        if (shouldHandleDeepLink(intent)) {
             extractSyncUri(intent)?.let { incomingSyncLink = it }
             extractMediaDeepLinkId(intent)?.let { incomingMediaDeepLinkId = it }
         }
@@ -374,6 +338,11 @@ class MainActivity : ComponentActivity() {
     private fun isLaunchedFromHistory(intent: Intent?): Boolean {
         val flags = intent?.flags ?: return false
         return (flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
+    }
+
+    private fun shouldHandleDeepLink(intent: Intent?): Boolean {
+        if (intent == null || isLaunchedFromHistory(intent)) return false
+        return intent.action == Intent.ACTION_VIEW && intent.data != null
     }
 
     private fun extractSyncUri(intent: Intent?): String? {
@@ -806,15 +775,21 @@ fun PlexoRootApp(
         viewModel.stopQrPairing()
         val act = context as? Activity
         if (act != null && !act.isFinishing && !act.isDestroyed) {
-            val decor = act.window?.decorView
-            if (decor != null) {
-                decor.post {
-                    if (!act.isFinishing && !act.isDestroyed) {
+            val exitAction = Runnable {
+                if (!act.isFinishing && !act.isDestroyed) {
+                    val moved = runCatching { act.moveTaskToBack(true) }.getOrDefault(false)
+                    if (!moved && !act.isFinishing && !act.isDestroyed) {
                         act.finish()
                     }
                 }
+            }
+            val decor = act.window?.decorView
+            if (decor != null) {
+                if (!decor.post(exitAction)) {
+                    exitAction.run()
+                }
             } else {
-                act.finish()
+                exitAction.run()
             }
         }
     }
@@ -1593,9 +1568,15 @@ fun PlexoRootApp(
                 val activeThemeSpec = LocalPlexoPalette.current
                 val navPlacement = activeThemeSpec.navPlacement
                 val isHomeFullScreen = currentTab == PlexoTab.HOME
-                val showTopNavTabs = !isHomeFullScreen && navPlacement == ThemeNavPlacement.TOP_PILL
-                val showBottomFloatNav = !isHomeFullScreen && navPlacement == ThemeNavPlacement.BOTTOM_FLOAT_BAR
-                val showSideRailNav = !isHomeFullScreen && navPlacement == ThemeNavPlacement.SIDE_RAIL
+                val isShortLandscape = maxHeight < 520.dp && maxWidth >= 600.dp
+                val effectiveNavPlacement = if (isShortLandscape && navPlacement == ThemeNavPlacement.BOTTOM_FLOAT_BAR) {
+                    ThemeNavPlacement.TOP_PILL
+                } else {
+                    navPlacement
+                }
+                val showTopNavTabs = !isHomeFullScreen && effectiveNavPlacement == ThemeNavPlacement.TOP_PILL
+                val showBottomFloatNav = !isHomeFullScreen && effectiveNavPlacement == ThemeNavPlacement.BOTTOM_FLOAT_BAR
+                val showSideRailNav = !isHomeFullScreen && effectiveNavPlacement == ThemeNavPlacement.SIDE_RAIL
 
                 val topNavItems = PlexoTab.entries.map { tab ->
                     TopNavTabItem(

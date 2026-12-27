@@ -3,6 +3,7 @@ package com.example.tv
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -663,15 +664,30 @@ object PlexoTvChannelPublisher {
         }.getOrDefault(-1L)
     }
 
-    private fun isTvProviderAvailable(context: Context): Boolean {
-        return runCatching {
-            context.contentResolver.acquireUnstableContentProviderClient(
-                TvContractCompat.AUTHORITY
-            )?.let { client ->
-                client.close()
-                true
-            } ?: false
+    @Volatile
+    private var cachedTvProviderAvailable: Boolean? = null
+
+    internal fun resetProviderAvailabilityCacheForTest() {
+        cachedTvProviderAvailable = null
+    }
+
+    internal fun isTvProviderAvailable(context: Context): Boolean {
+        cachedTvProviderAvailable?.let { return it }
+        val available = runCatching {
+            val pm = context.packageManager
+            val providerInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.resolveContentProvider(
+                    TvContractCompat.AUTHORITY,
+                    PackageManager.ComponentInfoFlags.of(0L),
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                pm.resolveContentProvider(TvContractCompat.AUTHORITY, 0)
+            }
+            providerInfo != null
         }.getOrDefault(false)
+        cachedTvProviderAvailable = available
+        return available
     }
 
     private fun loadChannelLogoBitmap(context: Context): Bitmap? {

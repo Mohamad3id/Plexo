@@ -2,12 +2,14 @@ package com.example
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
 import coil.Coil
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -22,6 +24,16 @@ class ExampleRobolectricTest {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val appName = context.getString(R.string.app_name)
     assertEquals("Plexo", appName)
+  }
+
+  @Test
+  fun `application is PlexoApplication and main activity uses singleTop launch mode`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    assertTrue(context is PlexoApplication)
+    val component = android.content.ComponentName(context, MainActivity::class.java)
+    val activityInfo = context.packageManager.getActivityInfo(component, 0)
+    assertEquals(ActivityInfo.LAUNCH_SINGLE_TOP, activityInfo.launchMode)
+    assertTrue(activityInfo.exported)
   }
 
   @Test
@@ -48,14 +60,23 @@ class ExampleRobolectricTest {
 
   @Test
   fun `main activity launches exits and reopens cleanly with single coil loader`() {
-    val firstController = org.robolectric.Robolectric.buildActivity(MainActivity::class.java)
+    val mainIntent = Intent(Intent.ACTION_MAIN).apply {
+      addCategory(Intent.CATEGORY_LAUNCHER)
+    }
+    val firstController = org.robolectric.Robolectric.buildActivity(MainActivity::class.java, mainIntent)
       .create()
       .start()
       .resume()
     val firstLoader = Coil.imageLoader(firstController.get().applicationContext)
+
+    // Warm relaunch via launcher icon after backgrounding
+    firstController.pause().stop()
+    firstController.newIntent(mainIntent).start().resume()
+    assertSame(firstLoader, Coil.imageLoader(firstController.get().applicationContext))
     firstController.pause().stop().destroy()
 
-    val secondController = org.robolectric.Robolectric.buildActivity(MainActivity::class.java)
+    // Cold relaunch after full destruction
+    val secondController = org.robolectric.Robolectric.buildActivity(MainActivity::class.java, mainIntent)
       .create()
       .start()
       .resume()
@@ -71,5 +92,14 @@ class ExampleRobolectricTest {
     com.example.data.sync.QrSyncManager.stopLanPairingServer(ifGenerationAtMost = currentGen - 1L)
     val shareGen = com.example.data.sync.QrSyncManager.currentShareServerGen()
     com.example.data.sync.QrSyncManager.stopAppShareServer(ifGenerationAtMost = shareGen - 1L)
+  }
+
+  @Test
+  fun `tv channel publisher checks provider availability safely without throwing`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    com.example.tv.PlexoTvChannelPublisher.resetProviderAvailabilityCacheForTest()
+    val available = com.example.tv.PlexoTvChannelPublisher.isTvProviderAvailable(context)
+    assertEquals(false, available)
+    assertEquals(null, com.example.tv.PlexoTvChannelPublisher.ensureDefaultChannelExists(context, true))
   }
 }

@@ -28,8 +28,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -320,6 +322,7 @@ fun HomeScreen(
     ) {
         val isCompact = maxWidth < 600.dp
         val isShort = maxHeight < 520.dp
+        val screenWidth = maxWidth
         val screenHeight = maxHeight
         val edgePad = if (isCompact) 14.dp else 24.dp
 
@@ -403,17 +406,21 @@ fun HomeScreen(
             modifier = Modifier.fillMaxSize(),
         )
 
-        // 2. FOREGROUND FULL-SCREEN HUD: TOP INFO BAR + HERO DETAILS + 5 PRIMARY ACTION BUTTONS
+        // 2. FOREGROUND FULL-SCREEN HUD: TOP INFO BAR + HERO DETAILS + PRIMARY ACTION BUTTONS
+        // Uses verticalScroll + heightIn(min = screenHeight) so short mobile landscape screens never clip bottom buttons.
+        val hudScrollState = rememberScrollState()
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = edgePad, vertical = if (isShort) 10.dp else 16.dp),
+                .verticalScroll(hudScrollState)
+                .heightIn(min = screenHeight)
+                .padding(horizontal = edgePad, vertical = if (isShort) 8.dp else 16.dp),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
             // --- TOP HUD: TIME, DATE, WEATHER, SUBSCRIPTION EXPIRY, QUICK UTILS ---
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(if (isShort) 6.dp else 8.dp),
             ) {
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
@@ -498,9 +505,9 @@ fun HomeScreen(
                     )
 
                     // Right/End group: Subscription Expiry + Modes / Settings / Switch Server / Exit
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
+                    FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         if (expiryInfo != null) {
                             val (srvName, expText, expColor) = expiryInfo
@@ -728,7 +735,11 @@ fun HomeScreen(
 
                     val heroPosterUrl = heroItem.posterUrl.ifBlank { heroItem.backdropUrl }
                     val compactPosterHeight = (screenHeight * 0.29f).coerceIn(138.dp, 220.dp)
-                    val widePosterHeight = (screenHeight * 0.44f).coerceIn(165.dp, 275.dp)
+                    val widePosterHeight = if (isShort) {
+                        (screenHeight * 0.30f).coerceIn(96.dp, 136.dp)
+                    } else {
+                        (screenHeight * 0.44f).coerceIn(165.dp, 275.dp)
+                    }
 
                     if (isCompact && heroPosterUrl.isNotBlank()) {
                         Box(
@@ -820,21 +831,24 @@ fun HomeScreen(
                             // Hero Title
                             Text(
                                 text = heroItem.title,
-                                style = (if (isCompact) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.displaySmall)
-                                    .copy(lineHeight = if (isCompact) 32.sp else 42.sp),
+                                style = when {
+                                    isShort -> MaterialTheme.typography.titleLarge.copy(lineHeight = 26.sp)
+                                    isCompact -> MaterialTheme.typography.headlineMedium.copy(lineHeight = 32.sp)
+                                    else -> MaterialTheme.typography.displaySmall.copy(lineHeight = 42.sp)
+                                },
                                 color = Color.White,
                                 fontWeight = FontWeight.Black,
-                                maxLines = 2,
+                                maxLines = if (isShort) 1 else 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
 
                             // Hero Overview
-                            if (overviewText.isNotBlank()) {
+                            if (overviewText.isNotBlank() && (!isShort || screenHeight >= 430.dp)) {
                                 Text(
                                     text = overviewText,
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = Color.White.copy(alpha = 0.88f),
-                                    maxLines = if (isShort) 2 else 3,
+                                    maxLines = if (isShort) 1 else 3,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
@@ -981,7 +995,99 @@ fun HomeScreen(
                 }
                 val pairPhoneLabel = if (strings.isArabic) "الربط بالهاتف" else "Pair Phone"
 
-                if (isCompact) {
+                val useTwoRowMediumGrid = !isCompact && screenWidth < 920.dp
+                if (useTwoRowMediumGrid) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("home_primary_buttons_bar"),
+                        verticalArrangement = Arrangement.spacedBy(if (isShort) 6.dp else 8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            HomePrimaryActionTile(
+                                label = if (strings.isArabic) "القنوات" else "Live TV",
+                                icon = Icons.Default.LiveTv,
+                                style = AquaStyle.LAGOON,
+                                focusKey = "home_btn_live",
+                                activeRestoreKey = activeRestoreKey,
+                                restoreFocusRequester = restoreFocusRequester,
+                                onRememberFocus = rememberHomeFocus,
+                                compact = isShort,
+                                onClick = onSeeAllLive,
+                                modifier = Modifier.weight(1f),
+                            )
+                            HomePrimaryActionTile(
+                                label = if (strings.isArabic) "الأفلام" else "Movies",
+                                icon = Icons.Default.Movie,
+                                style = AquaStyle.OCEAN,
+                                focusKey = "home_btn_movies",
+                                activeRestoreKey = activeRestoreKey,
+                                restoreFocusRequester = restoreFocusRequester,
+                                onRememberFocus = rememberHomeFocus,
+                                compact = isShort,
+                                onClick = onSeeAllMovies,
+                                modifier = Modifier.weight(1f),
+                            )
+                            HomePrimaryActionTile(
+                                label = if (strings.isArabic) "المسلسلات" else "Series",
+                                icon = Icons.Default.Tv,
+                                style = AquaStyle.AMETHYST,
+                                focusKey = "home_btn_series",
+                                activeRestoreKey = activeRestoreKey,
+                                restoreFocusRequester = restoreFocusRequester,
+                                onRememberFocus = rememberHomeFocus,
+                                compact = isShort,
+                                onClick = onSeeAllSeries,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            HomePrimaryActionTile(
+                                label = if (strings.isArabic) "المفضلة" else "Favorites",
+                                icon = Icons.Default.Favorite,
+                                style = AquaStyle.CORAL,
+                                focusKey = "home_btn_favorites",
+                                activeRestoreKey = activeRestoreKey,
+                                restoreFocusRequester = restoreFocusRequester,
+                                onRememberFocus = rememberHomeFocus,
+                                compact = isShort,
+                                onClick = onOpenFavorites,
+                                modifier = Modifier.weight(1f),
+                            )
+                            HomePrimaryActionTile(
+                                label = pairPhoneLabel,
+                                icon = Icons.Default.QrCode2,
+                                style = AquaStyle.SKY,
+                                focusKey = "home_btn_pair_phone",
+                                activeRestoreKey = activeRestoreKey,
+                                restoreFocusRequester = restoreFocusRequester,
+                                onRememberFocus = rememberHomeFocus,
+                                compact = isShort,
+                                onClick = onOpenQrPairing,
+                                modifier = Modifier.weight(1f),
+                            )
+                            HomePrimaryActionTile(
+                                label = refreshLabel,
+                                icon = Icons.Default.Refresh,
+                                style = AquaStyle.AMBER,
+                                isLoading = isRefreshingServer,
+                                focusKey = "home_btn_refresh",
+                                activeRestoreKey = activeRestoreKey,
+                                restoreFocusRequester = restoreFocusRequester,
+                                onRememberFocus = rememberHomeFocus,
+                                compact = isShort,
+                                onClick = { if (!isRefreshingServer) onRefreshServerCatalog() },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                } else if (isCompact) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1100,6 +1206,7 @@ fun HomeScreen(
                             activeRestoreKey = activeRestoreKey,
                             restoreFocusRequester = restoreFocusRequester,
                             onRememberFocus = rememberHomeFocus,
+                            compact = isShort,
                             onClick = onSeeAllLive,
                             modifier = Modifier.weight(1f),
                         )
@@ -1111,6 +1218,7 @@ fun HomeScreen(
                             activeRestoreKey = activeRestoreKey,
                             restoreFocusRequester = restoreFocusRequester,
                             onRememberFocus = rememberHomeFocus,
+                            compact = isShort,
                             onClick = onSeeAllMovies,
                             modifier = Modifier.weight(1f),
                         )
@@ -1122,6 +1230,7 @@ fun HomeScreen(
                             activeRestoreKey = activeRestoreKey,
                             restoreFocusRequester = restoreFocusRequester,
                             onRememberFocus = rememberHomeFocus,
+                            compact = isShort,
                             onClick = onSeeAllSeries,
                             modifier = Modifier.weight(1f),
                         )
@@ -1133,6 +1242,7 @@ fun HomeScreen(
                             activeRestoreKey = activeRestoreKey,
                             restoreFocusRequester = restoreFocusRequester,
                             onRememberFocus = rememberHomeFocus,
+                            compact = isShort,
                             onClick = onOpenFavorites,
                             modifier = Modifier.weight(1f),
                         )
@@ -1144,6 +1254,7 @@ fun HomeScreen(
                             activeRestoreKey = activeRestoreKey,
                             restoreFocusRequester = restoreFocusRequester,
                             onRememberFocus = rememberHomeFocus,
+                            compact = isShort,
                             onClick = onOpenQrPairing,
                             modifier = Modifier.weight(1f),
                         )
@@ -1156,6 +1267,7 @@ fun HomeScreen(
                             activeRestoreKey = activeRestoreKey,
                             restoreFocusRequester = restoreFocusRequester,
                             onRememberFocus = rememberHomeFocus,
+                            compact = isShort,
                             onClick = { if (!isRefreshingServer) onRefreshServerCatalog() },
                             modifier = Modifier.weight(1f),
                         )
@@ -1176,6 +1288,7 @@ private fun HomePrimaryActionTile(
     restoreFocusRequester: FocusRequester,
     onRememberFocus: (String) -> Unit,
     isLoading: Boolean = false,
+    compact: Boolean = false,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -1186,10 +1299,14 @@ private fun HomePrimaryActionTile(
             onClick()
         },
         colors = spec,
-        shape = RoundedCornerShape(16.dp),
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+        shape = RoundedCornerShape(if (compact) 14.dp else 16.dp),
+        contentPadding = if (compact) {
+            PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+        } else {
+            PaddingValues(horizontal = 14.dp, vertical = 12.dp)
+        },
         modifier = modifier
-            .heightIn(min = 56.dp)
+            .heightIn(min = if (compact) 48.dp else 56.dp)
             .rememberPageFocus(focusKey, activeRestoreKey, restoreFocusRequester, onRememberFocus)
             .testTag(focusKey),
     ) {
@@ -1197,19 +1314,19 @@ private fun HomePrimaryActionTile(
             CircularProgressIndicator(
                 color = spec.contentColor,
                 strokeWidth = 2.2.dp,
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(if (compact) 18.dp else 20.dp),
             )
         } else {
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                modifier = Modifier.size(22.dp),
+                modifier = Modifier.size(if (compact) 18.dp else 22.dp),
             )
         }
-        Spacer(modifier = Modifier.width(8.dp))
+        Spacer(modifier = Modifier.width(if (compact) 6.dp else 8.dp))
         Text(
             text = label,
-            style = MaterialTheme.typography.titleSmall,
+            style = if (compact) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.ExtraBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

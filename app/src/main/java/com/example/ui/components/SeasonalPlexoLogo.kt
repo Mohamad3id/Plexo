@@ -24,6 +24,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -89,45 +90,53 @@ fun SeasonalPlexoLogo(
         )
     }
 
-    val motion = if (isSeasonal && animate) rememberInfiniteTransition(label = "logo_season_motion") else null
-    val sway by if (motion != null) {
-        motion.animateFloat(
-            initialValue = -1f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 2_200, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "logo_sway",
-        )
-    } else {
-        remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    val motion = key(isSeasonal, animate) {
+        if (isSeasonal && animate) rememberInfiniteTransition(label = "logo_season_motion") else null
     }
-    val spin by if (motion != null) {
-        motion.animateFloat(
-            initialValue = 0f,
-            targetValue = 360f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 12_000, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "logo_spin",
-        )
-    } else {
-        remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    val sway by key(isSeasonal, animate) {
+        if (motion != null) {
+            motion.animateFloat(
+                initialValue = -1f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 2_200, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Reverse,
+                ),
+                label = "logo_sway",
+            )
+        } else {
+            remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+        }
     }
-    val pulse by if (motion != null) {
-        motion.animateFloat(
-            initialValue = 0.72f,
-            targetValue = 1.0f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 1_300, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "logo_pulse",
-        )
-    } else {
-        remember { androidx.compose.runtime.mutableFloatStateOf(1f) }
+    val spin by key(isSeasonal, animate) {
+        if (motion != null) {
+            motion.animateFloat(
+                initialValue = 0f,
+                targetValue = 360f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 12_000, easing = LinearEasing),
+                    repeatMode = RepeatMode.Restart,
+                ),
+                label = "logo_spin",
+            )
+        } else {
+            remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+        }
+    }
+    val pulse by key(isSeasonal, animate) {
+        if (motion != null) {
+            motion.animateFloat(
+                initialValue = 0.72f,
+                targetValue = 1.0f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 1_300, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Reverse,
+                ),
+                label = "logo_pulse",
+            )
+        } else {
+            remember { androidx.compose.runtime.mutableFloatStateOf(1f) }
+        }
     }
 
     Box(

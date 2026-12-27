@@ -47,3 +47,11 @@
 -keep class com.example.update.** { *; }
 -keep class com.example.notifications.** { *; }
 -keep class com.example.model.** { *; }
+
+# Keep launcher entry points, ViewModel, sync, Google TV, and screensaver components
+-keep class com.example.PlexoApplication { *; }
+-keep class com.example.MainActivity { *; }
+-keep class com.example.viewmodel.PlexoViewModel { *; }
+-keep class com.example.data.sync.** { *; }
+-keep class com.example.tv.** { *; }
+-keep class com.example.screensaver.** { *; }
