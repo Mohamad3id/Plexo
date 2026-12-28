@@ -27,12 +27,12 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `application is PlexoApplication and main activity uses singleTop launch mode`() {
+  fun `application is PlexoApplication and main activity uses singleTask launch mode`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     assertTrue(context is PlexoApplication)
     val component = android.content.ComponentName(context, MainActivity::class.java)
     val activityInfo = context.packageManager.getActivityInfo(component, 0)
-    assertEquals(ActivityInfo.LAUNCH_SINGLE_TOP, activityInfo.launchMode)
+    assertEquals(ActivityInfo.LAUNCH_SINGLE_TASK, activityInfo.launchMode)
     assertTrue(activityInfo.exported)
   }
 

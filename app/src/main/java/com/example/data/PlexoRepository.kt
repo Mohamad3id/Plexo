@@ -105,14 +105,21 @@ class PlexoRepository(private val context: Context) {
     private val inFlightSeriesFetches = ConcurrentHashMap<String, kotlinx.coroutines.CompletableDeferred<com.example.data.network.XtreamSeriesRichResult>>()
     private val lastMeasuredQualityById = ConcurrentHashMap<String, String>()
     private val measuredPrefs = context.getSharedPreferences("plexo_measured_res", Context.MODE_PRIVATE)
-    private val _measuredResolutions = MutableStateFlow<Map<String, String>>(
-        runCatching {
-            measuredPrefs.all.entries
-                .mapNotNull { (k, v) -> (v as? String)?.takeIf { it.isNotBlank() }?.let { k to it } }
-                .toMap()
-        }.getOrDefault(emptyMap())
-    )
+    private val _measuredResolutions = MutableStateFlow<Map<String, String>>(emptyMap())
     val measuredResolutions: StateFlow<Map<String, String>> = _measuredResolutions.asStateFlow()
+
+    init {
+        repositoryScope.launch {
+            val loaded = runCatching {
+                measuredPrefs.all.entries
+                    .mapNotNull { (k, v) -> (v as? String)?.takeIf { it.isNotBlank() }?.let { k to it } }
+                    .toMap()
+            }.getOrDefault(emptyMap())
+            if (loaded.isNotEmpty() && _measuredResolutions.value.isEmpty()) {
+                _measuredResolutions.value = loaded
+            }
+        }
+    }
 
     fun observeServers(): Flow<List<ServerConnectionEntity>> = dao.observeServers()
 
@@ -643,6 +650,143 @@ class PlexoRepository(private val context: Context) {
                     srv.serverUrl.trim().trimEnd('/').lowercase() == cleanUrl
             }
         }
+    }
+
+    /**
+     * Persists all provisioned servers returned by the Control Panel into `server_connections`
+     * without blocking on remote catalog downloads for every server. Existing matching servers
+     * are updated in place while preserving cached catalogs, profiles, and favorites.
+     */
+    suspend fun upsertControlPanelServers(
+        servers: List<com.example.data.sync.ControlPanelServerEntry>,
+        isArabic: Boolean,
+    ): List<Long> = withContext(Dispatchers.IO) {
+        val uniqueEntries = com.example.data.sync.ControlPanelService.dedupeProvisionedServers(servers)
+        if (uniqueEntries.isEmpty()) return@withContext emptyList()
+
+        val existingList = dao.observeServers().first().toMutableList()
+        val nowBase = System.currentTimeMillis()
+        val savedIds = ArrayList<Long>(uniqueEntries.size)
+
+        uniqueEntries.forEachIndexed { idx, entry ->
+            val rawMethodName = entry.resolvedAuthMethodName()
+            val method = AuthMethod.entries.firstOrNull {
+                it.name.equals(rawMethodName, ignoreCase = true)
+            } ?: AuthMethod.USERNAME_PASSWORD
+
+            val rawM3u = if (method == AuthMethod.M3U_PLAYLIST) {
+                entry.m3uUrl.ifBlank { entry.serverUrl }
+            } else {
+                entry.m3uUrl
+            }
+            val normalizedM3uUrl = XtreamClient.normalizeM3uUrl(rawM3u)
+            val parsedXtream = when {
+                method == AuthMethod.M3U_PLAYLIST && normalizedM3uUrl.isNotBlank() ->
+                    XtreamClient.parseXtreamFromM3uUrl(normalizedM3uUrl)
+                method == AuthMethod.XTREAM_SERVER && entry.serverUrl.isNotBlank() ->
+                    XtreamClient.parseXtreamFromM3uUrl(entry.serverUrl)
+                else -> null
+            }
+
+            val resolvedUrl = when (method) {
+                AuthMethod.M3U_PLAYLIST -> parsedXtream?.first.orEmpty()
+                AuthMethod.XTREAM_SERVER -> (parsedXtream?.first ?: entry.serverUrl.trim()).trimEnd('/')
+                AuthMethod.ACTIVATION_CODE_12 -> XtreamClient.ACTIVATION_CODE_SERVER
+                AuthMethod.USERNAME_PASSWORD -> entry.serverUrl.trim().trimEnd('/')
+            }
+            val effectiveUser = entry.username.trim().ifBlank { parsedXtream?.second.orEmpty() }
+            val effectivePass = entry.password.trim().ifBlank { parsedXtream?.third.orEmpty() }
+            val digitsCode = entry.activationCode.filter { it.isDigit() }
+            val finalMethod = if (method == AuthMethod.USERNAME_PASSWORD && resolvedUrl.isNotBlank()) {
+                AuthMethod.XTREAM_SERVER
+            } else {
+                method
+            }
+
+            val resolvedName = entry.name.trim().ifBlank {
+                when (finalMethod) {
+                    AuthMethod.ACTIVATION_CODE_12 -> "Plexo Code #${digitsCode.takeLast(4)}"
+                    AuthMethod.M3U_PLAYLIST -> {
+                        val hostLabel = normalizedM3uUrl
+                            .removePrefix("http://")
+                            .removePrefix("https://")
+                            .substringBefore("/")
+                            .substringBefore(":")
+                            .trim()
+                        if (hostLabel.isNotBlank()) "M3U • $hostLabel" else "M3U Playlist"
+                    }
+                    AuthMethod.USERNAME_PASSWORD -> {
+                        if (isArabic) "حساب $effectiveUser" else "Account ($effectiveUser)"
+                    }
+                    AuthMethod.XTREAM_SERVER -> resolvedUrl
+                        .removePrefix("http://")
+                        .removePrefix("https://")
+                        .substringBefore("/")
+                        .ifBlank { if (isArabic) "سيرفر" else "Server" }
+                }
+            }
+
+            val cleanUrlKey = resolvedUrl.trim().trimEnd('/').lowercase()
+            val cleanUserKey = effectiveUser.trim().lowercase()
+            val cleanM3uKey = normalizedM3uUrl.trim().lowercase()
+
+            val existing = existingList.firstOrNull { srv ->
+                val srvUrl = srv.serverUrl.trim().trimEnd('/').lowercase()
+                val srvUser = srv.username.trim().lowercase()
+                val srvM3u = srv.m3uUrl.trim().lowercase()
+                when (finalMethod) {
+                    AuthMethod.M3U_PLAYLIST ->
+                        (cleanM3uKey.isNotBlank() && srvM3u == cleanM3uKey) ||
+                            (cleanUrlKey.isNotBlank() && cleanUserKey.isNotBlank() && srvUrl == cleanUrlKey && srvUser == cleanUserKey)
+                    AuthMethod.ACTIVATION_CODE_12 ->
+                        digitsCode.isNotBlank() && srv.activationCode == digitsCode
+                    AuthMethod.XTREAM_SERVER ->
+                        cleanUserKey.isNotBlank() && srvUser == cleanUserKey &&
+                            cleanUrlKey.isNotBlank() && srvUrl == cleanUrlKey
+                    AuthMethod.USERNAME_PASSWORD ->
+                        cleanUserKey.isNotBlank() && srvUser == cleanUserKey &&
+                            (srv.authMethod == AuthMethod.USERNAME_PASSWORD.name || (cleanUrlKey.isNotBlank() && srvUrl == cleanUrlKey))
+                }
+            }
+
+            val serverId = if (existing != null) {
+                val updated = existing.copy(
+                    name = resolvedName.ifBlank { existing.name },
+                    authMethod = finalMethod.name,
+                    serverUrl = resolvedUrl.ifBlank { existing.serverUrl },
+                    username = effectiveUser.ifBlank { existing.username },
+                    password = effectivePass.ifBlank { existing.password },
+                    activationCode = digitsCode.ifBlank { existing.activationCode },
+                    m3uUrl = normalizedM3uUrl.ifBlank { existing.m3uUrl },
+                )
+                if (updated != existing) {
+                    dao.updateServer(updated)
+                    val pos = existingList.indexOfFirst { it.id == existing.id }
+                    if (pos >= 0) existingList[pos] = updated
+                }
+                existing.id
+            } else {
+                // Keep default server at the top of ORDER BY lastSyncedAt DESC
+                val orderBoost = if (entry.isDefault) 1_000L else (uniqueEntries.size - idx).toLong()
+                val entity = ServerConnectionEntity(
+                    name = resolvedName,
+                    authMethod = finalMethod.name,
+                    serverUrl = resolvedUrl,
+                    username = effectiveUser,
+                    password = effectivePass,
+                    activationCode = digitsCode,
+                    m3uUrl = normalizedM3uUrl,
+                    isDemo = false,
+                    lastSyncedAt = nowBase + orderBoost,
+                )
+                val insertedId = dao.insertServer(entity)
+                ensureServerPresetProfiles(insertedId, effectiveUser, isArabic)
+                existingList.add(entity.copy(id = insertedId))
+                insertedId
+            }
+            savedIds.add(serverId)
+        }
+        savedIds
     }
 
     suspend fun syncServerCatalog(

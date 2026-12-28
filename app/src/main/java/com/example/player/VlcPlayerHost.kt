@@ -284,14 +284,19 @@ fun VlcVideoSurface(
                 mediaPlayer.setEventListener(null)
                 mediaPlayer.detachViews()
             }
-            // Offload blocking native stop/release onto background thread to prevent UI thread ANR on hung sockets
+            // Offload blocking native stop/release onto a daemon thread so exiting the app
+            // never stalls the UI thread or pins a zombie process on hung sockets.
             Thread({
                 synchronized(vlcLock) {
                     runCatching { mediaPlayer.stop() }
+                    runCatching { mediaPlayer.media = null }
                     runCatching { mediaPlayer.release() }
                     runCatching { libVlc.release() }
                 }
-            }, "PlexoVlcRelease").start()
+            }, "PlexoVlcRelease").apply {
+                isDaemon = true
+                start()
+            }
         }
     }
 

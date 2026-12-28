@@ -11,6 +11,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.util.Rational
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -148,7 +149,9 @@ import com.example.ui.components.QrSheetTab
 import com.example.ui.components.ScreenCastSheet
 import com.example.ui.components.ThemeArtworkBadge
 import com.example.ui.components.TopNavTabItem
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import com.example.ui.components.rememberIsTvDevice
 import com.example.ui.components.tvFocusHighlight
 import com.example.ui.screens.AppSettingsScreen
@@ -234,6 +237,18 @@ class MainActivity : ComponentActivity() {
             isTaskRoot -> ExitAction.FINISH_AND_REMOVE_TASK
             else -> ExitAction.FINISH
         }
+
+        internal fun shouldWakeForegroundOnNewIntent(
+            action: String?,
+            flags: Int,
+            hasLauncherCategory: Boolean,
+        ): Boolean {
+            if (action == Intent.ACTION_MAIN || hasLauncherCategory) return true
+            val wakeFlags = Intent.FLAG_ACTIVITY_BROUGHT_TO_FRONT or
+                Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
+                Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
+            return (flags and wakeFlags) != 0
+        }
     }
 
     private var incomingSyncLink by mutableStateOf<String?>(null)
@@ -266,6 +281,7 @@ class MainActivity : ComponentActivity() {
                     onExitAppFlag = {
                         isExplicitlyExiting = true
                         isPlayerActiveFlag = false
+                        isInPipMode = false
                     },
                     onViewModelReady = { vm -> activeViewModelRef = java.lang.ref.WeakReference(vm) },
                     onEnterPipRequest = { enterPipSafely() },
@@ -296,12 +312,23 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        val actuallyInPip = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            runCatching { isInPictureInPictureMode }.getOrDefault(false)
+        } else {
+            false
+        }
+        if (!actuallyInPip) {
+            isInPipMode = false
+        }
+        runCatching { window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
         activeViewModelRef?.get()?.setAppInForeground(false)
         super.onStop()
     }
 
     override fun onDestroy() {
         isPlayerActiveFlag = false
+        isInPipMode = false
+        isExplicitlyExiting = false
         activeViewModelRef = null
         super.onDestroy()
     }
@@ -328,7 +355,9 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         isExplicitlyExiting = false
-        if (intent.action == Intent.ACTION_MAIN) {
+        val hasLauncherCategory = intent.hasCategory(Intent.CATEGORY_LAUNCHER) ||
+            intent.hasCategory(Intent.CATEGORY_LEANBACK_LAUNCHER)
+        if (shouldWakeForegroundOnNewIntent(intent.action, intent.flags, hasLauncherCategory)) {
             isInPipMode = false
             activeViewModelRef?.get()?.setAppInForeground(true)
         }
@@ -481,7 +510,12 @@ fun PlexoRootApp(
     }
 
     var isActivityInForeground by remember { mutableStateOf(true) }
-    var lastCrashReport by remember { mutableStateOf(PlexoApplication.readLastCrashReport(context)) }
+    var lastCrashReport by remember { mutableStateOf<PlexoApplication.Companion.CrashReport?>(null) }
+    LaunchedEffect(Unit) {
+        lastCrashReport = withContext(Dispatchers.IO) {
+            PlexoApplication.readLastCrashReport(context)
+        }
+    }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
@@ -840,10 +874,10 @@ fun PlexoRootApp(
         viewModel.setAppInForeground(false)
         val act = context.findHostActivity()
         if (act != null && !act.isFinishing && !act.isDestroyed) {
+            runCatching { act.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
             // Move the root task to back on Google TV / Android TV (and Android 12+) instead of
-            // tearing it down with finishAndRemoveTask(). Per Android 12+ task guidelines, keeping
-            // the stopped task intact prevents Google TV LauncherX dead-icon / stale-task failures
-            // on subsequent launches and enables instant warm reopening (never exitProcess/killProcess).
+            // tearing it down with finishAndRemoveTask(). Combined with launchMode="singleTask",
+            // this keeps the launcher task intact for instant, reliable reopening (never exitProcess).
             when (MainActivity.resolveExitAction(isTvDevice, Build.VERSION.SDK_INT, act.isTaskRoot)) {
                 MainActivity.ExitAction.MOVE_TASK_TO_BACK -> {
                     val moved = runCatching { act.moveTaskToBack(true) }.getOrDefault(false)

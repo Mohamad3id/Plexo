@@ -39,7 +39,33 @@ data class ControlPanelServerEntry(
     val isDefault: Boolean = false,
     val isConnected: Boolean = false,
     val updatedAtMs: Long = 0L,
-)
+) {
+    fun hasProvisionedCredentials(): Boolean {
+        val normMethod = resolvedAuthMethodName()
+        return when (normMethod) {
+            "M3U_PLAYLIST" -> m3uUrl.isNotBlank() || serverUrl.contains("get.php", ignoreCase = true) ||
+                serverUrl.contains(".m3u", ignoreCase = true)
+            "ACTIVATION_CODE_12" -> activationCode.filter { it.isDigit() }.length == 12
+            "XTREAM_SERVER" -> serverUrl.isNotBlank() && username.isNotBlank() && password.isNotBlank()
+            else -> username.isNotBlank() && password.isNotBlank()
+        }
+    }
+
+    fun resolvedAuthMethodName(): String {
+        val raw = authMethod.trim().uppercase(Locale.ROOT)
+        return when {
+            raw == "M3U_PLAYLIST" || raw == "M3U" || raw == "PLAYLIST" -> "M3U_PLAYLIST"
+            raw == "ACTIVATION_CODE_12" || raw == "ACTIVATION_CODE" || raw == "CODE" -> "ACTIVATION_CODE_12"
+            raw == "XTREAM_SERVER" || raw == "XTREAM" || raw == "SERVER_URL" -> "XTREAM_SERVER"
+            raw == "USERNAME_PASSWORD" || raw == "USER_PASS" ->
+                if (serverUrl.isNotBlank() && !serverUrl.contains("get.php", ignoreCase = true)) "XTREAM_SERVER" else "USERNAME_PASSWORD"
+            m3uUrl.isNotBlank() -> "M3U_PLAYLIST"
+            activationCode.filter { it.isDigit() }.length == 12 -> "ACTIVATION_CODE_12"
+            serverUrl.isNotBlank() && username.isNotBlank() && password.isNotBlank() -> "XTREAM_SERVER"
+            else -> "USERNAME_PASSWORD"
+        }
+    }
+}
 
 @Serializable
 data class ControlPanelDeviceBinding(
@@ -62,12 +88,31 @@ data class ControlPanelDeviceBinding(
     val notes: String = "",
     val updatedAtMs: Long = 0L,
 ) {
-    fun hasProvisionedCredentials(): Boolean =
-        when (authMethod.trim().uppercase(Locale.ROOT)) {
-            "M3U_PLAYLIST" -> m3uUrl.isNotBlank()
-            "ACTIVATION_CODE_12" -> activationCode.isNotBlank()
-            else -> username.isNotBlank() && password.isNotBlank()
-        }
+    private fun primaryServerEntryOrNull(): ControlPanelServerEntry? {
+        val entry = ControlPanelServerEntry(
+            id = "${id.ifBlank { "${macAddress}_$activationKey" }}_primary",
+            name = serverName,
+            authMethod = authMethod,
+            serverUrl = serverUrl,
+            username = username,
+            password = password,
+            activationCode = activationCode,
+            m3uUrl = m3uUrl,
+            isDefault = true,
+            updatedAtMs = updatedAtMs,
+        )
+        return entry.takeIf { it.hasProvisionedCredentials() }
+    }
+
+    fun allProvisionedServers(extraServers: List<ControlPanelServerEntry> = emptyList()): List<ControlPanelServerEntry> {
+        val combined = ArrayList<ControlPanelServerEntry>(servers.size + extraServers.size + 1)
+        combined.addAll(servers)
+        primaryServerEntryOrNull()?.let { combined.add(it) }
+        combined.addAll(extraServers)
+        return ControlPanelService.dedupeProvisionedServers(combined)
+    }
+
+    fun hasProvisionedCredentials(): Boolean = allProvisionedServers().isNotEmpty()
 
     fun isAnyInputMethodEnabled(): Boolean =
         allowMacInput || allowManualUserPass || allowServerUrlInput
@@ -110,6 +155,7 @@ data class ControlPanelPollOutcome(
     val registeredOnPanel: Boolean = false,
     val binding: ControlPanelDeviceBinding? = null,
     val adminMessages: List<AdminPanelMessage> = emptyList(),
+    val panelServers: List<ControlPanelServerEntry> = emptyList(),
 )
 
 object ControlPanelService {
@@ -235,6 +281,55 @@ object ControlPanelService {
         }.getOrDefault(emptyList())
     }
 
+    fun dedupeProvisionedServers(entries: List<ControlPanelServerEntry>): List<ControlPanelServerEntry> {
+        val seen = LinkedHashMap<String, ControlPanelServerEntry>()
+        for (entry in entries) {
+            if (!entry.hasProvisionedCredentials()) continue
+            val normMethod = entry.resolvedAuthMethodName()
+            val normUrl = entry.serverUrl.trim().trimEnd('/').lowercase(Locale.ROOT)
+            val normM3u = entry.m3uUrl.trim().lowercase(Locale.ROOT)
+            val normUser = entry.username.trim().lowercase(Locale.ROOT)
+            val normCode = entry.activationCode.filter { it.isDigit() }
+            val key = when (normMethod) {
+                "M3U_PLAYLIST" -> "M3U|${normM3u.ifBlank { normUrl }}"
+                "ACTIVATION_CODE_12" -> "CODE|$normCode"
+                "XTREAM_SERVER" -> "XTREAM|$normUrl|$normUser"
+                else -> "USER|$normUser"
+            }
+            val existing = seen[key]
+            if (existing == null) {
+                seen[key] = entry.copy(authMethod = normMethod)
+            } else {
+                // Keep richer metadata / default flag when merging duplicate server entries
+                seen[key] = existing.copy(
+                    name = existing.name.ifBlank { entry.name },
+                    serverUrl = existing.serverUrl.ifBlank { entry.serverUrl },
+                    password = existing.password.ifBlank { entry.password },
+                    m3uUrl = existing.m3uUrl.ifBlank { entry.m3uUrl },
+                    isDefault = existing.isDefault || entry.isDefault,
+                    isConnected = existing.isConnected || entry.isConnected,
+                    updatedAtMs = maxOf(existing.updatedAtMs, entry.updatedAtMs),
+                )
+            }
+        }
+        return seen.values.toList()
+    }
+
+    fun resolveDefaultServer(entries: List<ControlPanelServerEntry>): ControlPanelServerEntry? {
+        val valid = dedupeProvisionedServers(entries)
+        return valid.firstOrNull { it.isDefault }
+            ?: valid.firstOrNull { it.isConnected }
+            ?: valid.firstOrNull()
+    }
+
+    fun buildServersSignature(entries: List<ControlPanelServerEntry>): String {
+        val valid = dedupeProvisionedServers(entries)
+        if (valid.isEmpty()) return ""
+        return valid.joinToString("||") { s ->
+            "${s.resolvedAuthMethodName()}|${s.name.trim()}|${s.serverUrl.trim().trimEnd('/')}|${s.username.trim()}|${s.password.hashCode()}|${s.m3uUrl.trim()}|${s.activationCode.filter { it.isDigit() }}|${s.isDefault}"
+        }
+    }
+
     fun parseHeartbeatResponseJson(rawJson: String): ControlPanelPollOutcome {
         val trimmed = rawJson.trim()
         if (trimmed.isBlank()) return ControlPanelPollOutcome()
@@ -245,12 +340,29 @@ object ControlPanelService {
                 ?.toBindingOrNull()
             val messagesArr = root.arr("adminMessages") ?: root.arr("messages")
             val messages = messagesArr?.mapNotNull { (it as? JsonObject)?.toAdminMessageOrNull() }.orEmpty()
+            val rootServersArr = root.arr("servers") ?: root.arr("playlists") ?: root.arr("accounts")
+            val rootServers = rootServersArr?.mapNotNull { (it as? JsonObject)?.toServerEntryOrNull() }.orEmpty()
             ControlPanelPollOutcome(
                 registeredOnPanel = registered,
                 binding = binding,
                 adminMessages = messages,
+                panelServers = dedupeProvisionedServers(rootServers),
             )
         }.getOrDefault(ControlPanelPollOutcome())
+    }
+
+    fun parseServersListJson(rawJson: String): List<ControlPanelServerEntry> {
+        val trimmed = rawJson.trim()
+        if (trimmed.isBlank() || trimmed.startsWith("<")) return emptyList()
+        return runCatching {
+            val element = json.parseToJsonElement(trimmed)
+            val arr = when (element) {
+                is JsonArray -> element
+                is JsonObject -> element.arr("servers") ?: element.arr("data") ?: element.arr("items") ?: element.arr("playlists")
+                else -> null
+            } ?: return emptyList()
+            dedupeProvisionedServers(arr.mapNotNull { (it as? JsonObject)?.toServerEntryOrNull() })
+        }.getOrDefault(emptyList())
     }
 
     fun parseActivationDeepLink(rawLink: String): ControlPanelDeviceBinding? {
@@ -343,7 +455,7 @@ object ControlPanelService {
         val pass = str("password").ifBlank { str("pass") }
         val actCode = str("activationCode").ifBlank { str("code") }
         val m3u = str("m3uUrl").ifBlank { str("m3u") }
-        val parsedServers = arr("servers")
+        val parsedServers = (arr("servers") ?: arr("playlists") ?: arr("accounts"))
             ?.mapNotNull { (it as? JsonObject)?.toServerEntryOrNull() }
             .orEmpty()
         val notes = str("notes").ifBlank { str("note") }
@@ -403,24 +515,32 @@ object ControlPanelService {
     }
 
     private fun JsonObject.toServerEntryOrNull(): ControlPanelServerEntry? {
-        val name = str("name").ifBlank { str("serverName") }
-        val url = str("serverUrl").ifBlank { str("url") }
+        val name = str("name").ifBlank { str("serverName") }.ifBlank { str("title") }.ifBlank { str("label") }
+        val url = str("serverUrl").ifBlank { str("url") }.ifBlank { str("host") }.ifBlank { str("portalUrl") }
         val user = str("username").ifBlank { str("user") }
         val pass = str("password").ifBlank { str("pass") }
         val code = str("activationCode").ifBlank { str("code") }
-        val m3u = str("m3uUrl").ifBlank { str("m3u") }
+        val m3u = str("m3uUrl").ifBlank { str("m3u") }.ifBlank { str("playlistUrl") }
         if (name.isBlank() && url.isBlank() && user.isBlank() && code.isBlank() && m3u.isBlank()) return null
+        val rawMethod = str("authMethod").ifBlank { str("method") }.ifBlank { str("type") }
+        val inferredMethod = when {
+            rawMethod.isNotBlank() -> rawMethod
+            m3u.isNotBlank() || url.contains("get.php", ignoreCase = true) || url.contains(".m3u", ignoreCase = true) -> "M3U_PLAYLIST"
+            code.filter { it.isDigit() }.length == 12 -> "ACTIVATION_CODE_12"
+            url.isNotBlank() && user.isNotBlank() -> "XTREAM_SERVER"
+            else -> "USERNAME_PASSWORD"
+        }
         return ControlPanelServerEntry(
             id = str("id"),
             name = name,
-            authMethod = str("authMethod").ifBlank { str("method").ifBlank { "USERNAME_PASSWORD" } },
+            authMethod = inferredMethod,
             serverUrl = url,
             username = user,
             password = pass,
             activationCode = code,
             m3uUrl = m3u,
-            isDefault = bool("isDefault", defaultValue = false),
-            isConnected = bool("isConnected", defaultValue = false),
+            isDefault = boolAny("isDefault", "default", "primary", defaultValue = false),
+            isConnected = boolAny("isConnected", "connected", "active", defaultValue = false),
             updatedAtMs = longVal("updatedAtMs") ?: 0L,
         )
     }
@@ -481,6 +601,35 @@ object ControlPanelService {
                     normalizeMacAddress(it.macAddress) == normMac &&
                         normalizeActivationKey(it.activationKey) == normKey
                 }
+            }
+        }
+    }
+
+    suspend fun fetchGlobalServersFromRemotePanel(
+        baseUrl: String,
+        macAddress: String,
+        activationKey: String,
+    ): Result<List<ControlPanelServerEntry>> = withContext(Dispatchers.IO) {
+        val cleanBase = baseUrl.trim().trimEnd('/')
+        if (!cleanBase.startsWith("http://", ignoreCase = true) &&
+            !cleanBase.startsWith("https://", ignoreCase = true)
+        ) {
+            return@withContext Result.failure(IllegalArgumentException("Invalid panel URL"))
+        }
+        val normMac = normalizeMacAddress(macAddress)
+        val normKey = normalizeActivationKey(activationKey)
+        val endpoint = "$cleanBase/api/servers?mac=${URLEncoder.encode(normMac, "UTF-8")}&id=${URLEncoder.encode(normKey, "UTF-8")}&key=${URLEncoder.encode(normKey, "UTF-8")}"
+        runCatching {
+            val req = Request.Builder()
+                .url(endpoint)
+                .header("User-Agent", "Plexo-ControlPanel/2.1")
+                .header("Accept", "application/json")
+                .get()
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use emptyList()
+                val body = resp.body?.string().orEmpty()
+                parseServersListJson(body)
             }
         }
     }

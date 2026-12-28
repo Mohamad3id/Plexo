@@ -217,11 +217,7 @@ class PlexoViewModel @JvmOverloads constructor(
     val networkProtectionConfig: StateFlow<NetworkProtectionConfig> = repository.prefs.networkProtectionConfig
         .stateIn(viewModelScope, SharingStarted.Eagerly, NetworkProtectionConfig())
 
-    private val _networkProtectionStatus = MutableStateFlow(
-        NetworkProtectionStatus(
-            isSystemVpnActive = com.example.data.network.NetworkProtectionManager.isSystemVpnActive(application),
-        )
-    )
+    private val _networkProtectionStatus = MutableStateFlow(NetworkProtectionStatus())
     val networkProtectionStatus: StateFlow<NetworkProtectionStatus> = _networkProtectionStatus.asStateFlow()
 
     val lastLiveChannelId: StateFlow<String?> = repository.prefs.lastLiveChannelId
@@ -702,6 +698,9 @@ class PlexoViewModel @JvmOverloads constructor(
     @Volatile
     private var lastAutoActivatedUpdatedAtMs: Long = 0L
 
+    @Volatile
+    private var lastSyncedPanelServersSignature: String = ""
+
     fun dismissActiveAdminBanner() {
         _activeAdminBannerMessage.value = null
     }
@@ -767,6 +766,9 @@ class PlexoViewModel @JvmOverloads constructor(
         viewModelScope.launch {
             delay(4_500L)
             checkForAppUpdate(manual = false)
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { refreshSystemVpnStatus() }
         }
         viewModelScope.launch {
             runCatching { repository.prefs.ensureNetworkProtectionDefaultOffOnce() }
@@ -2733,7 +2735,24 @@ class PlexoViewModel @JvmOverloads constructor(
         val outcome = ControlPanelService.sendHeartbeatAndPoll(remoteBase, req).getOrNull() ?: return false
         processIncomingAdminMessages(outcome.adminMessages)
 
-        val binding = outcome.binding ?: return false
+        val binding = outcome.binding
+        val combinedServers = if (binding != null) {
+            binding.allProvisionedServers(outcome.panelServers)
+        } else {
+            ControlPanelService.dedupeProvisionedServers(outcome.panelServers)
+        }
+
+        if (binding == null) {
+            if (combinedServers.isNotEmpty()) {
+                val sig = ControlPanelService.buildServersSignature(combinedServers)
+                if (sig.isNotBlank() && sig != lastSyncedPanelServersSignature) {
+                    repository.upsertControlPanelServers(combinedServers, strings.value.isArabic)
+                    lastSyncedPanelServersSignature = sig
+                }
+            }
+            return false
+        }
+
         repository.prefs.setPanelActivationState(
             activated = binding.activated,
             allowManualUserPass = binding.allowManualUserPass,
@@ -2744,13 +2763,22 @@ class PlexoViewModel @JvmOverloads constructor(
             return false
         }
         repository.prefs.upsertControlPanelBinding(binding)
+
+        if (combinedServers.isNotEmpty()) {
+            val sig = ControlPanelService.buildServersSignature(combinedServers)
+            if (sig.isNotBlank() && sig != lastSyncedPanelServersSignature) {
+                repository.upsertControlPanelServers(combinedServers, strings.value.isArabic)
+                lastSyncedPanelServersSignature = sig
+            }
+        }
+
         if (activeServerId.value == null &&
             !_isConnecting.value &&
-            binding.hasProvisionedCredentials() &&
+            combinedServers.isNotEmpty() &&
             binding.updatedAtMs > lastAutoActivatedUpdatedAtMs
         ) {
             lastAutoActivatedUpdatedAtMs = binding.updatedAtMs
-            connectControlPanelBindingInternal(binding)
+            connectControlPanelBindingInternal(binding, extraServers = outcome.panelServers)
             return activeServerId.value != null
         }
         return false
@@ -2770,8 +2798,11 @@ class PlexoViewModel @JvmOverloads constructor(
                 allowServerUrlInput = binding.allowServerUrlInput,
             )
             repository.prefs.upsertControlPanelBinding(binding)
-            if (binding.activated && binding.hasProvisionedCredentials()) {
-                connectControlPanelBindingInternal(binding, onConnected)
+            val allServers = binding.allProvisionedServers()
+            if (binding.activated && allServers.isNotEmpty()) {
+                repository.upsertControlPanelServers(allServers, strings.value.isArabic)
+                lastSyncedPanelServersSignature = ControlPanelService.buildServersSignature(allServers)
+                connectControlPanelBindingInternal(binding, onConnected = onConnected)
             }
         }
     }
@@ -2934,6 +2965,15 @@ class PlexoViewModel @JvmOverloads constructor(
                 }
                 val remoteMatch = outcome?.binding
                     ?: ControlPanelService.fetchBindingFromRemotePanel(remoteBase, normMac, normKey).getOrNull()
+                val fallbackGlobalServers = if (outcome?.panelServers.isNullOrEmpty() && remoteMatch?.servers.isNullOrEmpty()) {
+                    ControlPanelService.fetchGlobalServersFromRemotePanel(remoteBase, normMac, normKey)
+                        .getOrDefault(emptyList())
+                } else {
+                    emptyList()
+                }
+                val panelExtras = ControlPanelService.dedupeProvisionedServers(
+                    outcome?.panelServers.orEmpty() + fallbackGlobalServers
+                )
                 if (remoteMatch != null) {
                     repository.prefs.setPanelActivationState(
                         activated = remoteMatch.activated,
@@ -2947,13 +2987,21 @@ class PlexoViewModel @JvmOverloads constructor(
                         return@launch
                     }
                     repository.prefs.upsertControlPanelBinding(remoteMatch)
-                    if (remoteMatch.hasProvisionedCredentials()) {
-                        connectControlPanelBindingInternal(remoteMatch, onConnected)
+                    val allServers = remoteMatch.allProvisionedServers(panelExtras)
+                    if (allServers.isNotEmpty()) {
+                        repository.upsertControlPanelServers(allServers, isAr)
+                        lastSyncedPanelServersSignature = ControlPanelService.buildServersSignature(allServers)
+                        connectControlPanelBindingInternal(remoteMatch, extraServers = panelExtras, onConnected = onConnected)
                         return@launch
                     } else {
                         _isConnecting.value = false
                         return@launch
                     }
+                } else if (panelExtras.isNotEmpty()) {
+                    repository.upsertControlPanelServers(panelExtras, isAr)
+                    lastSyncedPanelServersSignature = ControlPanelService.buildServersSignature(panelExtras)
+                    _isConnecting.value = false
+                    return@launch
                 }
             }
 
@@ -2968,8 +3016,11 @@ class PlexoViewModel @JvmOverloads constructor(
                     allowMacInput = localMatch.allowMacInput,
                     allowServerUrlInput = localMatch.allowServerUrlInput,
                 )
-                if (localMatch.hasProvisionedCredentials()) {
-                    connectControlPanelBindingInternal(localMatch, onConnected)
+                val allLocalServers = localMatch.allProvisionedServers()
+                if (allLocalServers.isNotEmpty()) {
+                    repository.upsertControlPanelServers(allLocalServers, isAr)
+                    lastSyncedPanelServersSignature = ControlPanelService.buildServersSignature(allLocalServers)
+                    connectControlPanelBindingInternal(localMatch, onConnected = onConnected)
                     return@launch
                 } else {
                     _isConnecting.value = false
@@ -2992,23 +3043,38 @@ class PlexoViewModel @JvmOverloads constructor(
 
     private suspend fun connectControlPanelBindingInternal(
         binding: ControlPanelDeviceBinding,
+        extraServers: List<com.example.data.sync.ControlPanelServerEntry> = emptyList(),
         onConnected: () -> Unit = {},
     ) {
         val isAr = strings.value.isArabic
+        val allServers = binding.allProvisionedServers(extraServers)
+        if (allServers.isNotEmpty()) {
+            repository.upsertControlPanelServers(allServers, isAr)
+            lastSyncedPanelServersSignature = ControlPanelService.buildServersSignature(allServers)
+        }
+        val primary = ControlPanelService.resolveDefaultServer(allServers)
+        val rawMethod = primary?.resolvedAuthMethodName() ?: binding.authMethod.trim()
         val method = AuthMethod.entries.firstOrNull {
-            it.name.equals(binding.authMethod.trim(), ignoreCase = true)
+            it.name.equals(rawMethod, ignoreCase = true)
         } ?: AuthMethod.USERNAME_PASSWORD
+
+        val connectName = primary?.name ?: binding.serverName
+        val connectUrl = primary?.serverUrl ?: binding.serverUrl
+        val connectUser = primary?.username ?: binding.username
+        val connectPass = primary?.password ?: binding.password
+        val connectCode = primary?.activationCode ?: binding.activationCode
+        val connectM3u = primary?.m3uUrl ?: binding.m3uUrl
 
         _isConnecting.value = true
         _authError.value = null
         val res = repository.connectWithCredentials(
             method = method,
-            serverName = binding.serverName,
-            serverUrl = binding.serverUrl,
-            username = binding.username,
-            password = binding.password,
-            activationCode = binding.activationCode,
-            m3uUrl = binding.m3uUrl,
+            serverName = connectName,
+            serverUrl = connectUrl,
+            username = connectUser,
+            password = connectPass,
+            activationCode = connectCode,
+            m3uUrl = connectM3u,
             localM3uUri = null,
             isArabic = isAr,
         )

@@ -2342,6 +2342,64 @@ class ExampleUnitTest {
     }
 
     @Test
+    fun controlPanelServers_parsesMultipleEntriesDeduplicatesAndResolvesDefault() {
+        val multiServerPayload = """
+            {
+              "registered": true,
+              "device": {
+                "macAddress": "A2:1B:2C:3D:4E:5F",
+                "activationKey": "112233",
+                "activated": true,
+                "servers": [
+                  {
+                    "id": "s1",
+                    "name": "Server One",
+                    "authMethod": "XTREAM_SERVER",
+                    "serverUrl": "http://s1.example:8080/",
+                    "username": "u1",
+                    "password": "p1",
+                    "isDefault": false
+                  },
+                  {
+                    "id": "s2",
+                    "title": "Backup M3U",
+                    "playlistUrl": "http://s2.example/get.php?username=u2&password=p2&type=m3u_plus&output=ts",
+                    "default": true
+                  },
+                  {
+                    "id": "s3",
+                    "name": "Duplicate Server One",
+                    "url": "http://s1.example:8080",
+                    "user": "u1",
+                    "pass": "p1"
+                  }
+                ]
+              },
+              "servers": [
+                {
+                  "id": "g1",
+                  "name": "Global Code",
+                  "authMethod": "ACTIVATION_CODE_12",
+                  "code": "123456789012"
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val outcome = com.example.data.sync.ControlPanelService.parseHeartbeatResponseJson(multiServerPayload)
+        val binding = outcome.binding
+        assertNotNull(binding)
+        assertTrue(binding!!.hasProvisionedCredentials())
+        val all = binding.allProvisionedServers(outcome.panelServers)
+        assertEquals(3, all.size)
+        val defaultServer = com.example.data.sync.ControlPanelService.resolveDefaultServer(all)
+        assertEquals("Backup M3U", defaultServer?.name)
+        assertEquals("M3U_PLAYLIST", defaultServer?.resolvedAuthMethodName())
+        assertTrue(all.any { it.name == "Server One" && it.resolvedAuthMethodName() == "XTREAM_SERVER" })
+        assertTrue(all.any { it.name == "Global Code" && it.resolvedAuthMethodName() == "ACTIVATION_CODE_12" })
+    }
+
+    @Test
     fun worldSportsService_parsesTheSportsDb_espnHeader_utcDates_andSaudiCrests() {
         val bareUtcMs = WorldSportsService.parseIsoDateMs("2026-12-17T17:30:00")
         val explicitUtcMs = WorldSportsService.parseIsoDateMs("2026-12-17T17:30:00Z")
@@ -3318,6 +3376,38 @@ class ExampleUnitTest {
         assertEquals(
             MainActivity.ExitAction.FINISH,
             MainActivity.resolveExitAction(isTvDevice = true, sdkInt = 34, isTaskRoot = false),
+        )
+    }
+
+    @Test
+    fun tvLauncherWake_handlesMainCategoryAndTaskFlags() {
+        assertTrue(
+            MainActivity.shouldWakeForegroundOnNewIntent(
+                action = android.content.Intent.ACTION_MAIN,
+                flags = 0,
+                hasLauncherCategory = false,
+            )
+        )
+        assertTrue(
+            MainActivity.shouldWakeForegroundOnNewIntent(
+                action = null,
+                flags = 0,
+                hasLauncherCategory = true,
+            )
+        )
+        assertTrue(
+            MainActivity.shouldWakeForegroundOnNewIntent(
+                action = null,
+                flags = android.content.Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED,
+                hasLauncherCategory = false,
+            )
+        )
+        assertFalse(
+            MainActivity.shouldWakeForegroundOnNewIntent(
+                action = android.content.Intent.ACTION_VIEW,
+                flags = 0,
+                hasLauncherCategory = false,
+            )
         )
     }
 

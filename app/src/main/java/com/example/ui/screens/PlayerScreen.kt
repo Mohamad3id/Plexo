@@ -407,7 +407,7 @@ fun PlayerScreen(
                 controller.show(WindowInsetsCompat.Type.systemBars())
             }
         }
-        if (activity != null) {
+        if (activity != null && !isTvDevice) {
             activity.requestedOrientation = if (isLandscapeForced) {
                 ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             } else {
@@ -419,7 +419,9 @@ fun PlayerScreen(
             if (win != null) {
                 WindowCompat.getInsetsController(win, view).show(WindowInsetsCompat.Type.systemBars())
             }
-            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            if (activity != null && !isTvDevice) {
+                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            }
         }
     }
 
