@@ -233,27 +233,38 @@ class MainActivity : ComponentActivity() {
         isExplicitlyExiting = false
         isPlayerActiveFlag = false
         isInPipMode = false
-        ensureCoilImageLoader(applicationContext)
-        if (shouldHandleDeepLink(intent)) {
-            extractSyncUri(intent)?.let { incomingSyncLink = it }
-            extractMediaDeepLinkId(intent)?.let { incomingMediaDeepLinkId = it }
+        try {
+            ensureCoilImageLoader(applicationContext)
+            if (shouldHandleDeepLink(intent)) {
+                extractSyncUri(intent)?.let { incomingSyncLink = it }
+                extractMediaDeepLinkId(intent)?.let { incomingMediaDeepLinkId = it }
+            }
+            setContent {
+                PlexoRootApp(
+                    incomingSyncUri = incomingSyncLink,
+                    onConsumeSyncUri = { incomingSyncLink = null },
+                    incomingMediaDeepLinkId = incomingMediaDeepLinkId,
+                    onConsumeMediaDeepLink = { incomingMediaDeepLinkId = null },
+                    isInPipMode = isInPipMode,
+                    onPlayerActiveChanged = { active -> isPlayerActiveFlag = active },
+                    onExitAppFlag = {
+                        isExplicitlyExiting = true
+                        isPlayerActiveFlag = false
+                    },
+                    onViewModelReady = { vm -> activeViewModelRef = java.lang.ref.WeakReference(vm) },
+                    onEnterPipRequest = { enterPipSafely() },
+                )
+            }
+        } catch (t: Throwable) {
+            PlexoApplication.recordCrashReport(this, Thread.currentThread().name, t)
+            throw t
         }
-        setContent {
-            PlexoRootApp(
-                incomingSyncUri = incomingSyncLink,
-                onConsumeSyncUri = { incomingSyncLink = null },
-                incomingMediaDeepLinkId = incomingMediaDeepLinkId,
-                onConsumeMediaDeepLink = { incomingMediaDeepLinkId = null },
-                isInPipMode = isInPipMode,
-                onPlayerActiveChanged = { active -> isPlayerActiveFlag = active },
-                onExitAppFlag = {
-                    isExplicitlyExiting = true
-                    isPlayerActiveFlag = false
-                },
-                onViewModelReady = { vm -> activeViewModelRef = java.lang.ref.WeakReference(vm) },
-                onEnterPipRequest = { enterPipSafely() },
-            )
-        }
+    }
+
+    override fun onRestart() {
+        super.onRestart()
+        isExplicitlyExiting = false
+        activeViewModelRef?.get()?.setAppInForeground(true)
     }
 
     override fun onStart() {
@@ -301,6 +312,10 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         isExplicitlyExiting = false
+        if (intent.action == Intent.ACTION_MAIN) {
+            isInPipMode = false
+            activeViewModelRef?.get()?.setAppInForeground(true)
+        }
         if (shouldHandleDeepLink(intent)) {
             extractSyncUri(intent)?.let { incomingSyncLink = it }
             extractMediaDeepLinkId(intent)?.let { incomingMediaDeepLinkId = it }
@@ -363,6 +378,12 @@ class MainActivity : ComponentActivity() {
         val data = intent?.data ?: return null
         return PlexoTvChannelPublisher.parseMediaDeepLinkId(data.toString())
     }
+}
+
+private tailrec fun android.content.Context.findHostActivity(): Activity? = when (this) {
+    is Activity -> this
+    is android.content.ContextWrapper -> baseContext?.findHostActivity()
+    else -> null
 }
 
 @Composable
@@ -801,12 +822,19 @@ fun PlexoRootApp(
         viewModel.closePlayer()
         viewModel.stopQrPairing()
         viewModel.setAppInForeground(false)
-        val act = context as? Activity
+        val act = context.findHostActivity()
         if (act != null && !act.isFinishing && !act.isDestroyed) {
-            // Cleanly finish only this Activity (never exitProcess/killProcess) so pending
-            // DataStore/Room writes complete safely and Google TV LauncherX always opens a
-            // fresh, responsive Activity on the next icon click.
-            runCatching { act.finish() }
+            // Cleanly finish and remove the root task (never exitProcess/killProcess) so pending
+            // DataStore/Room writes complete safely and Google TV LauncherX drops any stale task
+            // record, guaranteeing a fresh Activity launch on the next app icon tap.
+            if (act.isTaskRoot) {
+                val removed = runCatching { act.finishAndRemoveTask() }.isSuccess
+                if (!removed) {
+                    runCatching { act.finish() }
+                }
+            } else {
+                runCatching { act.finish() }
+            }
         }
     }
 

@@ -2681,6 +2681,44 @@ class ExampleUnitTest {
     }
 
     @Test
+    fun xtreamM3uPlusLink_parsesCredentialsAndStreamsEpisodesInChunks() {
+        val parsed = XtreamClient.parseXtreamFromM3uUrl(
+            "http://example.invalid/get.php?username=demo_user&password=demo_pass&type=m3u_plus&output=ts"
+        )
+        assertNotNull(parsed)
+        assertEquals("http://example.invalid", parsed?.first)
+        assertEquals("demo_user", parsed?.second)
+        assertEquals("demo_pass", parsed?.third)
+
+        val sb = StringBuilder("#EXTM3U\n")
+        for (i in 1..1005) {
+            val season = if (i <= 999) 1 else 2
+            val ep = if (i <= 999) i else i - 999
+            sb.append("#EXTINF:-1 group-title=\"Series\",Sample Show S")
+                .append(season.toString().padStart(2, '0'))
+                .append('E')
+                .append(ep.toString().padStart(2, '0'))
+                .append('\n')
+                .append("http://example.invalid/series/demo_user/demo_pass/")
+                .append(i)
+                .append(".mp4\n")
+        }
+        val flushedEpisodes = mutableListOf<Int>()
+        val flushedMedia = mutableListOf<Int>()
+        val result = M3uParser.parseStream(
+            reader = sb.toString().reader().buffered(),
+            serverId = 77L,
+            onEpisodeBatchReady = { batch -> flushedEpisodes.add(batch.size) },
+            onBatchReady = { batch -> flushedMedia.add(batch.size) },
+        )
+        assertTrue(result.episodes.isEmpty())
+        assertEquals(2, flushedEpisodes.size)
+        assertEquals(1000, flushedEpisodes[0])
+        assertEquals(5, flushedEpisodes[1])
+        assertEquals(1, flushedMedia.sum())
+    }
+
+    @Test
     fun hlsPlaylistParser_selectsCompactBalancedVariantAndParsesAes128Segments() {
         val master = """
             #EXTM3U

@@ -416,6 +416,7 @@ object M3uParser {
     fun parseStream(
         reader: java.io.BufferedReader,
         serverId: Long,
+        onEpisodeBatchReady: ((List<EpisodeEntity>) -> Unit)? = null,
         onBatchReady: ((List<MediaItemEntity>) -> Unit)? = null,
     ): M3uParseResult {
         val allResults = if (onBatchReady == null) mutableListOf<MediaItemEntity>() else null
@@ -423,8 +424,9 @@ object M3uParser {
         val emittedInitial = booleanArrayOf(false)
 
         val seriesParents = LinkedHashMap<String, MediaItemEntity>()
-        val seriesEpisodes = ArrayList<EpisodeEntity>()
-        val seenEpisodeIds = HashSet<String>()
+        val seriesEpisodes = ArrayList<EpisodeEntity>(if (onEpisodeBatchReady != null) 1024 else 256)
+        val seenEpisodeIds = if (onEpisodeBatchReady == null) HashSet<String>() else null
+        val attrs = HashMap<String, String>(16)
 
         var currentMeta: String? = null
         var currentExtGrp: String? = null
@@ -447,6 +449,18 @@ object M3uParser {
             }
         }
 
+        fun emitEpisode(ep: EpisodeEntity) {
+            if (onEpisodeBatchReady != null) {
+                seriesEpisodes.add(ep)
+                if (seriesEpisodes.size >= 1000) {
+                    onEpisodeBatchReady(seriesEpisodes.toList())
+                    seriesEpisodes.clear()
+                }
+            } else if (seenEpisodeIds != null && seenEpisodeIds.add(ep.id)) {
+                seriesEpisodes.add(ep)
+            }
+        }
+
         reader.useLines { seq ->
             for (rawLine in seq) {
                 val line = sanitizeLine(rawLine)
@@ -466,7 +480,7 @@ object M3uParser {
 
                     if (!isValidStreamUrl(line)) continue
 
-                    val attrs = mutableMapOf<String, String>()
+                    attrs.clear()
                     if (meta != null) {
                         attrRegex.findAll(meta).forEach { match ->
                             val key = match.groupValues[1].lowercase(Locale.ROOT)
@@ -533,23 +547,21 @@ object M3uParser {
                             )
                         }
                         val epId = "m3u_ep_${serverId}_${seriesId.hashCode()}_s${seasonNum}_e${epNum}_$index"
-                        if (seenEpisodeIds.add(epId)) {
-                            seriesEpisodes.add(
-                                EpisodeEntity(
-                                    id = epId,
-                                    serverId = serverId,
-                                    seriesId = seriesId,
-                                    seasonNumber = seasonNum,
-                                    episodeNumber = epNum,
-                                    title = rawTitle,
-                                    overview = category,
-                                    durationMinutes = 45,
-                                    streamUrl = line,
-                                    stillUrl = logo,
-                                    qualityLabel = quality,
-                                )
+                        emitEpisode(
+                            EpisodeEntity(
+                                id = epId,
+                                serverId = serverId,
+                                seriesId = seriesId,
+                                seasonNumber = seasonNum,
+                                episodeNumber = epNum,
+                                title = rawTitle,
+                                overview = category,
+                                durationMinutes = 45,
+                                streamUrl = line,
+                                stillUrl = logo,
+                                qualityLabel = quality,
                             )
-                        }
+                        )
                     } else {
                         val groupKey = MediaGroupingUtils.normalizeGroupKey(rawTitle)
                         val entity = MediaItemEntity(
@@ -586,9 +598,13 @@ object M3uParser {
             }
         }
 
-        // Flush grouped series parents as well
+        // Flush grouped series parents and remaining streamed episodes
         for (seriesItem in seriesParents.values) {
             emitItem(seriesItem)
+        }
+        if (onEpisodeBatchReady != null && seriesEpisodes.isNotEmpty()) {
+            onEpisodeBatchReady(seriesEpisodes.toList())
+            seriesEpisodes.clear()
         }
         if (chunk != null && onBatchReady != null && chunk.isNotEmpty()) {
             onBatchReady(chunk.toList())
@@ -597,7 +613,11 @@ object M3uParser {
 
         return M3uParseResult(
             mediaItems = allResults.orEmpty(),
-            episodes = seriesEpisodes.sortedWith(compareBy({ it.seriesId }, { it.seasonNumber }, { it.episodeNumber }, { it.id })),
+            episodes = if (onEpisodeBatchReady != null) {
+                emptyList()
+            } else {
+                seriesEpisodes.sortedWith(compareBy({ it.seriesId }, { it.seasonNumber }, { it.episodeNumber }, { it.id }))
+            },
             totalCount = totalEntries,
         )
     }

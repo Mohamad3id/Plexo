@@ -391,7 +391,7 @@ class PlexoRepository(private val context: Context) {
             val xtreamFromUrl = when {
                 method == AuthMethod.M3U_PLAYLIST && normalizedM3uUrl.isNotBlank() ->
                     XtreamClient.parseXtreamFromM3uUrl(normalizedM3uUrl)
-                method == AuthMethod.XTREAM_SERVER && (username.isBlank() || password.isBlank()) ->
+                method == AuthMethod.XTREAM_SERVER ->
                     XtreamClient.parseXtreamFromM3uUrl(serverUrl)
                 else -> null
             }
@@ -772,7 +772,19 @@ class PlexoRepository(private val context: Context) {
             val method = AuthMethod.entries.firstOrNull { it.name == server.authMethod } ?: AuthMethod.XTREAM_SERVER
             if (method == AuthMethod.M3U_PLAYLIST) {
                 var parsedTotal = 0
-                var parsedEpisodes: List<com.example.data.local.EpisodeEntity> = emptyList()
+                val clearedOldEpisodes = java.util.concurrent.atomic.AtomicBoolean(false)
+                val flushEpisodeBatch: (List<com.example.data.local.EpisodeEntity>) -> Unit = { epChunk ->
+                    if (epChunk.isNotEmpty()) {
+                        runBlocking(Dispatchers.IO) {
+                            if (clearedOldEpisodes.compareAndSet(false, true)) {
+                                dao.clearEpisodesForServer(serverId)
+                            }
+                            epChunk.chunked(500).forEach { part ->
+                                dao.insertEpisodes(part)
+                            }
+                        }
+                    }
+                }
 
                 if (localM3uUri != null) {
                     val input = context.contentResolver.openInputStream(localM3uUri)
@@ -787,7 +799,11 @@ class PlexoRepository(private val context: Context) {
                             }
                         }
                         val parseOut = input.bufferedReader().use { reader ->
-                            M3uParser.parseStream(reader, serverId) { batch ->
+                            M3uParser.parseStream(
+                                reader = reader,
+                                serverId = serverId,
+                                onEpisodeBatchReady = flushEpisodeBatch,
+                            ) { batch ->
                                 if (!channel.trySend(batch).isSuccess) {
                                     runBlocking { channel.send(batch) }
                                 }
@@ -798,7 +814,6 @@ class PlexoRepository(private val context: Context) {
                         parseOut
                     }
                     parsedTotal = res.totalCount
-                    parsedEpisodes = res.episodes
                 } else {
                     val normalizedM3u = XtreamClient.normalizeM3uUrl(server.m3uUrl)
                     if (normalizedM3u.isBlank()) {
@@ -806,6 +821,37 @@ class PlexoRepository(private val context: Context) {
                             if (isArabic) "يرجى إدخال رابط M3U صالح" else "M3U URL is required"
                         )
                     }
+                    // For Xtream-style get.php?username=...&password=... URLs, prefer the fast,
+                    // chunked player_api.php catalog first to avoid downloading massive 100MB+ files.
+                    val xtreamPair = XtreamClient.parseXtreamFromM3uUrl(normalizedM3u)
+                    if (xtreamPair != null) {
+                        val apiCatalog = xtreamClient.fetchXtreamCatalog(
+                            serverId = serverId,
+                            rawServerUrl = xtreamPair.first,
+                            username = xtreamPair.second,
+                            password = xtreamPair.third,
+                            hasExistingCache = hasExistingCache,
+                            onProgress = emitSyncProgress,
+                            onBatchReady = progressiveBatchHandler,
+                        )
+                        if (apiCatalog.isSuccess && apiCatalog.getOrThrow().totalSyncedCount > 0) {
+                            val cat = apiCatalog.getOrThrow()
+                            dao.updateServer(
+                                server.copy(
+                                    id = serverId,
+                                    serverUrl = xtreamPair.first,
+                                    username = xtreamPair.second,
+                                    password = xtreamPair.third,
+                                    expDateMs = cat.expDateMs,
+                                    accountStatus = cat.accountStatus,
+                                    lastSyncedAt = System.currentTimeMillis(),
+                                )
+                            )
+                            onFastBatchReady?.invoke()
+                            return@withContext Result.success(cat.totalSyncedCount)
+                        }
+                    }
+
                     val streamResult = xtreamClient.streamM3uPlaylist(normalizedM3u, isArabic) { reader ->
                         val channel = Channel<List<MediaItemEntity>>(capacity = 16)
                         val res = coroutineScope {
@@ -814,7 +860,11 @@ class PlexoRepository(private val context: Context) {
                                     progressiveBatchHandler(MediaType.LIVE, batch)
                                 }
                             }
-                            val parseOut = M3uParser.parseStream(reader, serverId) { batch ->
+                            val parseOut = M3uParser.parseStream(
+                                reader = reader,
+                                serverId = serverId,
+                                onEpisodeBatchReady = flushEpisodeBatch,
+                            ) { batch ->
                                 if (!channel.trySend(batch).isSuccess) {
                                     runBlocking { channel.send(batch) }
                                 }
@@ -824,38 +874,9 @@ class PlexoRepository(private val context: Context) {
                             parseOut
                         }
                         parsedTotal = res.totalCount
-                        parsedEpisodes = res.episodes
                     }
 
                     if (streamResult.isFailure || parsedTotal == 0) {
-                        val xtreamPair = XtreamClient.parseXtreamFromM3uUrl(normalizedM3u)
-                        if (xtreamPair != null) {
-                            val fallbackCatalog = xtreamClient.fetchXtreamCatalog(
-                                serverId = serverId,
-                                rawServerUrl = xtreamPair.first,
-                                username = xtreamPair.second,
-                                password = xtreamPair.third,
-                                hasExistingCache = hasExistingCache,
-                                onProgress = emitSyncProgress,
-                                onBatchReady = progressiveBatchHandler,
-                            )
-                            if (fallbackCatalog.isSuccess && fallbackCatalog.getOrThrow().totalSyncedCount > 0) {
-                                val cat = fallbackCatalog.getOrThrow()
-                                dao.updateServer(
-                                    server.copy(
-                                        id = serverId,
-                                        serverUrl = xtreamPair.first,
-                                        username = xtreamPair.second,
-                                        password = xtreamPair.third,
-                                        expDateMs = cat.expDateMs,
-                                        accountStatus = cat.accountStatus,
-                                        lastSyncedAt = System.currentTimeMillis(),
-                                    )
-                                )
-                                onFastBatchReady?.invoke()
-                                return@withContext Result.success(cat.totalSyncedCount)
-                            }
-                        }
                         streamResult.exceptionOrNull()?.let { throw it }
                     }
                 }
@@ -867,12 +888,6 @@ class PlexoRepository(private val context: Context) {
                     )
                 }
 
-                if (parsedEpisodes.isNotEmpty()) {
-                    dao.clearEpisodesForServer(serverId)
-                    parsedEpisodes.chunked(500).forEach { epChunk ->
-                        dao.insertEpisodes(epChunk)
-                    }
-                }
                 if (hasExistingCache && syncedIds.size >= (previousIds.size / 2)) {
                     val staleIds = previousIds.filter { it !in syncedIds }
                     if (staleIds.isNotEmpty()) {

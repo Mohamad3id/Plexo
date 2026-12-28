@@ -1275,9 +1275,16 @@ fun LoginScreen(
 
                                             OutlinedTextField(
                                                 value = manualServerUrl,
-                                                onValueChange = {
+                                                onValueChange = { input ->
                                                     onClearError()
-                                                    manualServerUrl = it
+                                                    val parsed = com.example.data.network.XtreamClient.parseXtreamFromM3uUrl(input)
+                                                    if (parsed != null) {
+                                                        manualServerUrl = parsed.first
+                                                        manualUsername = parsed.second
+                                                        manualPassword = parsed.third
+                                                    } else {
+                                                        manualServerUrl = input
+                                                    }
                                                 },
                                                 label = { Text(strings.serverUrlHint) },
                                                 singleLine = true,

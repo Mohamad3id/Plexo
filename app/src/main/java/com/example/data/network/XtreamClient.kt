@@ -257,6 +257,14 @@ class XtreamClient {
 
     private fun normalizeBaseUrl(rawUrl: String): String {
         val trimmed = normalizeM3uUrl(rawUrl).trimEnd('/')
+        if (trimmed.isEmpty()) return ""
+        val parsedXtream = parseXtreamFromM3uUrl(trimmed)
+        if (parsedXtream != null) return parsedXtream.first.trimEnd('/')
+        val lower = trimmed.lowercase(Locale.ROOT)
+        for (suffix in listOf("/get.php", "/player_api.php", "/panel_api.php", "/xmltv.php")) {
+            val idx = lower.indexOf(suffix)
+            if (idx > 0) return trimmed.substring(0, idx).trimEnd('/')
+        }
         return trimmed
     }
 
@@ -556,6 +564,9 @@ class XtreamClient {
                                 ) {
                                     sawCloudflareOrHtml = true
                                 }
+                            } else if (resp.code == 401 || resp.code == 404) {
+                                // Definitive auth/not-found errors won't succeed with other user agents
+                                break
                             }
                             return@use
                         }
@@ -652,7 +663,7 @@ class XtreamClient {
         onBatchReady: (suspend (MediaType, List<MediaItemEntity>) -> Unit)? = null,
     ): Result<XtreamCatalogResult> = withContext(Dispatchers.IO) {
         try {
-            val baseUrl = normalizeBaseUrl(rawServerUrl)
+            var baseUrl = normalizeBaseUrl(rawServerUrl)
             val encUser = encodeParam(username)
             val encPass = encodeParam(password)
             val cacheKey = authCacheKey(baseUrl, username, password)
@@ -660,7 +671,13 @@ class XtreamClient {
             val authJson = if (cached != null && System.currentTimeMillis() - cached.first <= 90_000L) {
                 cached.second
             } else {
-                getJsonObject("$baseUrl/player_api.php?username=$encUser&password=$encPass")
+                val resolved = getAuthJsonWithFallback(baseUrl, encUser, encPass)
+                if (resolved != null) {
+                    baseUrl = resolved.first
+                    resolved.second
+                } else {
+                    null
+                }
             } ?: return@withContext Result.failure(IllegalStateException("Invalid server response"))
 
             val userInfo = authJson.optJSONObject("user_info")
@@ -670,7 +687,7 @@ class XtreamClient {
             if (authVal == 0 || !status.equals("Active", ignoreCase = true)) {
                 return@withContext Result.failure(IllegalStateException("Invalid credentials or inactive account"))
             }
-            recentAuthCache[cacheKey] = System.currentTimeMillis() to authJson
+            recentAuthCache[authCacheKey(baseUrl, username, password)] = System.currentTimeMillis() to authJson
 
             val pathUser = encodePathSegment(username)
             val pathPass = encodePathSegment(password)
@@ -1803,6 +1820,43 @@ class XtreamClient {
             if (id.isNotBlank() && name.isNotBlank()) map[id] = name
         }
         return map
+    }
+
+    private fun getAuthJsonWithFallback(
+        initialBaseUrl: String,
+        encUser: String,
+        encPass: String,
+    ): Pair<String, JSONObject>? {
+        val baseCandidates = buildList {
+            add(initialBaseUrl)
+            if (initialBaseUrl.startsWith("http://") && !initialBaseUrl.substringAfter("http://").contains(":")) {
+                add("https://" + initialBaseUrl.removePrefix("http://"))
+            }
+        }
+        val userAgents = (listOf(IPTV_USER_AGENT) + M3U_USER_AGENTS).distinct()
+        for (candidateBase in baseCandidates) {
+            val authUrl = "$candidateBase/player_api.php?username=$encUser&password=$encPass"
+            for (ua in userAgents) {
+                val parsed = runCatching {
+                    val req = Request.Builder()
+                        .url(authUrl)
+                        .header("User-Agent", ua)
+                        .header("Accept", "application/json,*/*")
+                        .build()
+                    NetworkProtectionManager.clientFor(httpClient).newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) {
+                            if (resp.code == 401 || resp.code == 404) return@use null
+                            return@use null
+                        }
+                        val body = resp.body?.string()?.trim().orEmpty()
+                        if (!body.startsWith("{")) return@use null
+                        JSONObject(body)
+                    }
+                }.getOrNull()
+                if (parsed != null) return candidateBase to parsed
+            }
+        }
+        return null
     }
 
     private fun getJsonObject(url: String): JSONObject? {

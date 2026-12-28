@@ -2830,9 +2830,10 @@ class PlexoViewModel @JvmOverloads constructor(
                 }
                 return@launch
             }
-            val cleanUrl = serverUrl.trim()
-            val cleanUser = username.trim()
-            val cleanPass = password.trim()
+            val parsedFromUrl = com.example.data.network.XtreamClient.parseXtreamFromM3uUrl(serverUrl)
+            val cleanUrl = parsedFromUrl?.first ?: serverUrl.trim()
+            val cleanUser = username.trim().ifBlank { parsedFromUrl?.second.orEmpty() }
+            val cleanPass = password.trim().ifBlank { parsedFromUrl?.third.orEmpty() }
             if (cleanUrl.isBlank() || cleanUser.isBlank() || cleanPass.isBlank()) {
                 _authError.value = if (isAr) {
                     "يرجى إدخال رابط السيرفر واسم المستخدم وكلمة المرور"

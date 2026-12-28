@@ -39,16 +39,7 @@ class PlexoApplication : Application(), ImageLoaderFactory {
     private fun installCrashRecorder() {
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
-            runCatching {
-                val trace = android.util.Log.getStackTraceString(throwable).take(4_000)
-                getSharedPreferences(CRASH_PREFS_NAME, Context.MODE_PRIVATE)
-                    .edit()
-                    .putLong(KEY_LAST_CRASH_TIME_MS, System.currentTimeMillis())
-                    .putString(KEY_LAST_CRASH_THREAD, thread.name)
-                    .putString(KEY_LAST_CRASH_MESSAGE, throwable.message ?: throwable.javaClass.name)
-                    .putString(KEY_LAST_CRASH_TRACE, trace)
-                    .commit()
-            }
+            recordCrashReport(this, thread.name, throwable)
             previous?.uncaughtException(thread, throwable)
         }
     }
@@ -59,6 +50,20 @@ class PlexoApplication : Application(), ImageLoaderFactory {
         internal const val KEY_LAST_CRASH_THREAD = "last_crash_thread"
         internal const val KEY_LAST_CRASH_MESSAGE = "last_crash_message"
         internal const val KEY_LAST_CRASH_TRACE = "last_crash_trace"
+
+        fun recordCrashReport(context: Context, threadName: String, throwable: Throwable) {
+            runCatching {
+                val ctx = context.applicationContext ?: context
+                val trace = android.util.Log.getStackTraceString(throwable).take(4_000)
+                ctx.getSharedPreferences(CRASH_PREFS_NAME, Context.MODE_PRIVATE)
+                    .edit()
+                    .putLong(KEY_LAST_CRASH_TIME_MS, System.currentTimeMillis())
+                    .putString(KEY_LAST_CRASH_THREAD, threadName)
+                    .putString(KEY_LAST_CRASH_MESSAGE, throwable.message ?: throwable.javaClass.name)
+                    .putString(KEY_LAST_CRASH_TRACE, trace)
+                    .commit()
+            }
+        }
 
         data class CrashReport(
             val timeMs: Long,

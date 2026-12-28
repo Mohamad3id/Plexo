@@ -143,4 +143,56 @@ class ExampleRobolectricTest {
     val result = com.example.data.sync.ControlPanelService.detectNetworkType(context)
     assertTrue(result.isNotBlank())
   }
+
+  @Test
+  fun `both mobile and leanback launchers resolve to main activity cleanly`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val pm = context.packageManager
+
+    val mobileIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+    val mobileMatches = pm.queryIntentActivities(mobileIntent, 0)
+    assertTrue(mobileMatches.any { it.activityInfo.name == MainActivity::class.java.name })
+
+    val leanbackIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER)
+    val leanbackMatches = pm.queryIntentActivities(leanbackIntent, 0)
+    assertTrue(leanbackMatches.any { it.activityInfo.name == MainActivity::class.java.name })
+  }
+
+  @Test
+  fun `main activity handles leanback relaunch and finishAndRemoveTask cleanly`() {
+    val leanbackIntent = Intent(Intent.ACTION_MAIN).apply {
+      addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER)
+    }
+    val firstController = org.robolectric.Robolectric.buildActivity(MainActivity::class.java, leanbackIntent)
+      .create()
+      .start()
+      .resume()
+    val firstLoader = Coil.imageLoader(firstController.get().applicationContext)
+
+    firstController.pause().stop()
+    firstController.newIntent(leanbackIntent).start().resume()
+    firstController.get().finishAndRemoveTask()
+    firstController.pause().stop().destroy()
+
+    val secondController = org.robolectric.Robolectric.buildActivity(MainActivity::class.java, leanbackIntent)
+      .create()
+      .start()
+      .resume()
+    assertSame(firstLoader, Coil.imageLoader(secondController.get().applicationContext))
+    secondController.pause().stop().destroy()
+  }
+
+  @Test
+  fun `recordCrashReport persists throwable details for next launch diagnostics`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    PlexoApplication.clearLastCrashReport(context)
+    PlexoApplication.recordCrashReport(context, "main", IllegalStateException("Launch error test"))
+
+    val report = PlexoApplication.readLastCrashReport(context)
+    assertNotNull(report)
+    assertEquals("main", report?.threadName)
+    assertEquals("Launch error test", report?.message)
+    assertTrue(report?.stackTrace?.contains("IllegalStateException") == true)
+    PlexoApplication.clearLastCrashReport(context)
+  }
 }
