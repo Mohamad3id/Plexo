@@ -197,6 +197,12 @@ enum class PlexoTab(val icon: ImageVector, val testTag: String) {
 }
 
 class MainActivity : ComponentActivity() {
+    internal enum class ExitAction {
+        MOVE_TASK_TO_BACK,
+        FINISH_AND_REMOVE_TASK,
+        FINISH,
+    }
+
     companion object {
         private val coilInitLock = Any()
         @Volatile
@@ -217,6 +223,16 @@ class MainActivity : ComponentActivity() {
                 runCatching { Coil.setImageLoader(loader) }
                 isCoilInitialized = true
             }
+        }
+
+        internal fun resolveExitAction(
+            isTvDevice: Boolean,
+            sdkInt: Int,
+            isTaskRoot: Boolean,
+        ): ExitAction = when {
+            isTaskRoot && (isTvDevice || sdkInt >= Build.VERSION_CODES.S) -> ExitAction.MOVE_TASK_TO_BACK
+            isTaskRoot -> ExitAction.FINISH_AND_REMOVE_TASK
+            else -> ExitAction.FINISH
         }
     }
 
@@ -824,16 +840,26 @@ fun PlexoRootApp(
         viewModel.setAppInForeground(false)
         val act = context.findHostActivity()
         if (act != null && !act.isFinishing && !act.isDestroyed) {
-            // Cleanly finish and remove the root task (never exitProcess/killProcess) so pending
-            // DataStore/Room writes complete safely and Google TV LauncherX drops any stale task
-            // record, guaranteeing a fresh Activity launch on the next app icon tap.
-            if (act.isTaskRoot) {
-                val removed = runCatching { act.finishAndRemoveTask() }.isSuccess
-                if (!removed) {
+            // Move the root task to back on Google TV / Android TV (and Android 12+) instead of
+            // tearing it down with finishAndRemoveTask(). Per Android 12+ task guidelines, keeping
+            // the stopped task intact prevents Google TV LauncherX dead-icon / stale-task failures
+            // on subsequent launches and enables instant warm reopening (never exitProcess/killProcess).
+            when (MainActivity.resolveExitAction(isTvDevice, Build.VERSION.SDK_INT, act.isTaskRoot)) {
+                MainActivity.ExitAction.MOVE_TASK_TO_BACK -> {
+                    val moved = runCatching { act.moveTaskToBack(true) }.getOrDefault(false)
+                    if (!moved) {
+                        runCatching { act.finish() }
+                    }
+                }
+                MainActivity.ExitAction.FINISH_AND_REMOVE_TASK -> {
+                    val removed = runCatching { act.finishAndRemoveTask() }.isSuccess
+                    if (!removed) {
+                        runCatching { act.finish() }
+                    }
+                }
+                MainActivity.ExitAction.FINISH -> {
                     runCatching { act.finish() }
                 }
-            } else {
-                runCatching { act.finish() }
             }
         }
     }

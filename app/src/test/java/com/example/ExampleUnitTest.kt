@@ -3296,6 +3296,79 @@ class ExampleUnitTest {
         val loaded = XtreamClient.sharedCookieJar.loadForRequest(redirectUrl)
         assertTrue(loaded.any { it.name == "cf_session" && it.value == "tok123" })
     }
+
+    @Test
+    fun tvExitPolicy_usesMoveTaskToBackOnTvAndAndroid12Plus() {
+        assertEquals(
+            MainActivity.ExitAction.MOVE_TASK_TO_BACK,
+            MainActivity.resolveExitAction(isTvDevice = true, sdkInt = 28, isTaskRoot = true),
+        )
+        assertEquals(
+            MainActivity.ExitAction.MOVE_TASK_TO_BACK,
+            MainActivity.resolveExitAction(isTvDevice = true, sdkInt = 34, isTaskRoot = true),
+        )
+        assertEquals(
+            MainActivity.ExitAction.MOVE_TASK_TO_BACK,
+            MainActivity.resolveExitAction(isTvDevice = false, sdkInt = 31, isTaskRoot = true),
+        )
+        assertEquals(
+            MainActivity.ExitAction.FINISH_AND_REMOVE_TASK,
+            MainActivity.resolveExitAction(isTvDevice = false, sdkInt = 30, isTaskRoot = true),
+        )
+        assertEquals(
+            MainActivity.ExitAction.FINISH,
+            MainActivity.resolveExitAction(isTvDevice = true, sdkInt = 34, isTaskRoot = false),
+        )
+    }
+
+    @Test
+    fun progressiveCatalogSync_emitsRapidlyThenThrottles() {
+        // Initial ramp from 120 items -> 1620 items emits immediately so Live/Movies/Series populate fast
+        assertTrue(
+            PlexoRepository.shouldEmitProgressiveCatalogUpdate(
+                previousCount = 120,
+                newCount = 1_620,
+                elapsedMs = 150L,
+                delta = 1_500,
+            )
+        )
+        // Small early jump emits immediately too
+        assertTrue(
+            PlexoRepository.shouldEmitProgressiveCatalogUpdate(
+                previousCount = 120,
+                newCount = 600,
+                elapsedMs = 100L,
+                delta = 480,
+            )
+        )
+        // Tiny change or empty does not churn UI
+        assertFalse(
+            PlexoRepository.shouldEmitProgressiveCatalogUpdate(
+                previousCount = 120,
+                newCount = 120,
+                elapsedMs = 5_000L,
+                delta = 0,
+            )
+        )
+        // Large catalog throttles rapid emissions to avoid stalling CPU
+        assertFalse(
+            PlexoRepository.shouldEmitProgressiveCatalogUpdate(
+                previousCount = 12_000,
+                newCount = 14_000,
+                elapsedMs = 600L,
+                delta = 2_000,
+            )
+        )
+        // Large catalog emits smoothly after throttle window with meaningful growth
+        assertTrue(
+            PlexoRepository.shouldEmitProgressiveCatalogUpdate(
+                previousCount = 12_000,
+                newCount = 20_000,
+                elapsedMs = 2_500L,
+                delta = 8_000,
+            )
+        )
+    }
 }
 
 

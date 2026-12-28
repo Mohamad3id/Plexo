@@ -83,8 +83,8 @@ abstract class PlexoDatabase : RoomDatabase() {
                             runCatching {
                                 db.execSQL("PRAGMA synchronous = NORMAL")
                                 db.execSQL("PRAGMA temp_store = MEMORY")
-                                db.execSQL("PRAGMA cache_size = -16384")
-                                db.execSQL("PRAGMA wal_autocheckpoint = 2000")
+                                db.execSQL("PRAGMA cache_size = -24576")
+                                db.execSQL("PRAGMA wal_autocheckpoint = 4000")
                             }
                         }
                     })

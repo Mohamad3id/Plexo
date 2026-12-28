@@ -121,6 +121,8 @@ class PlexoRepository(private val context: Context) {
     @OptIn(ExperimentalCoroutinesApi::class)
     fun observeCatalog(serverId: Long): Flow<List<MediaItem>> = flow {
         var lastMappedEntities: List<MediaItemEntity>? = null
+        var lastMappedCount = 0
+        var lastMappedAtMs = 0L
         combine(
             dao.observeMediaForServer(serverId).conflate(),
             _isBackgroundSyncing,
@@ -128,12 +130,22 @@ class PlexoRepository(private val context: Context) {
             .transformLatest { (list, syncing) ->
                 if (list === lastMappedEntities) return@transformLatest
                 if (syncing && list.isNotEmpty() && lastMappedEntities != null) {
-                    // Avoid redundant full-table reads/mappings while a huge sync is writing;
-                    // the final complete snapshot emits immediately once syncing flips to false.
-                    return@transformLatest
+                    val nowMs = System.currentTimeMillis()
+                    val delta = kotlin.math.abs(list.size - lastMappedCount)
+                    val shouldEmitDuringSync = shouldEmitProgressiveCatalogUpdate(
+                        previousCount = lastMappedCount,
+                        newCount = list.size,
+                        elapsedMs = nowMs - lastMappedAtMs,
+                        delta = delta,
+                    )
+                    if (!shouldEmitDuringSync) {
+                        return@transformLatest
+                    }
                 }
                 val mapped = list.map { it.toDomain() }
                 lastMappedEntities = list
+                lastMappedCount = list.size
+                lastMappedAtMs = System.currentTimeMillis()
                 emit(mapped)
             }
             .flowOn(Dispatchers.Default)
@@ -690,6 +702,9 @@ class PlexoRepository(private val context: Context) {
             val liveCounter = AtomicInteger(0)
             val moviesCounter = AtomicInteger(0)
             val seriesCounter = AtomicInteger(0)
+            val maxLiveProgress = AtomicInteger(0)
+            val maxMoviesProgress = AtomicInteger(0)
+            val maxSeriesProgress = AtomicInteger(0)
             val lastProgressEmitMs = AtomicLong(0L)
             _serverSyncProgress.value = ServerSyncProgress(
                 isSyncing = true,
@@ -698,33 +713,30 @@ class PlexoRepository(private val context: Context) {
                 stageLabelEn = "Connecting to server...",
                 percent = 6,
             )
-            val emitSyncProgress: (MediaType, Int, Int, Int) -> Unit = { batchType, l, m, s ->
-                val totalNow = l + m + s
-                val (pct, stageAr, stageEn) = when (batchType) {
-                    MediaType.LIVE -> Triple(
-                        (6f + (l / 250f).coerceAtMost(32f)).toInt().coerceIn(6, 38),
-                        "1/3 جاري جلب القنوات...",
-                        "1/3 Syncing Live TV...",
-                    )
-                    MediaType.SERIES -> Triple(
-                        (38f + (s / 250f).coerceAtMost(30f)).toInt().coerceIn(38, 68),
-                        "2/3 جاري جلب المسلسلات...",
-                        "2/3 Syncing Series...",
-                    )
-                    MediaType.MOVIE -> Triple(
-                        (68f + (m / 550f).coerceAtMost(30f)).toInt().coerceIn(68, 98),
-                        "3/3 جاري جلب الأفلام...",
-                        "3/3 Syncing Movies...",
-                    )
+            val updateMaxAtomic: (AtomicInteger, Int) -> Int = { target, value ->
+                var cur = target.get()
+                while (value > cur && !target.compareAndSet(cur, value)) {
+                    cur = target.get()
                 }
+                maxOf(cur, value)
+            }
+            val emitSyncProgress: (MediaType, Int, Int, Int) -> Unit = { _, lRaw, mRaw, sRaw ->
+                val l = updateMaxAtomic(maxLiveProgress, lRaw)
+                val m = updateMaxAtomic(maxMoviesProgress, mRaw)
+                val s = updateMaxAtomic(maxSeriesProgress, sRaw)
+                val totalNow = l + m + s
+                val livePct = (l / 320f).coerceAtMost(30f)
+                val seriesPct = (s / 220f).coerceAtMost(30f)
+                val moviesPct = (m / 500f).coerceAtMost(32f)
+                val pct = (6f + livePct + seriesPct + moviesPct).toInt().coerceIn(6, 98)
                 _serverSyncProgress.value = ServerSyncProgress(
                     isSyncing = true,
                     syncedCount = totalNow,
                     liveCount = l,
                     moviesCount = m,
                     seriesCount = s,
-                    stageLabelAr = stageAr,
-                    stageLabelEn = stageEn,
+                    stageLabelAr = "جاري جلب القنوات والمسلسلات والأفلام...",
+                    stageLabelEn = "Syncing Live TV, Series & Movies...",
                     percent = pct,
                 )
             }
@@ -754,14 +766,38 @@ class PlexoRepository(private val context: Context) {
                     } else {
                         dao.appendMediaItemsChunked(batch)
                     }
-                    val l = if (batchType == MediaType.LIVE) liveCounter.addAndGet(batch.size) else liveCounter.get()
-                    val m = if (batchType == MediaType.MOVIE) moviesCounter.addAndGet(batch.size) else moviesCounter.get()
-                    val s = if (batchType == MediaType.SERIES) seriesCounter.addAndGet(batch.size) else seriesCounter.get()
-                    val nowMs = System.currentTimeMillis()
-                    val prevEmit = lastProgressEmitMs.get()
-                    if (prevEmit == 0L || nowMs - prevEmit >= 120L) {
-                        lastProgressEmitMs.set(nowMs)
-                        emitSyncProgress(batchType, l, m, s)
+                    if (batch.firstOrNull()?.type != batch.lastOrNull()?.type ||
+                        batch.any { it.type != batchType.name }
+                    ) {
+                        var lAdd = 0
+                        var mAdd = 0
+                        var sAdd = 0
+                        for (item in batch) {
+                            when (item.type) {
+                                MediaType.MOVIE.name -> mAdd++
+                                MediaType.SERIES.name -> sAdd++
+                                else -> lAdd++
+                            }
+                        }
+                        val l = if (lAdd > 0) liveCounter.addAndGet(lAdd) else liveCounter.get()
+                        val m = if (mAdd > 0) moviesCounter.addAndGet(mAdd) else moviesCounter.get()
+                        val s = if (sAdd > 0) seriesCounter.addAndGet(sAdd) else seriesCounter.get()
+                        val nowMs = System.currentTimeMillis()
+                        val prevEmit = lastProgressEmitMs.get()
+                        if (prevEmit == 0L || nowMs - prevEmit >= 120L) {
+                            lastProgressEmitMs.set(nowMs)
+                            emitSyncProgress(batchType, l, m, s)
+                        }
+                    } else {
+                        val l = if (batchType == MediaType.LIVE) liveCounter.addAndGet(batch.size) else liveCounter.get()
+                        val m = if (batchType == MediaType.MOVIE) moviesCounter.addAndGet(batch.size) else moviesCounter.get()
+                        val s = if (batchType == MediaType.SERIES) seriesCounter.addAndGet(batch.size) else seriesCounter.get()
+                        val nowMs = System.currentTimeMillis()
+                        val prevEmit = lastProgressEmitMs.get()
+                        if (prevEmit == 0L || nowMs - prevEmit >= 120L) {
+                            lastProgressEmitMs.set(nowMs)
+                            emitSyncProgress(batchType, l, m, s)
+                        }
                     }
                     if (!hasExistingCache && signaledFast.compareAndSet(false, true)) {
                         onFastBatchReady?.invoke()
@@ -838,6 +874,7 @@ class PlexoRepository(private val context: Context) {
                         if (apiCatalog.isSuccess && apiCatalog.getOrThrow().totalSyncedCount > 0) {
                             val cat = apiCatalog.getOrThrow()
                             val workingBase = cat.resolvedBaseUrl.ifBlank { xtreamPair.first }
+                            val syncTs = System.currentTimeMillis()
                             dao.updateServer(
                                 server.copy(
                                     id = serverId,
@@ -846,8 +883,28 @@ class PlexoRepository(private val context: Context) {
                                     password = xtreamPair.third,
                                     expDateMs = cat.expDateMs,
                                     accountStatus = cat.accountStatus,
-                                    lastSyncedAt = System.currentTimeMillis(),
+                                    lastSyncedAt = syncTs,
                                 )
+                            )
+                            if (hasExistingCache && syncedIds.size >= (previousIds.size / 2)) {
+                                val staleIds = previousIds.filter { it !in syncedIds }
+                                if (staleIds.isNotEmpty()) {
+                                    dao.deleteMediaItemsByIdsChunked(serverId, staleIds)
+                                }
+                            }
+                            prefs.setLastAutoSyncMs(syncTs)
+                            if (hasExistingCache && newSampleItems.isNotEmpty()) {
+                                emitNewAdditionNotifications(serverId, previousIds, newSampleItems.toList(), isArabic)
+                            }
+                            _serverSyncProgress.value = ServerSyncProgress(
+                                isSyncing = false,
+                                syncedCount = cat.totalSyncedCount,
+                                liveCount = maxLiveProgress.get(),
+                                moviesCount = maxMoviesProgress.get(),
+                                seriesCount = maxSeriesProgress.get(),
+                                stageLabelAr = "اكتمل التحديث",
+                                stageLabelEn = "Sync complete",
+                                percent = 100,
                             )
                             onFastBatchReady?.invoke()
                             return@withContext Result.success(cat.totalSyncedCount)
@@ -908,6 +965,9 @@ class PlexoRepository(private val context: Context) {
                 _serverSyncProgress.value = ServerSyncProgress(
                     isSyncing = false,
                     syncedCount = parsedTotal,
+                    liveCount = maxLiveProgress.get(),
+                    moviesCount = maxMoviesProgress.get(),
+                    seriesCount = maxSeriesProgress.get(),
                     stageLabelAr = "اكتمل التحديث",
                     stageLabelEn = "Sync complete",
                     percent = 100,
@@ -983,6 +1043,9 @@ class PlexoRepository(private val context: Context) {
                 _serverSyncProgress.value = ServerSyncProgress(
                     isSyncing = false,
                     syncedCount = catalog.totalSyncedCount,
+                    liveCount = maxLiveProgress.get(),
+                    moviesCount = maxMoviesProgress.get(),
+                    seriesCount = maxSeriesProgress.get(),
                     stageLabelAr = "اكتمل التحديث",
                     stageLabelEn = "Sync complete",
                     percent = 100,
@@ -1102,6 +1165,9 @@ class PlexoRepository(private val context: Context) {
             _serverSyncProgress.value = ServerSyncProgress(
                 isSyncing = false,
                 syncedCount = catalog.totalSyncedCount,
+                liveCount = maxLiveProgress.get(),
+                moviesCount = maxMoviesProgress.get(),
+                seriesCount = maxSeriesProgress.get(),
                 stageLabelAr = "اكتمل التحديث",
                 stageLabelEn = "Sync complete",
                 percent = 100,
@@ -2136,6 +2202,19 @@ class PlexoRepository(private val context: Context) {
                     else -> false
                 }
             }
+        }
+
+        fun shouldEmitProgressiveCatalogUpdate(
+            previousCount: Int,
+            newCount: Int,
+            elapsedMs: Long,
+            delta: Int,
+        ): Boolean {
+            if (newCount <= 0 || delta <= 0) return false
+            // Rapidly ramp from initial small batch (120) to meaningful catalog (~1500+) so sections populate fast
+            if (previousCount < 2_000 && (newCount >= 1_500 || delta >= 400)) return true
+            // Thereafter, refresh UI smoothly during large syncs without stalling CPU on every batch
+            return elapsedMs >= 2_000L && delta >= 1_500
         }
     }
 }

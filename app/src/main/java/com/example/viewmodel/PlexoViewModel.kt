@@ -715,6 +715,7 @@ class PlexoViewModel @JvmOverloads constructor(
     init {
         viewModelScope.launch {
             runCatching { repository.prefs.ensureDeviceIdentity() }
+            delay(2_500L)
             while (true) {
                 if (!_isAppInForeground.value) {
                     _isAppInForeground.first { it }
@@ -727,7 +728,7 @@ class PlexoViewModel @JvmOverloads constructor(
             _startupProgress.value = 0.28f
             _startupStage.value = 0
             try {
-                val sid = kotlinx.coroutines.withTimeoutOrNull(1_500L) {
+                val sid = kotlinx.coroutines.withTimeoutOrNull(1_200L) {
                     try {
                         repository.prefs.appTheme.first()
                     } catch (ce: CancellationException) {
@@ -748,19 +749,25 @@ class PlexoViewModel @JvmOverloads constructor(
                         null
                     }
                 }
-                delay(if (sid != null) 220L else 420L)
+                delay(if (sid != null) 90L else 160L)
                 _startupProgress.value = 0.78f
                 _startupStage.value = 1
-                delay(if (sid != null) 240L else 520L)
+                delay(if (sid != null) 90L else 160L)
                 _startupProgress.value = 1f
-                delay(160L)
+                delay(70L)
             } finally {
                 _startupProgress.value = 1f
                 _isAppStartupReady.value = true
             }
         }
-        refreshWeatherInfo()
-        checkForAppUpdate(manual = false)
+        viewModelScope.launch {
+            delay(3_000L)
+            refreshWeatherInfo()
+        }
+        viewModelScope.launch {
+            delay(4_500L)
+            checkForAppUpdate(manual = false)
+        }
         viewModelScope.launch {
             runCatching { repository.prefs.ensureNetworkProtectionDefaultOffOnce() }
             repository.prefs.networkProtectionConfig.collect { cfg ->
@@ -775,6 +782,13 @@ class PlexoViewModel @JvmOverloads constructor(
                     val srv = savedServers.value.firstOrNull { it.id == sid }
                     runCatching {
                         repository.ensureServerPresetProfiles(sid, srv?.username.orEmpty(), strings.value.isArabic)
+                    }
+                    // Wait until any active catalog sync finishes so the latency probe never steals
+                    // connection slots on single-connection IPTV panels or slows down initial loading.
+                    delay(1_800L)
+                    if (repository.isBackgroundSyncing.value) {
+                        repository.isBackgroundSyncing.first { !it }
+                        delay(800L)
                     }
                     testActiveServerSpeed()
                 } else {
@@ -2354,7 +2368,10 @@ class PlexoViewModel @JvmOverloads constructor(
             Thread({
                 runCatching { QrSyncManager.stopLanPairingServer(ifGenerationAtMost = lanGen) }
                 runCatching { QrSyncManager.stopAppShareServer(ifGenerationAtMost = shareGen) }
-            }, "plexo-qr-stop").start()
+            }, "plexo-qr-stop").apply {
+                isDaemon = true
+                start()
+            }
         }
     }
 
@@ -3241,7 +3258,10 @@ class PlexoViewModel @JvmOverloads constructor(
             Thread({
                 runCatching { QrSyncManager.stopLanPairingServer(ifGenerationAtMost = lanGen) }
                 runCatching { QrSyncManager.stopAppShareServer(ifGenerationAtMost = shareGen) }
-            }, "plexo-vm-cleanup").start()
+            }, "plexo-vm-cleanup").apply {
+                isDaemon = true
+                start()
+            }
         }
     }
 }

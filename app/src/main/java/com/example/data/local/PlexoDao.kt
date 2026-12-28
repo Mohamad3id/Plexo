@@ -85,7 +85,7 @@ interface PlexoDao {
     @Transaction
     suspend fun replaceServerMedia(serverId: Long, items: List<MediaItemEntity>) {
         clearMediaForServer(serverId)
-        items.chunked(5000).forEach { chunk ->
+        items.chunked(10_000).forEach { chunk ->
             insertMediaItems(chunk)
         }
     }
@@ -93,7 +93,7 @@ interface PlexoDao {
     @Transaction
     suspend fun appendMediaItemsChunked(items: List<MediaItemEntity>) {
         if (items.isEmpty()) return
-        items.chunked(5000).forEach { chunk ->
+        items.chunked(10_000).forEach { chunk ->
             insertMediaItems(chunk)
         }
     }
@@ -101,7 +101,7 @@ interface PlexoDao {
     @Transaction
     suspend fun appendNewMediaItemsChunked(items: List<MediaItemEntity>) {
         if (items.isEmpty()) return
-        items.chunked(5000).forEach { chunk ->
+        items.chunked(10_000).forEach { chunk ->
             insertNewMediaItems(chunk)
         }
     }

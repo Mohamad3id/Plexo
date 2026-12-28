@@ -69,6 +69,7 @@ class XtreamClient {
         private const val IPTV_USER_AGENT = "IPTVSmartersPlayer"
         const val ACTIVATION_CODE_SERVER = "http://amlive.cc:80"
 
+        private val CATEGORY_KEYS = setOf("category_id", "category_name")
         private val LIVE_STREAM_KEYS = setOf(
             "stream_id", "name", "category_id", "stream_icon", "direct_source", "added",
         )
@@ -515,12 +516,24 @@ class XtreamClient {
         if (rawServerUrl.isBlank() || username.isBlank()) return@withContext null
         try {
             val baseUrl = normalizeBaseUrl(rawServerUrl)
-            val json = getJsonObject("$baseUrl/player_api.php?username=${encodeParam(username)}&password=${encodeParam(password)}")
-                ?: return@withContext null
+            val url = "$baseUrl/player_api.php?username=${encodeParam(username)}&password=${encodeParam(password)}"
+            val req = Request.Builder()
+                .url(url)
+                .header("User-Agent", IPTV_USER_AGENT)
+                .header("Accept", "application/json,*/*")
+                .build()
+            val body = NetworkProtectionManager.clientFor(probeClient).newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                resp.body?.string()
+            } ?: return@withContext null
+            val json = JSONObject(body)
             val userInfo = json.optJSONObject("user_info") ?: return@withContext null
             val expMs = parseExpDateMs(userInfo.optString("exp_date"))
             val status = userInfo.optString("status").ifBlank {
                 if (userInfo.optInt("auth", 0) == 1) "Active" else "Expired"
+            }
+            if (userInfo.optInt("auth", 0) == 1 && status.equals("Active", ignoreCase = true)) {
+                recentAuthCache[authCacheKey(baseUrl, username, password)] = System.currentTimeMillis() to json
             }
             expMs to status
         } catch (_: Exception) {
@@ -777,7 +790,7 @@ class XtreamClient {
             val serverInfo = authJson.optJSONObject("server_info")
             val serverTitle = serverInfo?.optString("url")?.takeIf { it.isNotBlank() } ?: baseUrl
 
-            val batchFlushSize = if (hasExistingCache) 10000 else 5000
+            val batchFlushSize = if (hasExistingCache) 10_000 else 8_000
             val liveProgress = java.util.concurrent.atomic.AtomicInteger(0)
             val vodProgress = java.util.concurrent.atomic.AtomicInteger(0)
             val seriesProgress = java.util.concurrent.atomic.AtomicInteger(0)
@@ -797,7 +810,7 @@ class XtreamClient {
                 }
             }
 
-            val pendingFlushChannel = kotlinx.coroutines.channels.Channel<Pair<MediaType, List<MediaItemEntity>>>(capacity = 64)
+            val pendingFlushChannel = kotlinx.coroutines.channels.Channel<Pair<MediaType, List<MediaItemEntity>>>(capacity = 96)
             val items = coroutineScope {
                 val collectorJob = launch(Dispatchers.IO) {
                     for ((batchType, batchItems) in pendingFlushChannel) {
@@ -807,7 +820,8 @@ class XtreamClient {
                     }
                 }
 
-                // Fetch all 3 small category maps in parallel first for maximum speed
+                // Start all 3 category maps in parallel; each stream starts immediately after
+                // its OWN category map finishes (no cross-type waterfall blocking Live/Series/Movies).
                 val liveCatsDeferred = async(Dispatchers.IO) {
                     getCategoryMap("$baseUrl/player_api.php?username=$encUser&password=$encPass&action=get_live_categories", workingUa)
                 }
@@ -817,18 +831,16 @@ class XtreamClient {
                 val vodCatsDeferred = async(Dispatchers.IO) {
                     getCategoryMap("$baseUrl/player_api.php?username=$encUser&password=$encPass&action=get_vod_categories", workingUa)
                 }
-                val liveCats = liveCatsDeferred.await()
-                val seriesCats = seriesCatsDeferred.await()
-                val vodCats = vodCatsDeferred.await()
 
                 val lastStreamHttpError = java.util.concurrent.atomic.AtomicReference<Int?>(null)
 
                 // Fetch Live, Series, and Movies concurrently so large servers sync ~2.5-3x faster
                 val liveDeferred = async(Dispatchers.IO) {
+                    val liveCats = liveCatsDeferred.await()
                     reportProgress(MediaType.LIVE, 0, force = true)
                     val catRankMap = liveCats.keys.withIndex().associate { it.value to it.index }
-                    val chunk = ArrayList<MediaItemEntity>(if (hasExistingCache) 512 else 300)
-                    var emittedInitial = hasExistingCache
+                    val chunk = ArrayList<MediaItemEntity>(if (hasExistingCache) 1024 else 300)
+                    var flushStage = if (hasExistingCache) 2 else 0
                     var totalCount = 0
                     var rawIndex = 0
                     val code = streamJsonArrayObjects(
@@ -884,9 +896,13 @@ class XtreamClient {
                         )
                         totalCount++
                         if ((totalCount and 127) == 0) reportProgress(MediaType.LIVE, totalCount)
-                        val threshold = if (!emittedInitial) 120 else batchFlushSize
+                        val threshold = when (flushStage) {
+                            0 -> 120
+                            1 -> 1_500
+                            else -> batchFlushSize
+                        }
                         if (chunk.size >= threshold) {
-                            emittedInitial = true
+                            if (flushStage < 2) flushStage++
                             val batch = chunk.toList()
                             if (!pendingFlushChannel.trySend(MediaType.LIVE to batch).isSuccess) {
                                 kotlinx.coroutines.runBlocking { pendingFlushChannel.send(MediaType.LIVE to batch) }
@@ -904,10 +920,11 @@ class XtreamClient {
                 }
 
                 val seriesDeferred = async(Dispatchers.IO) {
+                    val seriesCats = seriesCatsDeferred.await()
                     reportProgress(MediaType.SERIES, 0, force = true)
                     val catRankMap = seriesCats.keys.withIndex().associate { it.value to it.index }
-                    val chunk = ArrayList<MediaItemEntity>(if (hasExistingCache) 512 else 300)
-                    var emittedInitial = hasExistingCache
+                    val chunk = ArrayList<MediaItemEntity>(if (hasExistingCache) 1024 else 300)
+                    var flushStage = if (hasExistingCache) 2 else 0
                     var totalCount = 0
                     var rawIndex = 0
                     val code = streamJsonArrayObjects(
@@ -969,9 +986,13 @@ class XtreamClient {
                         )
                         totalCount++
                         if ((totalCount and 127) == 0) reportProgress(MediaType.SERIES, totalCount)
-                        val threshold = if (!emittedInitial) 120 else batchFlushSize
+                        val threshold = when (flushStage) {
+                            0 -> 120
+                            1 -> 1_500
+                            else -> batchFlushSize
+                        }
                         if (chunk.size >= threshold) {
-                            emittedInitial = true
+                            if (flushStage < 2) flushStage++
                             val batch = chunk.toList()
                             if (!pendingFlushChannel.trySend(MediaType.SERIES to batch).isSuccess) {
                                 kotlinx.coroutines.runBlocking { pendingFlushChannel.send(MediaType.SERIES to batch) }
@@ -989,10 +1010,11 @@ class XtreamClient {
                 }
 
                 val vodDeferred = async(Dispatchers.IO) {
+                    val vodCats = vodCatsDeferred.await()
                     reportProgress(MediaType.MOVIE, 0, force = true)
                     val catRankMap = vodCats.keys.withIndex().associate { it.value to it.index }
-                    val chunk = ArrayList<MediaItemEntity>(if (hasExistingCache) 512 else 300)
-                    var emittedInitial = hasExistingCache
+                    val chunk = ArrayList<MediaItemEntity>(if (hasExistingCache) 1024 else 300)
+                    var flushStage = if (hasExistingCache) 2 else 0
                     var totalCount = 0
                     var rawIndex = 0
                     val code = streamJsonArrayObjects(
@@ -1067,9 +1089,13 @@ class XtreamClient {
                         )
                         totalCount++
                         if ((totalCount and 127) == 0) reportProgress(MediaType.MOVIE, totalCount)
-                        val threshold = if (!emittedInitial) 120 else batchFlushSize
+                        val threshold = when (flushStage) {
+                            0 -> 120
+                            1 -> 1_500
+                            else -> batchFlushSize
+                        }
                         if (chunk.size >= threshold) {
-                            emittedInitial = true
+                            if (flushStage < 2) flushStage++
                             val batch = chunk.toList()
                             if (!pendingFlushChannel.trySend(MediaType.MOVIE to batch).isSuccess) {
                                 kotlinx.coroutines.runBlocking { pendingFlushChannel.send(MediaType.MOVIE to batch) }
@@ -1127,56 +1153,71 @@ class XtreamClient {
             M3U_USER_AGENTS.firstOrNull { it != preferredUserAgent }?.let { add(it) }
         }
         var lastHttpCode: Int? = null
-        for (ua in agentsToTry) {
+        for ((attemptIdx, ua) in agentsToTry.withIndex()) {
             val req = Request.Builder()
                 .url(url)
                 .header("User-Agent", ua)
                 .header("Accept", "application/json,*/*")
                 .build()
-            NetworkProtectionManager.clientFor(httpClient).newCall(req).execute().use { resp ->
-                lastHttpCode = resp.code
-                if (!resp.isSuccessful) {
-                    if (resp.code == 403 || resp.code == 429 || resp.code == 503) {
-                        return@use
-                    }
-                    return lastHttpCode
-                }
-                val body = resp.body ?: return lastHttpCode
-                try {
-                    JsonReader(BufferedReader(body.charStream(), 256 * 1024)).use { reader ->
-                        reader.isLenient = true
-                        if (reader.peek() != JsonToken.BEGIN_ARRAY) return lastHttpCode
-                        reader.beginArray()
-                        val row = HashMap<String, String>(allowedKeys?.size ?: 24)
-                        while (reader.hasNext()) {
-                            if (reader.peek() != JsonToken.BEGIN_OBJECT) {
-                                reader.skipValue()
-                                continue
+            try {
+                NetworkProtectionManager.clientFor(httpClient).newCall(req).execute().use { resp ->
+                    lastHttpCode = resp.code
+                    if (!resp.isSuccessful) {
+                        if (resp.code == 403 || resp.code == 429 || resp.code == 503) {
+                            if ((resp.code == 429 || resp.code == 503) && attemptIdx + 1 < agentsToTry.size) {
+                                runCatching { Thread.sleep(350L) }
                             }
-                            row.clear()
-                            reader.beginObject()
+                            return@use
+                        }
+                        return lastHttpCode
+                    }
+                    val body = resp.body ?: return lastHttpCode
+                    var parsedAny = false
+                    try {
+                        JsonReader(BufferedReader(body.charStream(), 256 * 1024)).use { reader ->
+                            reader.isLenient = true
+                            if (reader.peek() != JsonToken.BEGIN_ARRAY) return lastHttpCode
+                            reader.beginArray()
+                            val row = HashMap<String, String>(allowedKeys?.size ?: 24)
                             while (reader.hasNext()) {
-                                val key = reader.nextName()
-                                if (allowedKeys != null && key !in allowedKeys) {
+                                if (reader.peek() != JsonToken.BEGIN_OBJECT) {
                                     reader.skipValue()
                                     continue
                                 }
-                                when (reader.peek()) {
-                                    JsonToken.STRING, JsonToken.NUMBER -> row[key] = reader.nextString()
-                                    JsonToken.BOOLEAN -> row[key] = reader.nextBoolean().toString()
-                                    JsonToken.NULL -> reader.nextNull()
-                                    else -> reader.skipValue()
+                                row.clear()
+                                reader.beginObject()
+                                while (reader.hasNext()) {
+                                    val key = reader.nextName()
+                                    if (allowedKeys != null && key !in allowedKeys) {
+                                        reader.skipValue()
+                                        continue
+                                    }
+                                    when (reader.peek()) {
+                                        JsonToken.STRING, JsonToken.NUMBER -> row[key] = reader.nextString()
+                                        JsonToken.BOOLEAN -> row[key] = reader.nextBoolean().toString()
+                                        JsonToken.NULL -> reader.nextNull()
+                                        else -> reader.skipValue()
+                                    }
                                 }
+                                reader.endObject()
+                                parsedAny = true
+                                onObject(row)
                             }
-                            reader.endObject()
-                            onObject(row)
+                            reader.endArray()
                         }
-                        reader.endArray()
+                        return lastHttpCode
+                    } catch (_: java.io.IOException) {
+                        if (parsedAny || attemptIdx + 1 >= agentsToTry.size) return lastHttpCode
+                        runCatching { Thread.sleep(250L) }
+                    } catch (_: Exception) {
+                        return lastHttpCode
                     }
-                    return lastHttpCode
-                } catch (_: Exception) {
-                    return lastHttpCode
                 }
+            } catch (_: java.io.IOException) {
+                if (attemptIdx + 1 >= agentsToTry.size) return lastHttpCode
+                runCatching { Thread.sleep(250L) }
+            } catch (_: Exception) {
+                return lastHttpCode
             }
         }
         return lastHttpCode
@@ -1927,7 +1968,7 @@ class XtreamClient {
 
     private fun getCategoryMap(url: String, preferredUserAgent: String = IPTV_USER_AGENT): Map<String, String> {
         val map = LinkedHashMap<String, String>()
-        streamJsonArrayObjects(url, preferredUserAgent = preferredUserAgent) { fields ->
+        streamJsonArrayObjects(url, allowedKeys = CATEGORY_KEYS, preferredUserAgent = preferredUserAgent) { fields ->
             val id = fields["category_id"].orEmpty()
             val name = fields["category_name"].orEmpty()
             if (id.isNotBlank() && name.isNotBlank()) map[id] = name

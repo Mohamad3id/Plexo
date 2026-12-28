@@ -48,7 +48,19 @@ object MediaGroupingUtils {
         return false
     }
 
+    private fun hasQualityHintChar(s: String): Boolean {
+        for (i in 0 until s.length) {
+            when (s[i]) {
+                'k', 'K', 'h', 'H', 's', 'S', 'p', 'P', '2', '3', '4', '7', '8', '0' -> return true
+            }
+        }
+        return false
+    }
+
     fun extractQuality(title: String, category: String = ""): String {
+        if (!hasQualityHintChar(title) && (category.isEmpty() || !hasQualityHintChar(category))) {
+            return ""
+        }
         val combined = if (category.isEmpty()) title else "$title $category"
         val lower = combined.lowercase(Locale.ROOT)
         if (!lower.contains('k') && !lower.contains("hd") && !lower.contains("sd") &&
@@ -272,11 +284,19 @@ object MediaGroupingUtils {
         }
     }
 
+    private val groupKeyScratch = object : ThreadLocal<Pair<StringBuilder, StringBuilder>>() {
+        override fun initialValue(): Pair<StringBuilder, StringBuilder> =
+            StringBuilder(64) to StringBuilder(24)
+    }
+
     fun normalizeGroupKey(title: String): String {
         val len = title.length
         if (len == 0) return ""
-        val out = StringBuilder(len)
-        val token = StringBuilder(16)
+        val scratch = groupKeyScratch.get()!!
+        val out = scratch.first
+        val token = scratch.second
+        out.setLength(0)
+        token.setLength(0)
         var bracketDepth = 0
         var parenDepth = 0
 
@@ -421,7 +441,7 @@ object M3uParser {
     ): M3uParseResult {
         val allResults = if (onBatchReady == null) mutableListOf<MediaItemEntity>() else null
         val chunk = if (onBatchReady != null) ArrayList<MediaItemEntity>(300) else null
-        val emittedInitial = booleanArrayOf(false)
+        var flushStage = 0
 
         val seriesParents = LinkedHashMap<String, MediaItemEntity>()
         val seriesEpisodes = ArrayList<EpisodeEntity>(if (onEpisodeBatchReady != null) 1024 else 256)
@@ -440,9 +460,13 @@ object M3uParser {
                 allResults.add(item)
             } else if (chunk != null && onBatchReady != null) {
                 chunk.add(item)
-                val threshold = if (!emittedInitial[0]) 250 else 7000
+                val threshold = when (flushStage) {
+                    0 -> 120
+                    1 -> 1_500
+                    else -> 8_000
+                }
                 if (chunk.size >= threshold) {
-                    emittedInitial[0] = true
+                    if (flushStage < 2) flushStage++
                     onBatchReady(chunk.toList())
                     chunk.clear()
                 }
