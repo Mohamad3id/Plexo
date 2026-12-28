@@ -201,8 +201,8 @@ enum class PlexoTab(val icon: ImageVector, val testTag: String) {
 
 class MainActivity : ComponentActivity() {
     internal enum class ExitAction {
-        MOVE_TASK_TO_BACK,
         FINISH_AND_REMOVE_TASK,
+        FINISH_AFFINITY,
         FINISH,
     }
 
@@ -232,10 +232,10 @@ class MainActivity : ComponentActivity() {
             isTvDevice: Boolean,
             sdkInt: Int,
             isTaskRoot: Boolean,
-        ): ExitAction = when {
-            isTaskRoot && (isTvDevice || sdkInt >= Build.VERSION_CODES.S) -> ExitAction.MOVE_TASK_TO_BACK
-            isTaskRoot -> ExitAction.FINISH_AND_REMOVE_TASK
-            else -> ExitAction.FINISH
+        ): ExitAction = if (isTaskRoot) {
+            ExitAction.FINISH_AND_REMOVE_TASK
+        } else {
+            ExitAction.FINISH_AFFINITY
         }
 
         internal fun shouldWakeForegroundOnNewIntent(
@@ -326,16 +326,20 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        val finishing = isFinishing
         isPlayerActiveFlag = false
         isInPipMode = false
         isExplicitlyExiting = false
+        if (finishing) {
+            runCatching { activeViewModelRef?.get()?.prepareForAppExit() }
+        }
         activeViewModelRef = null
         super.onDestroy()
     }
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        val aggressive = level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
+        val aggressive = level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
             level >= ComponentCallbacks2.TRIM_MEMORY_MODERATE
         runCatching {
             val cache = Coil.imageLoader(applicationContext).memoryCache
@@ -869,27 +873,24 @@ fun PlexoRootApp(
         showScreenCastSheet = false
         isScreensaverActive = false
         manualScreensaverPreview = false
-        viewModel.closePlayer()
-        viewModel.stopQrPairing()
-        viewModel.setAppInForeground(false)
+        viewModel.prepareForAppExit()
+        runCatching { Coil.imageLoader(context.applicationContext).memoryCache?.clear() }
         val act = context.findHostActivity()
         if (act != null && !act.isFinishing && !act.isDestroyed) {
             runCatching { act.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
-            // Move the root task to back on Google TV / Android TV (and Android 12+) instead of
-            // tearing it down with finishAndRemoveTask(). Combined with launchMode="singleTask",
-            // this keeps the launcher task intact for instant, reliable reopening (never exitProcess).
+            // Always finish and remove the task on explicit exit so the app closes completely
+            // instead of lingering in the background (which breaks relaunching on Google TV).
             when (MainActivity.resolveExitAction(isTvDevice, Build.VERSION.SDK_INT, act.isTaskRoot)) {
-                MainActivity.ExitAction.MOVE_TASK_TO_BACK -> {
-                    val moved = runCatching { act.moveTaskToBack(true) }.getOrDefault(false)
-                    if (!moved) {
-                        runCatching { act.finish() }
-                    }
-                }
                 MainActivity.ExitAction.FINISH_AND_REMOVE_TASK -> {
                     val removed = runCatching { act.finishAndRemoveTask() }.isSuccess
                     if (!removed) {
-                        runCatching { act.finish() }
+                        val aff = runCatching { act.finishAffinity() }.isSuccess
+                        if (!aff) runCatching { act.finish() }
                     }
+                }
+                MainActivity.ExitAction.FINISH_AFFINITY -> {
+                    val aff = runCatching { act.finishAffinity() }.isSuccess
+                    if (!aff) runCatching { act.finish() }
                 }
                 MainActivity.ExitAction.FINISH -> {
                     runCatching { act.finish() }
@@ -2681,12 +2682,18 @@ fun PlexoRootApp(
                                 ).show()
                             }
                         },
+                        colors = ButtonDefaults.textButtonColors(
+                            contentColor = Color(0xFF7CE8FF),
+                        ),
                         modifier = Modifier
                             .heightIn(min = 48.dp)
                             .tvFocusHighlight(RoundedCornerShape(10.dp))
                             .testTag("crash_report_copy_button"),
                     ) {
-                        Text(if (strings.isArabic) "نسخ التقرير" else "Copy Report")
+                        Text(
+                            text = if (strings.isArabic) "نسخ التقرير" else "Copy Report",
+                            fontWeight = FontWeight.SemiBold,
+                        )
                     }
                 },
                 confirmButton = {
@@ -2695,12 +2702,20 @@ fun PlexoRootApp(
                             PlexoApplication.clearLastCrashReport(context)
                             lastCrashReport = null
                         },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = PlexoCrimson,
+                            contentColor = Color.White,
+                        ),
                         modifier = Modifier
                             .heightIn(min = 48.dp)
                             .tvFocusHighlight(RoundedCornerShape(10.dp))
                             .testTag("crash_report_dismiss_button"),
                     ) {
-                        Text(if (strings.isArabic) "حسناً" else "Dismiss")
+                        Text(
+                            text = if (strings.isArabic) "حسناً" else "Dismiss",
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                        )
                     }
                 },
             )

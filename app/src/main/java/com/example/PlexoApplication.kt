@@ -114,9 +114,36 @@ class PlexoApplication : Application(), ImageLoaderFactory {
             }
         }
 
+        @Volatile
+        private var sharedCoilHttpClient: okhttp3.OkHttpClient? = null
+
+        private fun getOrCreateCoilHttpClient(context: Context): okhttp3.OkHttpClient {
+            sharedCoilHttpClient?.let { return it }
+            return synchronized(this) {
+                sharedCoilHttpClient?.let { return it }
+                val memCfg = DeviceMemoryProfile.of(context)
+                val maxReqs = if (memCfg.preferRgb565) 12 else 20
+                val client = okhttp3.OkHttpClient.Builder()
+                    .dispatcher(okhttp3.Dispatcher().apply {
+                        maxRequests = maxReqs
+                        maxRequestsPerHost = 6
+                    })
+                    .connectionPool(okhttp3.ConnectionPool(8, 3, java.util.concurrent.TimeUnit.MINUTES))
+                    .connectTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
+                    .readTimeout(12, java.util.concurrent.TimeUnit.SECONDS)
+                    .followRedirects(true)
+                    .followSslRedirects(true)
+                    .retryOnConnectionFailure(true)
+                    .build()
+                sharedCoilHttpClient = client
+                client
+            }
+        }
+
         internal fun buildSafeImageLoader(context: Context): ImageLoader {
             val ctx = context.applicationContext ?: context
             val memCfg = DeviceMemoryProfile.of(ctx)
+            val coilClient = runCatching { getOrCreateCoilHttpClient(ctx) }.getOrNull()
             val diskCache = runCatching {
                 DiskCache.Builder()
                     .directory(ctx.cacheDir.resolve("plexo_image_cache"))
@@ -126,6 +153,9 @@ class PlexoApplication : Application(), ImageLoaderFactory {
 
             return runCatching {
                 ImageLoader.Builder(ctx)
+                    .apply {
+                        if (coilClient != null) okHttpClient(coilClient)
+                    }
                     .memoryCache {
                         MemoryCache.Builder(ctx)
                             .maxSizePercent(memCfg.coilMemoryPercent)
@@ -140,6 +170,9 @@ class PlexoApplication : Application(), ImageLoaderFactory {
                     .build()
             }.getOrElse {
                 ImageLoader.Builder(ctx)
+                    .apply {
+                        if (coilClient != null) okHttpClient(coilClient)
+                    }
                     .memoryCache {
                         MemoryCache.Builder(ctx)
                             .maxSizePercent(memCfg.coilMemoryPercent)

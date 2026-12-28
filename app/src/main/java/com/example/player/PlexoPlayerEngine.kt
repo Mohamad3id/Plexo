@@ -199,7 +199,7 @@ object PlexoPlayerFactory {
                     else -> 9 * 1024 * 1024
                 },
                 maxRetryCount = 8,
-                liveTargetOffsetMs = 4_000L,
+                liveTargetOffsetMs = 3_000L,
                 connectTimeoutSec = 5L,
                 readTimeoutSec = 24L,
                 maxRequests = if (isHighRam) 28 else if (isMidRam) 16 else 8,
@@ -233,7 +233,7 @@ object PlexoPlayerFactory {
                     else -> 7 * 1024 * 1024
                 },
                 maxRetryCount = 4,
-                liveTargetOffsetMs = 4_500L,
+                liveTargetOffsetMs = 3_500L,
                 connectTimeoutSec = 5L,
                 readTimeoutSec = 20L,
                 maxRequests = if (isLowRam) 8 else 28,
@@ -309,7 +309,6 @@ object PlexoPlayerFactory {
             .dispatcher(sharedDispatcher)
             .connectionPool(sharedConnectionPool)
             .writeTimeout(20, TimeUnit.SECONDS)
-            .pingInterval(20, TimeUnit.SECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
             .retryOnConnectionFailure(true)
@@ -357,14 +356,14 @@ object PlexoPlayerFactory {
             context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
         }.getOrNull()
         val isLowRamPreview = amPreview?.isLowRamDevice == true || (amPreview?.memoryClass ?: 256) <= 192
-        val spec = if (isPreview) {
-            rawSpec.copy(
+        val spec = when {
+            isPreview -> rawSpec.copy(
                 ultra4kMode = false,
-                minBufferMs = if (isLowRamPreview) 5_000 else 7_500,
-                maxBufferMs = if (isLowRamPreview) 14_000 else 20_000,
-                playbackBufferMs = 600,
-                rebufferBufferMs = 2_000,
-                backBufferMs = if (isLowRamPreview) 1_000 else 2_000,
+                minBufferMs = if (isLowRamPreview) 4_000 else 6_000,
+                maxBufferMs = if (isLowRamPreview) 12_000 else 18_000,
+                playbackBufferMs = 350,
+                rebufferBufferMs = 1_400,
+                backBufferMs = if (isLowRamPreview) 1_000 else 1_500,
                 targetBufferBytes = if (isLowRamPreview) 6 * 1024 * 1024 else 10 * 1024 * 1024,
                 maxRetryCount = 2,
                 connectTimeoutSec = 5L,
@@ -372,8 +371,12 @@ object PlexoPlayerFactory {
                 maxRequests = if (isLowRamPreview) 6 else 12,
                 maxRequestsPerHost = if (isLowRamPreview) 2 else 4,
             )
-        } else {
-            rawSpec
+            isLive -> rawSpec.copy(
+                playbackBufferMs = 400,
+                rebufferBufferMs = 1_500,
+                backBufferMs = if (isLowRamPreview) 1_000 else 2_000,
+            )
+            else -> rawSpec
         }
 
         val okHttpClient = com.example.data.network.NetworkProtectionManager.applyTo(

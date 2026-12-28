@@ -96,6 +96,15 @@ object NetworkProtectionManager {
             .build()
     }
 
+    private val baseProbeClient: OkHttpClient by lazy {
+        dohHttpClient.newBuilder()
+            .dns(Dns.SYSTEM)
+            .connectTimeout(7, TimeUnit.SECONDS)
+            .readTimeout(7, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .build()
+    }
+
     /**
      * OkHttp Dns implementation that performs encrypted DoH lookups when enabled,
      * skips LAN/IP literals, caches valid results briefly, fails over across providers,
@@ -384,12 +393,7 @@ object NetworkProtectionManager {
         val vpnActive = isSystemVpnActive(context)
         val startedNs = System.nanoTime()
         try {
-            val probeClient = applyTo(
-                OkHttpClient.Builder()
-                    .connectTimeout(7, TimeUnit.SECONDS)
-                    .readTimeout(7, TimeUnit.SECONDS)
-                    .followRedirects(true)
-            ).build()
+            val probeClient = clientFor(baseProbeClient)
 
             val traceReq = Request.Builder()
                 .url(TRACE_ENDPOINT)

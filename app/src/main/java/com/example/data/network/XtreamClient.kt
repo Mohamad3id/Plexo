@@ -2081,16 +2081,24 @@ class XtreamClient {
         }
     }
 
-    fun trimCaches(aggressive: Boolean) {
+    fun cancelPendingRequests() {
+        runCatching { sharedDispatcher.cancelAll() }
+        runCatching { probeClient.dispatcher.cancelAll() }
+        runCatching { seriesInfoClient.dispatcher.cancelAll() }
+    }
+
+    fun trimCaches(aggressive: Boolean, evictConnections: Boolean = false) {
         val now = System.currentTimeMillis()
         if (aggressive) {
             recentAuthCache.clear()
             recentVodDetailsCache.clear()
             recentSeriesResultCache.clear()
-            runCatching { httpClient.connectionPool.evictAll() }
-            runCatching { m3uHttpClient.connectionPool.evictAll() }
-            runCatching { probeClient.connectionPool.evictAll() }
-            runCatching { seriesInfoClient.connectionPool.evictAll() }
+            if (evictConnections) {
+                runCatching { httpClient.connectionPool.evictAll() }
+                runCatching { m3uHttpClient.connectionPool.evictAll() }
+                runCatching { probeClient.connectionPool.evictAll() }
+                runCatching { seriesInfoClient.connectionPool.evictAll() }
+            }
         } else {
             recentAuthCache.entries.removeIf { now - it.value.first > 120_000L }
             recentVodDetailsCache.entries.removeIf { now - it.value.first > 120_000L }

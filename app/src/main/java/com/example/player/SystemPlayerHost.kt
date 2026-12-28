@@ -346,7 +346,10 @@ class SystemPlaybackHandle(
             Thread({
                 runCatching { oldMp.stop() }
                 runCatching { oldMp.release() }
-            }, "PlexoSysPlayerRelease").start()
+            }, "PlexoSysPlayerRelease").apply {
+                isDaemon = true
+                start()
+            }
         }
     }
 

@@ -2353,9 +2353,14 @@ class PlexoViewModel @JvmOverloads constructor(
         if (!current.isLive) return
         val locked = lockedCategories.value
         val unlocked = _unlockedCategoriesSession.value
-        val baseCatalog = visibleCatalog.value.ifEmpty { catalog.value }
-        val liveChannels = baseCatalog.filter { ch ->
-            ch.type == MediaType.LIVE && (ch.categoryName.trim() !in locked || ch.categoryName.trim() in unlocked)
+        val allLive = liveCatalog.value
+        val liveChannels = if (locked.isEmpty()) {
+            allLive
+        } else {
+            allLive.filter { ch ->
+                val cat = ch.categoryName.trim()
+                cat !in locked || cat in unlocked
+            }
         }
         if (liveChannels.isEmpty()) return
         val idx = liveChannels.indexOfFirst { it.id == current.mediaId }
@@ -3315,9 +3320,24 @@ class PlexoViewModel @JvmOverloads constructor(
         repository.trimMemoryCaches(aggressive)
     }
 
+    fun prepareForAppExit() {
+        _isAppInForeground.value = false
+        _activePlayback.value = null
+        stopQrPairing()
+        modeCatalogCache.clear()
+        epgCacheTimestamps.clear()
+        promoEnrichedIds.clear()
+        repository.prepareForExit()
+    }
+
     override fun onCleared() {
         super.onCleared()
+        _isAppInForeground.value = false
+        _activePlayback.value = null
         modeCatalogCache.clear()
+        epgCacheTimestamps.clear()
+        promoEnrichedIds.clear()
+        repository.prepareForExit()
         val lanGen = QrSyncManager.currentLanServerGen()
         val shareGen = QrSyncManager.currentShareServerGen()
         runCatching {

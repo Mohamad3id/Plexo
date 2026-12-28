@@ -50,6 +50,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -2138,8 +2139,21 @@ class PlexoRepository(private val context: Context) {
         dao.updateEpisodeQuality(mediaId, qualityLabel)
     }
 
-    fun trimMemoryCaches(aggressive: Boolean) {
-        xtreamClient.trimCaches(aggressive)
+    fun prepareForExit() {
+        runCatching { repositoryScope.coroutineContext.cancelChildren() }
+        runCatching {
+            Thread({
+                runCatching { xtreamClient.cancelPendingRequests() }
+                runCatching { trimMemoryCaches(aggressive = true, evictConnections = true) }
+            }, "plexo-repo-exit").apply {
+                isDaemon = true
+                start()
+            }
+        }
+    }
+
+    fun trimMemoryCaches(aggressive: Boolean, evictConnections: Boolean = false) {
+        xtreamClient.trimCaches(aggressive, evictConnections = evictConnections)
         com.example.data.network.ImdbArabicMetadataFetcher.trimCaches(aggressive)
         com.example.data.network.WorldSportsService.trimCaches(aggressive)
         if (aggressive) {

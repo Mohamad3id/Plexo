@@ -589,15 +589,15 @@ fun PlayerScreen(
                 systemHandle.pause()
                 playerError = null
                 isBuffering = true
-                // Close any previous failed/in-flight HTTP stream before waiting or mutating User-Agent
-                // so single-connection IPTV panels release the slot before the next attempt connects.
-                runCatching {
-                    player.playWhenReady = false
-                    player.stop()
-                    player.clearMediaItems()
-                }
                 val delayBeforeAttempt = pendingAttemptDelayMs
                 if (delayBeforeAttempt > 0L) {
+                    // Close the previous failed HTTP stream before waiting so single-connection IPTV
+                    // panels release the slot before the retry connects.
+                    runCatching {
+                        player.playWhenReady = false
+                        player.stop()
+                        player.clearMediaItems()
+                    }
                     pendingAttemptDelayMs = 0L
                     delay(delayBeforeAttempt)
                 }
@@ -906,7 +906,9 @@ fun PlayerScreen(
                 if (polledDur != C.TIME_UNSET && polledDur > 0L) {
                     durationMs = polledDur
                 }
-                telemetry = PlexoPlayerFactory.readTelemetry(player)
+                if (telemetry.resolutionLabel.isBlank() || tick % 3 == 0) {
+                    telemetry = PlexoPlayerFactory.readTelemetry(player)
+                }
                 val actualBuffering = player.playbackState == Player.STATE_BUFFERING && !player.isPlaying
                 if (player.playbackState != Player.STATE_IDLE && playerError == null && isBuffering != actualBuffering) {
                     isBuffering = actualBuffering

@@ -522,13 +522,15 @@ fun LiveTvScreen(
             val attempt = previewAttempts.getOrNull(previewAttemptIndex)
                 ?: return@LaunchedEffect
             // Brief debounce avoids flooding the IPTV server when rapidly pressing CH+/CH-
-            // Stop previous attempt cleanly first so single-connection servers release the slot.
-            runCatching {
-                player.playWhenReady = false
-                player.stop()
-                player.clearMediaItems()
+            val retryDelayMs = previewAttemptDelayMs
+            if (retryDelayMs > 0L) {
+                runCatching {
+                    player.playWhenReady = false
+                    player.stop()
+                    player.clearMediaItems()
+                }
             }
-            val delayMs = previewAttemptDelayMs.coerceAtLeast(90L)
+            val delayMs = retryDelayMs.coerceAtLeast(80L)
             previewAttemptDelayMs = 0L
             kotlinx.coroutines.delay(delayMs)
             runCatching {
@@ -556,6 +558,7 @@ fun LiveTvScreen(
     }
 
     LaunchedEffect(filtered, currentChannel?.id) {
+        kotlinx.coroutines.delay(500L)
         val batch = buildList {
             if (currentChannel != null) add(currentChannel)
             addAll(filtered.take(12))

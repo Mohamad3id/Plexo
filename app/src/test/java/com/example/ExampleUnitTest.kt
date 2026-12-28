@@ -3356,17 +3356,17 @@ class ExampleUnitTest {
     }
 
     @Test
-    fun tvExitPolicy_usesMoveTaskToBackOnTvAndAndroid12Plus() {
+    fun explicitExitPolicy_alwaysFinishesAndRemovesTaskOnTvAndMobile() {
         assertEquals(
-            MainActivity.ExitAction.MOVE_TASK_TO_BACK,
+            MainActivity.ExitAction.FINISH_AND_REMOVE_TASK,
             MainActivity.resolveExitAction(isTvDevice = true, sdkInt = 28, isTaskRoot = true),
         )
         assertEquals(
-            MainActivity.ExitAction.MOVE_TASK_TO_BACK,
+            MainActivity.ExitAction.FINISH_AND_REMOVE_TASK,
             MainActivity.resolveExitAction(isTvDevice = true, sdkInt = 34, isTaskRoot = true),
         )
         assertEquals(
-            MainActivity.ExitAction.MOVE_TASK_TO_BACK,
+            MainActivity.ExitAction.FINISH_AND_REMOVE_TASK,
             MainActivity.resolveExitAction(isTvDevice = false, sdkInt = 31, isTaskRoot = true),
         )
         assertEquals(
@@ -3374,7 +3374,7 @@ class ExampleUnitTest {
             MainActivity.resolveExitAction(isTvDevice = false, sdkInt = 30, isTaskRoot = true),
         )
         assertEquals(
-            MainActivity.ExitAction.FINISH,
+            MainActivity.ExitAction.FINISH_AFFINITY,
             MainActivity.resolveExitAction(isTvDevice = true, sdkInt = 34, isTaskRoot = false),
         )
     }
