@@ -762,6 +762,7 @@ class PlexoViewModel @JvmOverloads constructor(
         refreshWeatherInfo()
         checkForAppUpdate(manual = false)
         viewModelScope.launch {
+            runCatching { repository.prefs.ensureNetworkProtectionDefaultOffOnce() }
             repository.prefs.networkProtectionConfig.collect { cfg ->
                 com.example.data.network.NetworkProtectionManager.updateConfig(cfg)
             }

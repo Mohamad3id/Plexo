@@ -467,7 +467,7 @@ enum class ProxyProtocol {
 
 @kotlinx.serialization.Serializable
 data class NetworkProtectionConfig(
-    val mode: AntiBlockMode = AntiBlockMode.DOH_ANTI_BLOCK,
+    val mode: AntiBlockMode = AntiBlockMode.OFF,
     val dohProvider: DohProvider = DohProvider.CLOUDFLARE,
     val proxyProtocol: ProxyProtocol = ProxyProtocol.SOCKS5,
     val proxyHost: String = "",

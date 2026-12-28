@@ -324,6 +324,8 @@ fun PlayerScreen(
     var retryNonce by remember(config.streamUrl, effectiveEngine) { mutableIntStateOf(0) }
     var liveReconnectCount by remember(config.streamUrl, effectiveEngine) { mutableIntStateOf(0) }
     var lastHttpCode by remember(config.streamUrl, effectiveEngine) { mutableStateOf<Int?>(null) }
+    var pendingAttemptDelayMs by remember(config.streamUrl, effectiveEngine) { mutableLongStateOf(0L) }
+    val failedUaCountByUrl = remember(config.streamUrl, effectiveEngine) { mutableMapOf<String, Int>() }
 
     var audioTracks by remember(config.mediaId, config.streamUrl) { mutableStateOf<List<TrackOption>>(emptyList()) }
     var subtitleTracks by remember(config.mediaId, config.streamUrl) { mutableStateOf<List<TrackOption>>(emptyList()) }
@@ -585,6 +587,18 @@ fun PlayerScreen(
                 systemHandle.pause()
                 playerError = null
                 isBuffering = true
+                // Close any previous failed/in-flight HTTP stream before waiting or mutating User-Agent
+                // so single-connection IPTV panels release the slot before the next attempt connects.
+                runCatching {
+                    player.playWhenReady = false
+                    player.stop()
+                    player.clearMediaItems()
+                }
+                val delayBeforeAttempt = pendingAttemptDelayMs
+                if (delayBeforeAttempt > 0L) {
+                    pendingAttemptDelayMs = 0L
+                    delay(delayBeforeAttempt)
+                }
                 runCatching {
                     playerController.setUserAgent(attempt.userAgent)
                     val mediaItem = PlexoPlayerFactory.buildMediaItem(
@@ -603,6 +617,7 @@ fun PlayerScreen(
                     player.playWhenReady = true
                 }.onFailure { err ->
                     if (attemptIndex + 1 < playbackAttempts.size) {
+                        pendingAttemptDelayMs = 250L
                         attemptIndex++
                     } else {
                         playerError = err.localizedMessage ?: "Playback initialization failed"
@@ -750,6 +765,7 @@ fun PlayerScreen(
                 isBuffering = playbackState == Player.STATE_BUFFERING && !player.isPlaying
                 if (playbackState == Player.STATE_READY) {
                     isBuffering = false
+                    failedUaCountByUrl.clear()
                     if (latestConfig.isLive) {
                         liveReconnectCount = 0
                         latestAttempts.getOrNull(latestAttemptIndex)?.let {
@@ -819,13 +835,30 @@ fun PlayerScreen(
                         error.errorCode == PlaybackException.ERROR_CODE_IO_UNSPECIFIED ||
                         error.errorCode == PlaybackException.ERROR_CODE_TIMEOUT ||
                         error.errorCode == PlaybackException.ERROR_CODE_UNSPECIFIED
-                val shouldFallback = (isCodecOrParseFailure || isNetworkOrHttpFailure) &&
-                    (latestAttemptIndex + 1 < latestAttempts.size)
+                val failedUrl = latestAttempts.getOrNull(latestAttemptIndex)?.streamUrl.orEmpty()
+                val failedUaCount = if (failedUrl.isNotEmpty()) {
+                    val updated = (failedUaCountByUrl[failedUrl] ?: 0) + 1
+                    failedUaCountByUrl[failedUrl] = updated
+                    updated
+                } else {
+                    1
+                }
+                val recovery = PlexoPlayerFactory.resolveNextPlaybackRecovery(
+                    attempts = latestAttempts,
+                    currentAttemptIndex = latestAttemptIndex,
+                    httpCode = httpCode,
+                    isLive = latestConfig.isLive,
+                    liveReconnectCount = liveReconnectCount,
+                    isCodecOrParseFailure = isCodecOrParseFailure,
+                    isNetworkOrHttpFailure = isNetworkOrHttpFailure,
+                    failedUaCountForCurrentUrl = failedUaCount,
+                )
 
-                if (shouldFallback) {
+                if (recovery.nextAttemptIndex != null && !recovery.reconnectLoop) {
                     isBuffering = true
                     playerError = null
-                    attemptIndex = latestAttemptIndex + 1
+                    pendingAttemptDelayMs = recovery.delayMs
+                    attemptIndex = recovery.nextAttemptIndex
                 } else if (isCodecOrParseFailure && !autoSwitchedToVlc && latestEngine.usesMedia3()) {
                     autoSwitchedToVlc = true
                     isBuffering = true
@@ -833,11 +866,13 @@ fun PlayerScreen(
                     if (playerEngine != PlayerEngineMode.AUTO) {
                         onSwitchPlayerEngine(PlayerEngineMode.VLC)
                     }
-                } else if (latestConfig.isLive && liveReconnectCount < 3 && isNetworkOrHttpFailure) {
+                } else if (recovery.reconnectLoop && recovery.nextAttemptIndex != null) {
                     liveReconnectCount++
                     isBuffering = true
                     playerError = null
-                    attemptIndex = 0
+                    failedUaCountByUrl.clear()
+                    pendingAttemptDelayMs = recovery.delayMs
+                    attemptIndex = recovery.nextAttemptIndex
                     retryNonce++
                 } else {
                     playerError = PlexoPlayerFactory.formatPlaybackError(
@@ -1387,6 +1422,8 @@ fun PlayerScreen(
                                 playerError = null
                                 attemptIndex = 0
                                 liveReconnectCount = 0
+                                pendingAttemptDelayMs = 0L
+                                failedUaCountByUrl.clear()
                                 retryNonce++
                             },
                             style = AquaStyle.OCEAN,
@@ -1430,6 +1467,9 @@ fun PlayerScreen(
                                     onRefreshServer()
                                     playerError = null
                                     attemptIndex = 0
+                                    liveReconnectCount = 0
+                                    pendingAttemptDelayMs = 0L
+                                    failedUaCountByUrl.clear()
                                     retryNonce++
                                 },
                                 style = AquaStyle.AMBER,

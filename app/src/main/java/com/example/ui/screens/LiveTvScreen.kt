@@ -74,6 +74,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -412,6 +413,8 @@ fun LiveTvScreen(
         else PlexoPlayerFactory.buildPlaybackAttempts(streamUrl = url, isLive = true, isOffline = false)
     }
     var previewAttemptIndex by remember(currentChannel?.id, currentChannel?.streamUrl) { mutableIntStateOf(0) }
+    var previewAttemptDelayMs by remember(currentChannel?.id, currentChannel?.streamUrl) { mutableLongStateOf(0L) }
+    val previewFailedUaCountByUrl = remember(currentChannel?.id, currentChannel?.streamUrl) { mutableMapOf<String, Int>() }
     val latestPreviewAttempts by rememberUpdatedState(previewAttempts)
     val latestPreviewAttemptIndex by rememberUpdatedState(previewAttemptIndex)
 
@@ -434,9 +437,30 @@ fun LiveTvScreen(
         }
         val listener = object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
-                if (latestPreviewAttemptIndex + 1 < latestPreviewAttempts.size) {
+                val httpCode = PlexoPlayerFactory.extractHttpResponseCode(error)
+                val failedUrl = latestPreviewAttempts.getOrNull(latestPreviewAttemptIndex)?.streamUrl.orEmpty()
+                val failedUaCount = if (failedUrl.isNotEmpty()) {
+                    val updated = (previewFailedUaCountByUrl[failedUrl] ?: 0) + 1
+                    previewFailedUaCountByUrl[failedUrl] = updated
+                    updated
+                } else {
+                    1
+                }
+                val recovery = PlexoPlayerFactory.resolveNextPlaybackRecovery(
+                    attempts = latestPreviewAttempts,
+                    currentAttemptIndex = latestPreviewAttemptIndex,
+                    httpCode = httpCode,
+                    isLive = true,
+                    liveReconnectCount = 0,
+                    maxLiveReconnects = 0,
+                    isNetworkOrHttpFailure = true,
+                    failedUaCountForCurrentUrl = failedUaCount,
+                )
+                val nextIdx = recovery.nextAttemptIndex
+                if (nextIdx != null) {
                     previewError = false
-                    previewAttemptIndex = latestPreviewAttemptIndex + 1
+                    previewAttemptDelayMs = recovery.delayMs
+                    previewAttemptIndex = nextIdx
                 } else {
                     previewError = true
                 }
@@ -458,6 +482,7 @@ fun LiveTvScreen(
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_READY) {
                     previewError = false
+                    previewFailedUaCountByUrl.clear()
                     latestPreviewAttempts.getOrNull(latestPreviewAttemptIndex)?.let {
                         PlexoPlayerFactory.rememberLivePlaybackSuccess(it)
                     }
@@ -497,7 +522,15 @@ fun LiveTvScreen(
             val attempt = previewAttempts.getOrNull(previewAttemptIndex)
                 ?: return@LaunchedEffect
             // Brief debounce avoids flooding the IPTV server when rapidly pressing CH+/CH-
-            kotlinx.coroutines.delay(90L)
+            // Stop previous attempt cleanly first so single-connection servers release the slot.
+            runCatching {
+                player.playWhenReady = false
+                player.stop()
+                player.clearMediaItems()
+            }
+            val delayMs = previewAttemptDelayMs.coerceAtLeast(90L)
+            previewAttemptDelayMs = 0L
+            kotlinx.coroutines.delay(delayMs)
             runCatching {
                 previewController.setUserAgent(attempt.userAgent)
                 player.volume = if (isPreviewMuted) 0f else 1f
@@ -513,6 +546,7 @@ fun LiveTvScreen(
                 player.playWhenReady = true
             }.onFailure {
                 if (previewAttemptIndex + 1 < previewAttempts.size) {
+                    previewAttemptDelayMs = 250L
                     previewAttemptIndex++
                 } else {
                     previewError = true

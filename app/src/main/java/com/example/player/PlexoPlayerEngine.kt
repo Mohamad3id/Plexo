@@ -4,6 +4,7 @@ import android.app.ActivityManager
 import android.content.Context
 import android.net.Uri
 import com.example.data.network.MediaGroupingUtils
+import com.example.data.network.XtreamClient
 import com.example.model.PlayerEngineMode
 import java.util.Locale
 import androidx.annotation.OptIn
@@ -29,11 +30,8 @@ import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.exoplayer.upstream.DefaultAllocator
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import okhttp3.ConnectionPool
-import okhttp3.Cookie
-import okhttp3.CookieJar
 import okhttp3.Credentials
 import okhttp3.Dispatcher
-import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -135,31 +133,22 @@ class PlexoPlayerController(
     }
 }
 
-private class InMemoryCookieJar : CookieJar {
-    private val store = ConcurrentHashMap<String, List<Cookie>>()
-
-    override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
-        if (cookies.isEmpty()) return
-        val existing = store[url.host].orEmpty().filter { old ->
-            cookies.none { it.name == old.name }
-        }
-        store[url.host] = existing + cookies
-    }
-
-    override fun loadForRequest(url: HttpUrl): List<Cookie> {
-        val now = System.currentTimeMillis()
-        val valid = store[url.host].orEmpty().filter { it.expiresAt >= now }
-        store[url.host] = valid
-        return valid
-    }
-}
+data class PlaybackRecoveryDecision(
+    val nextAttemptIndex: Int?,
+    val reconnectLoop: Boolean,
+    val delayMs: Long,
+)
 
 @OptIn(UnstableApi::class)
 object PlexoPlayerFactory {
     const val UA_IPTV_SMARTERS = "IPTVSmartersPlayer"
     const val UA_VLC = "VLC/3.0.20 LibVLC/3.0.20"
+    const val UA_TIVIMATE = "TiviMate/4.7.0"
     const val UA_LAVF = "Lavf/60.3.100"
     const val UA_ANDROID_DALVIK = "Dalvik/2.1.0 (Linux; U; Android 14)"
+
+    val NON_RETRYABLE_HTTP_CODES: Set<Int> = setOf(401, 403, 404, 405, 410, 451)
+    val TRANSIENT_SERVER_HTTP_CODES: Set<Int> = setOf(429, 500, 502, 503, 504)
 
     fun buildTuningSpec(ultra4kMode: Boolean): PlayerTuningSpec =
         buildTuningSpecForRamTier(
@@ -314,10 +303,9 @@ object PlexoPlayerFactory {
     private val sharedConnectionPool: ConnectionPool by lazy {
         ConnectionPool(16, 5, TimeUnit.MINUTES)
     }
-    private val sharedCookieJar: InMemoryCookieJar by lazy { InMemoryCookieJar() }
     private val baseOkHttpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
-            .cookieJar(sharedCookieJar)
+            .cookieJar(XtreamClient.sharedCookieJar)
             .dispatcher(sharedDispatcher)
             .connectionPool(sharedConnectionPool)
             .writeTimeout(20, TimeUnit.SECONDS)
@@ -455,18 +443,18 @@ object PlexoPlayerFactory {
             .setPrioritizeTimeOverSizeThresholds(false)
             .build()
 
-        val loadErrorPolicy = if (isLive || isPreview) {
-            object : DefaultLoadErrorHandlingPolicy(/* minimumLoadableRetryCount = */ 2) {
-                override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
-                    val cause = loadErrorInfo.exception
-                    if (cause is HttpDataSource.InvalidResponseCodeException && cause.responseCode in listOf(401, 403, 404, 410)) {
-                        return C.TIME_UNSET
-                    }
-                    return (loadErrorInfo.errorCount * 400L).coerceAtMost(1_500L)
-                }
+        val isLiveOrPreview = isLive || isPreview
+        val minRetryCount = if (isLiveOrPreview) 1 else spec.maxRetryCount
+        val loadErrorPolicy = object : DefaultLoadErrorHandlingPolicy(minRetryCount) {
+            override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
+                val httpCode = extractHttpResponseCode(loadErrorInfo.exception)
+                return computeLoadErrorRetryDelayMs(
+                    httpCode = httpCode,
+                    errorCount = loadErrorInfo.errorCount,
+                    isLiveOrPreview = isLiveOrPreview,
+                    maxRetryCount = spec.maxRetryCount,
+                )
             }
-        } else {
-            DefaultLoadErrorHandlingPolicy(spec.maxRetryCount)
         }
 
         val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
@@ -546,6 +534,7 @@ object PlexoPlayerFactory {
         streamUrl: String,
         isLive: Boolean,
         isOffline: Boolean,
+        preferredAuthUserAgent: String? = XtreamClient.getPreferredUserAgentForUrl(streamUrl),
     ): List<StreamPlaybackAttempt> {
         val cleanUrl = if (isOffline) streamUrl.trim() else sanitizePlayableUrl(streamUrl, isLive)
         if (cleanUrl.isEmpty() || isOffline) {
@@ -553,6 +542,10 @@ object PlexoPlayerFactory {
         }
 
         val candidates = linkedSetOf<StreamPlaybackAttempt>()
+        val authUa = preferredAuthUserAgent?.trim()?.takeIf { it.isNotEmpty() }
+        if (authUa != null) {
+            candidates.add(StreamPlaybackAttempt(cleanUrl, authUa))
+        }
         candidates.add(StreamPlaybackAttempt(cleanUrl, UA_IPTV_SMARTERS))
         candidates.add(StreamPlaybackAttempt(cleanUrl, UA_VLC))
 
@@ -646,8 +639,8 @@ object PlexoPlayerFactory {
         return ordered
     }
 
-    fun extractHttpResponseCode(error: PlaybackException): Int? {
-        var current: Throwable? = error
+    fun extractHttpResponseCode(throwable: Throwable?): Int? {
+        var current: Throwable? = throwable
         var depth = 0
         while (current != null && depth < 12) {
             if (current is HttpDataSource.InvalidResponseCodeException) {
@@ -659,12 +652,105 @@ object PlexoPlayerFactory {
         return null
     }
 
+    fun extractHttpResponseCode(error: PlaybackException): Int? =
+        extractHttpResponseCode(error as Throwable)
+
+    fun computeLoadErrorRetryDelayMs(
+        httpCode: Int?,
+        errorCount: Int,
+        isLiveOrPreview: Boolean,
+        maxRetryCount: Int = 4,
+    ): Long {
+        if (httpCode != null && httpCode in NON_RETRYABLE_HTTP_CODES) {
+            return C.TIME_UNSET
+        }
+        if (httpCode != null && httpCode in TRANSIENT_SERVER_HTTP_CODES) {
+            // Avoid hammering overloaded/single-connection IPTV servers with rapid retries.
+            if (isLiveOrPreview) {
+                return if (errorCount <= 1) 1_200L else C.TIME_UNSET
+            }
+            return if (errorCount <= 2) (1_200L * errorCount).coerceAtMost(3_600L) else C.TIME_UNSET
+        }
+        val cap = if (isLiveOrPreview) 1 else maxRetryCount.coerceAtLeast(1)
+        if (errorCount > cap) return C.TIME_UNSET
+        return (600L * errorCount).coerceAtMost(if (isLiveOrPreview) 1_800L else 3_000L)
+    }
+
+    /**
+     * Decides the next fallback attempt and backoff delay after a playback error.
+     * Prevents spamming identical rejected URLs on 401/403/404 and prevents looping
+     * indefinitely on non-retryable auth failures.
+     */
+    fun resolveNextPlaybackRecovery(
+        attempts: List<StreamPlaybackAttempt>,
+        currentAttemptIndex: Int,
+        httpCode: Int?,
+        isLive: Boolean,
+        liveReconnectCount: Int,
+        maxLiveReconnects: Int = 2,
+        isCodecOrParseFailure: Boolean = false,
+        isNetworkOrHttpFailure: Boolean = true,
+        failedUaCountForCurrentUrl: Int = 1,
+    ): PlaybackRecoveryDecision {
+        val canTryFallback = isCodecOrParseFailure || isNetworkOrHttpFailure
+        if (canTryFallback && currentAttemptIndex + 1 < attempts.size) {
+            val currentUrl = attempts.getOrNull(currentAttemptIndex)?.streamUrl
+            val nextIdx = when {
+                httpCode == 404 || httpCode == 410 -> {
+                    // Missing resource won't recover with another User-Agent on the exact same URL.
+                    ((currentAttemptIndex + 1) until attempts.size).firstOrNull {
+                        attempts[it].streamUrl != currentUrl
+                    }
+                }
+                httpCode == 401 || httpCode == 403 -> {
+                    // Try at most one alternate User-Agent on the same URL, then move to alternate format (.ts/.m3u8/raw).
+                    if (failedUaCountForCurrentUrl >= 2) {
+                        ((currentAttemptIndex + 1) until attempts.size).firstOrNull {
+                            attempts[it].streamUrl != currentUrl
+                        }
+                    } else {
+                        currentAttemptIndex + 1
+                    }
+                }
+                else -> currentAttemptIndex + 1
+            }
+            if (nextIdx != null) {
+                val delayMs = when {
+                    httpCode != null && httpCode in TRANSIENT_SERVER_HTTP_CODES -> 1_100L
+                    httpCode == 401 || httpCode == 403 -> 450L
+                    isNetworkOrHttpFailure -> 250L
+                    else -> 0L
+                }
+                return PlaybackRecoveryDecision(
+                    nextAttemptIndex = nextIdx,
+                    reconnectLoop = false,
+                    delayMs = delayMs,
+                )
+            }
+        }
+
+        val isNonRetryableAuthOrMissing = httpCode != null && httpCode in NON_RETRYABLE_HTTP_CODES
+        if (isLive && !isNonRetryableAuthOrMissing && isNetworkOrHttpFailure && liveReconnectCount < maxLiveReconnects) {
+            return PlaybackRecoveryDecision(
+                nextAttemptIndex = 0,
+                reconnectLoop = true,
+                delayMs = (1_500L * (liveReconnectCount + 1)).coerceAtMost(4_500L),
+            )
+        }
+
+        return PlaybackRecoveryDecision(
+            nextAttemptIndex = null,
+            reconnectLoop = false,
+            delayMs = 0L,
+        )
+    }
+
     fun formatPlaybackError(error: PlaybackException, httpCode: Int?, isArabic: Boolean): String {
         return when (httpCode) {
             401 -> if (isArabic) {
-                "تعذر التشغيل: رفض السيرفر التصريح بالبث (HTTP 401). تحقق من صلاحية الحساب أو حدّث قائمة السيرفر."
+                "رفض السيرفر التصريح بتشغيل البث (HTTP 401). قد تكون بيانات الاشتراك منتهية أو غير صحيحة أو أن الحساب مقيّد. تحقق من الاشتراك أو حدّث قائمة السيرفر."
             } else {
-                "Playback unauthorized (HTTP 401). Please verify your subscription or refresh the server catalog."
+                "Playback unauthorized (HTTP 401). Credentials may be expired, invalid, or restricted by the server. Verify your subscription or refresh the server catalog."
             }
             403 -> if (isArabic) {
                 "تم حظر الوصول للبث من السيرفر (HTTP 403). حاول تحديث السيرفر أو اختيار نسخة أخرى."
@@ -677,14 +763,14 @@ object PlexoPlayerFactory {
                 "Stream source not found on server (HTTP 404)."
             }
             408, 429 -> if (isArabic) {
-                "السيرفر مزدحم أو انتهت مهلة الاتصال (HTTP $httpCode). جاري أو يمكن إعادة المحاولة."
+                "السيرفر مزدحم أو انتهت مهلة الاتصال (HTTP $httpCode). انتظر لحظة ثم أعد المحاولة."
             } else {
-                "Server busy or timed out (HTTP $httpCode). Please retry."
+                "Server busy or timed out (HTTP $httpCode). Please wait a moment and retry."
             }
             500, 502, 503, 504 -> if (isArabic) {
-                "عطل مؤقت في سيرفر البث (HTTP $httpCode). جرب التبديل لمشغل VLC أو إعادة المحاولة."
+                "البث غير متاح مؤقتاً من السيرفر (HTTP $httpCode). قد يكون السيرفر مزدحماً أو تم الوصول للحد الأقصى للاتصالات المتزامنة. أعد المحاولة أو جرّب مشغل VLC."
             } else {
-                "Temporary stream server error (HTTP $httpCode). Try retrying or switching engine."
+                "Stream temporarily unavailable (HTTP $httpCode). The server may be overloaded or at its max simultaneous connections limit. Retry or try VLC."
             }
             else -> if (isArabic) {
                 "تعذر تشغيل البث (${error.errorCodeName}). تأكد من الاتصال وحاول مجدداً."

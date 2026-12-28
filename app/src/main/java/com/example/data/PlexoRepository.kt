@@ -831,15 +831,17 @@ class PlexoRepository(private val context: Context) {
                             username = xtreamPair.second,
                             password = xtreamPair.third,
                             hasExistingCache = hasExistingCache,
+                            isArabic = isArabic,
                             onProgress = emitSyncProgress,
                             onBatchReady = progressiveBatchHandler,
                         )
                         if (apiCatalog.isSuccess && apiCatalog.getOrThrow().totalSyncedCount > 0) {
                             val cat = apiCatalog.getOrThrow()
+                            val workingBase = cat.resolvedBaseUrl.ifBlank { xtreamPair.first }
                             dao.updateServer(
                                 server.copy(
                                     id = serverId,
-                                    serverUrl = xtreamPair.first,
+                                    serverUrl = workingBase,
                                     username = xtreamPair.second,
                                     password = xtreamPair.third,
                                     expDateMs = cat.expDateMs,
@@ -849,6 +851,12 @@ class PlexoRepository(private val context: Context) {
                             )
                             onFastBatchReady?.invoke()
                             return@withContext Result.success(cat.totalSyncedCount)
+                        }
+                        val apiErrMsg = apiCatalog.exceptionOrNull()?.message.orEmpty()
+                        if (apiErrMsg.contains("inactive account", ignoreCase = true) ||
+                            apiErrMsg.contains("غير نشط", ignoreCase = true)
+                        ) {
+                            throw apiCatalog.exceptionOrNull()!!
                         }
                     }
 
@@ -995,21 +1003,87 @@ class PlexoRepository(private val context: Context) {
                 )
             }
 
-            val catalog = xtreamClient.fetchXtreamCatalog(
+            val catalogResult = xtreamClient.fetchXtreamCatalog(
                 serverId = serverId,
                 rawServerUrl = targetUrl,
                 username = server.username,
                 password = server.password,
                 hasExistingCache = hasExistingCache,
+                isArabic = isArabic,
                 onProgress = emitSyncProgress,
                 onBatchReady = progressiveBatchHandler,
-            ).getOrThrow()
+            )
+            if (catalogResult.isFailure && method == AuthMethod.XTREAM_SERVER) {
+                val errMsg = catalogResult.exceptionOrNull()?.message.orEmpty()
+                val hardStop = errMsg.contains("inactive account", ignoreCase = true) ||
+                    errMsg.contains("غير نشط", ignoreCase = true)
+                if (!hardStop && server.username.isNotBlank() && server.password.isNotBlank()) {
+                    val cleanBase = targetUrl.trim().trimEnd('/')
+                    val encU = java.net.URLEncoder.encode(server.username.trim(), "UTF-8")
+                    val encP = java.net.URLEncoder.encode(server.password.trim(), "UTF-8")
+                    val fallbackM3uUrl = "$cleanBase/get.php?username=$encU&password=$encP&type=m3u_plus&output=ts"
+                    var m3uCount = 0
+                    val clearedFallbackEps = java.util.concurrent.atomic.AtomicBoolean(false)
+                    val flushFallbackEps: (List<com.example.data.local.EpisodeEntity>) -> Unit = { epChunk ->
+                        if (epChunk.isNotEmpty()) {
+                            runBlocking(Dispatchers.IO) {
+                                if (clearedFallbackEps.compareAndSet(false, true)) {
+                                    dao.clearEpisodesForServer(serverId)
+                                }
+                                epChunk.chunked(500).forEach { part -> dao.insertEpisodes(part) }
+                            }
+                        }
+                    }
+                    val m3uFallback = xtreamClient.streamM3uPlaylist(fallbackM3uUrl, isArabic) { reader ->
+                        val ch = Channel<List<MediaItemEntity>>(capacity = 16)
+                        val parsed = coroutineScope {
+                            val col = launch(Dispatchers.IO) {
+                                for (batch in ch) progressiveBatchHandler(MediaType.LIVE, batch)
+                            }
+                            val out = M3uParser.parseStream(
+                                reader = reader,
+                                serverId = serverId,
+                                onEpisodeBatchReady = flushFallbackEps,
+                            ) { batch ->
+                                if (!ch.trySend(batch).isSuccess) runBlocking { ch.send(batch) }
+                            }
+                            ch.close()
+                            col.join()
+                            out
+                        }
+                        m3uCount = parsed.totalCount
+                    }
+                    if (m3uFallback.isSuccess && m3uCount > 0) {
+                        val syncTs = System.currentTimeMillis()
+                        dao.updateServer(
+                            server.copy(
+                                id = serverId,
+                                serverUrl = cleanBase,
+                                m3uUrl = fallbackM3uUrl,
+                                lastSyncedAt = syncTs,
+                            )
+                        )
+                        prefs.setLastAutoSyncMs(syncTs)
+                        _serverSyncProgress.value = ServerSyncProgress(
+                            isSyncing = false,
+                            syncedCount = m3uCount,
+                            stageLabelAr = "اكتمل التحديث",
+                            stageLabelEn = "Sync complete",
+                            percent = 100,
+                        )
+                        onFastBatchReady?.invoke()
+                        return@withContext Result.success(m3uCount)
+                    }
+                }
+            }
+            val catalog = catalogResult.getOrThrow()
 
             val syncTs = System.currentTimeMillis()
+            val resolvedUrl = catalog.resolvedBaseUrl.ifBlank { targetUrl }
             dao.updateServer(
                 server.copy(
                     id = serverId,
-                    serverUrl = targetUrl,
+                    serverUrl = resolvedUrl,
                     expDateMs = catalog.expDateMs,
                     accountStatus = catalog.accountStatus,
                     lastSyncedAt = syncTs,

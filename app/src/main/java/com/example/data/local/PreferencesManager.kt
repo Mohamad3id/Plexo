@@ -17,6 +17,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.example.data.sync.AdminPanelMessage
 import com.example.data.sync.ControlPanelDeviceBinding
 import com.example.data.sync.ControlPanelService
+import com.example.model.AntiBlockMode
 import com.example.model.AppLanguage
 import com.example.model.FollowedTeam
 import com.example.model.HomeSectionVisibility
@@ -88,6 +89,7 @@ class PreferencesManager(private val context: Context) {
         val STANDARD_PICTURE_PRESET_DEFAULT_V1 = booleanPreferencesKey("standard_picture_preset_default_v1")
         val HOME_VISIBILITY_JSON = stringPreferencesKey("home_visibility_json")
         val NETWORK_PROTECTION_JSON = stringPreferencesKey("network_protection_json")
+        val NETWORK_PROTECTION_DEFAULT_OFF_V1 = booleanPreferencesKey("network_protection_default_off_v1")
     }
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -549,6 +551,23 @@ class PreferencesManager(private val context: Context) {
     suspend fun setNetworkProtectionConfig(config: NetworkProtectionConfig) {
         context.dataStore.edit { prefs ->
             prefs[Keys.NETWORK_PROTECTION_JSON] = json.encodeToString(config)
+            prefs[Keys.NETWORK_PROTECTION_DEFAULT_OFF_V1] = true
+        }
+    }
+
+    suspend fun ensureNetworkProtectionDefaultOffOnce() {
+        context.dataStore.edit { prefs ->
+            if (prefs[Keys.NETWORK_PROTECTION_DEFAULT_OFF_V1] == true) return@edit
+            val existing = prefs[Keys.NETWORK_PROTECTION_JSON].orEmpty()
+            val updated = if (existing.isBlank()) {
+                NetworkProtectionConfig(mode = AntiBlockMode.OFF)
+            } else {
+                runCatching { json.decodeFromString<NetworkProtectionConfig>(existing) }
+                    .getOrDefault(NetworkProtectionConfig(mode = AntiBlockMode.OFF))
+                    .copy(mode = AntiBlockMode.OFF)
+            }
+            prefs[Keys.NETWORK_PROTECTION_JSON] = json.encodeToString(updated)
+            prefs[Keys.NETWORK_PROTECTION_DEFAULT_OFF_V1] = true
         }
     }
 

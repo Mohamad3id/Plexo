@@ -3087,6 +3087,9 @@ class ExampleUnitTest {
                 com.example.model.NetworkProtectionConfig(mode = com.example.model.AntiBlockMode.DOH_ANTI_BLOCK)
             ).isEmpty()
         )
+        val defaultCfg = com.example.model.NetworkProtectionConfig()
+        assertEquals(com.example.model.AntiBlockMode.OFF, defaultCfg.mode)
+        assertTrue(mgr.getVlcProxyOptions(defaultCfg).isEmpty())
     }
 
     @Test
@@ -3178,6 +3181,120 @@ class ExampleUnitTest {
         assertEquals(base.primary, kidsTheme.primary)
         assertEquals(com.example.ui.theme.SeasonalOccasion.RAMADAN.glowTop, kidsTheme.brandGlowTop)
         assertEquals("RAMADAN", kidsTheme.badgeLabel)
+    }
+
+    @Test
+    fun playbackErrorRecovery_handles401And503WithoutSpammingAndSharesCookies() {
+        // 1. LoadErrorHandlingPolicy stops immediately on 401/403/404 for both Live and VOD
+        assertEquals(
+            androidx.media3.common.C.TIME_UNSET,
+            PlexoPlayerFactory.computeLoadErrorRetryDelayMs(httpCode = 401, errorCount = 1, isLiveOrPreview = true),
+        )
+        assertEquals(
+            androidx.media3.common.C.TIME_UNSET,
+            PlexoPlayerFactory.computeLoadErrorRetryDelayMs(httpCode = 401, errorCount = 1, isLiveOrPreview = false),
+        )
+        assertEquals(
+            androidx.media3.common.C.TIME_UNSET,
+            PlexoPlayerFactory.computeLoadErrorRetryDelayMs(httpCode = 404, errorCount = 1, isLiveOrPreview = false),
+        )
+
+        // 2. HTTP 503 applies gentle backoff and caps retries to protect overloaded/single-connection servers
+        assertEquals(
+            1_200L,
+            PlexoPlayerFactory.computeLoadErrorRetryDelayMs(httpCode = 503, errorCount = 1, isLiveOrPreview = true),
+        )
+        assertEquals(
+            androidx.media3.common.C.TIME_UNSET,
+            PlexoPlayerFactory.computeLoadErrorRetryDelayMs(httpCode = 503, errorCount = 2, isLiveOrPreview = true),
+        )
+        assertEquals(
+            2_400L,
+            PlexoPlayerFactory.computeLoadErrorRetryDelayMs(httpCode = 503, errorCount = 2, isLiveOrPreview = false),
+        )
+        assertEquals(
+            androidx.media3.common.C.TIME_UNSET,
+            PlexoPlayerFactory.computeLoadErrorRetryDelayMs(httpCode = 503, errorCount = 3, isLiveOrPreview = false),
+        )
+
+        // 3. Recovery planner tries one alternate UA on 401, then jumps to alternate URL, and NEVER loops back on 401
+        val attempts = PlexoPlayerFactory.buildPlaybackAttempts(
+            streamUrl = "http://stream.example.invalid/live/demo/pass/101.m3u8",
+            isLive = true,
+            isOffline = false,
+            preferredAuthUserAgent = PlexoPlayerFactory.UA_TIVIMATE,
+        )
+        assertEquals(PlexoPlayerFactory.UA_TIVIMATE, attempts.first().userAgent)
+
+        val first401 = PlexoPlayerFactory.resolveNextPlaybackRecovery(
+            attempts = attempts,
+            currentAttemptIndex = 0,
+            httpCode = 401,
+            isLive = true,
+            liveReconnectCount = 0,
+            failedUaCountForCurrentUrl = 1,
+        )
+        assertEquals(1, first401.nextAttemptIndex)
+        assertFalse(first401.reconnectLoop)
+        assertEquals(450L, first401.delayMs)
+
+        val second401 = PlexoPlayerFactory.resolveNextPlaybackRecovery(
+            attempts = attempts,
+            currentAttemptIndex = 1,
+            httpCode = 401,
+            isLive = true,
+            liveReconnectCount = 0,
+            failedUaCountForCurrentUrl = 2,
+        )
+        assertNotNull(second401.nextAttemptIndex)
+        assertTrue(attempts[second401.nextAttemptIndex!!].streamUrl != attempts[0].streamUrl)
+        assertFalse(second401.reconnectLoop)
+
+        val final401 = PlexoPlayerFactory.resolveNextPlaybackRecovery(
+            attempts = attempts,
+            currentAttemptIndex = attempts.lastIndex,
+            httpCode = 401,
+            isLive = true,
+            liveReconnectCount = 0,
+            failedUaCountForCurrentUrl = 2,
+        )
+        assertNull(final401.nextAttemptIndex)
+        assertFalse(final401.reconnectLoop)
+
+        // 4. Transient 503 allows bounded reconnect loop with backoff
+        val final503 = PlexoPlayerFactory.resolveNextPlaybackRecovery(
+            attempts = attempts,
+            currentAttemptIndex = attempts.lastIndex,
+            httpCode = 503,
+            isLive = true,
+            liveReconnectCount = 0,
+            failedUaCountForCurrentUrl = 1,
+        )
+        assertTrue(final503.reconnectLoop)
+        assertEquals(0, final503.nextAttemptIndex)
+        assertEquals(1_500L, final503.delayMs)
+
+        // 5. Shared CookieJar preserves domain cookies across redirect subdomains
+        val loginUrl = okhttp3.HttpUrl.Builder()
+            .scheme("http")
+            .host("panel.example.invalid")
+            .addPathSegment("player_api.php")
+            .build()
+        val redirectUrl = okhttp3.HttpUrl.Builder()
+            .scheme("http")
+            .host("lb1.panel.example.invalid")
+            .addPathSegments("live/demo/pass/101.ts")
+            .build()
+        val cookie = okhttp3.Cookie.Builder()
+            .name("cf_session")
+            .value("tok123")
+            .domain("example.invalid")
+            .path("/")
+            .expiresAt(System.currentTimeMillis() + 60_000L)
+            .build()
+        XtreamClient.sharedCookieJar.saveFromResponse(loginUrl, listOf(cookie))
+        val loaded = XtreamClient.sharedCookieJar.loadForRequest(redirectUrl)
+        assertTrue(loaded.any { it.name == "cf_session" && it.value == "tok123" })
     }
 }
 
