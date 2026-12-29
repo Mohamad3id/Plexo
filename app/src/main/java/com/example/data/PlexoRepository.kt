@@ -128,40 +128,136 @@ class PlexoRepository(private val context: Context) {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     fun observeCatalog(serverId: Long): Flow<List<MediaItem>> = flow {
-        var lastMappedEntities: List<MediaItemEntity>? = null
         var lastMappedCount = 0
         var lastMappedAtMs = 0L
+        var hasEmittedOnce = false
         combine(
-            dao.observeMediaForServer(serverId).conflate(),
+            db.invalidationTracker.createFlow("media_items", emitInitialState = true).conflate(),
             _isBackgroundSyncing,
-        ) { list, syncing -> list to syncing }
-            .transformLatest { (list, syncing) ->
-                if (list === lastMappedEntities) return@transformLatest
-                if (syncing && list.isNotEmpty() && lastMappedEntities != null) {
-                    val nowMs = System.currentTimeMillis()
-                    val delta = kotlin.math.abs(list.size - lastMappedCount)
-                    val shouldEmitDuringSync = shouldEmitProgressiveCatalogUpdate(
-                        previousCount = lastMappedCount,
-                        newCount = list.size,
-                        elapsedMs = nowMs - lastMappedAtMs,
-                        delta = delta,
-                    )
-                    if (!shouldEmitDuringSync) {
-                        return@transformLatest
+        ) { _, syncing -> syncing }
+            .transformLatest { syncing ->
+                if (syncing && hasEmittedOnce) {
+                    val count = runCatching {
+                        withContext(Dispatchers.IO) { dao.getMediaCountForServer(serverId) }
+                    }.getOrDefault(lastMappedCount)
+                    if (count > 0) {
+                        val nowMs = System.currentTimeMillis()
+                        val delta = kotlin.math.abs(count - lastMappedCount)
+                        val shouldEmitDuringSync = shouldEmitProgressiveCatalogUpdate(
+                            previousCount = lastMappedCount,
+                            newCount = count,
+                            elapsedMs = nowMs - lastMappedAtMs,
+                            delta = delta,
+                        )
+                        if (!shouldEmitDuringSync) {
+                            return@transformLatest
+                        }
                     }
                 }
-                val mapped = list.map { it.toDomain() }
-                lastMappedEntities = list
-                lastMappedCount = list.size
+                val entities = try {
+                    withContext(Dispatchers.IO) {
+                        loadMediaForServerSafely(serverId)
+                    }
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                    throw ce
+                } catch (_: Throwable) {
+                    return@transformLatest
+                }
+                val mapped = entities.map { it.toDomain() }
+                lastMappedCount = entities.size
                 lastMappedAtMs = System.currentTimeMillis()
+                hasEmittedOnce = true
                 emit(mapped)
             }
             .flowOn(Dispatchers.Default)
             .collect { emit(it) }
     }
 
+    private suspend fun loadMediaForServerSafely(serverId: Long): List<MediaItemEntity> {
+        val result = ArrayList<MediaItemEntity>(1024)
+        var hasCursor = false
+        var lastOrder = Int.MIN_VALUE
+        var lastId = ""
+        var currentPageSize = DEFAULT_MEDIA_PAGE_SIZE
+        var totalVisited = 0
+
+        while (true) {
+            val page = try {
+                if (!hasCursor) {
+                    dao.getFirstMediaPageForServer(serverId, currentPageSize)
+                } else {
+                    dao.getMediaPageAfter(serverId, lastOrder, lastId, currentPageSize)
+                }
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                if (!isCursorWindowException(t)) throw t
+                if (currentPageSize > 1) {
+                    currentPageSize = nextSmallerCursorPageSize(currentPageSize)
+                    continue
+                }
+                // Even a single row overflowed the 2MB CursorWindow: grab its ID and read truncated columns.
+                val badId = runCatching {
+                    dao.getMediaIdPageForServer(serverId, limit = 1, offset = totalVisited).firstOrNull()
+                }.getOrNull() ?: break
+                val badOrder = runCatching { dao.getMediaOrderById(badId) }.getOrNull()
+                val recovered = runCatching { dao.getMediaByIdTruncated(badId) }.getOrNull()
+                if (recovered != null) {
+                    result.add(recovered)
+                    hasCursor = true
+                    lastOrder = recovered.serverOrder
+                    lastId = recovered.id
+                } else if (badOrder != null) {
+                    hasCursor = true
+                    lastOrder = badOrder
+                    lastId = badId
+                } else {
+                    break
+                }
+                totalVisited++
+                currentPageSize = DEFAULT_MEDIA_PAGE_SIZE
+                continue
+            }
+
+            if (page.isEmpty()) break
+            result.addAll(page)
+            val tail = page.last()
+            hasCursor = true
+            lastOrder = tail.serverOrder
+            lastId = tail.id
+            totalVisited += page.size
+            if (page.size < currentPageSize) break
+        }
+        return result
+    }
+
+    private suspend fun loadMediaIdsForServerSafely(serverId: Long): HashSet<String> {
+        val ids = HashSet<String>()
+        var lastId = ""
+        val pageSize = 5_000
+        while (true) {
+            val page = if (lastId.isEmpty()) {
+                dao.getMediaIdsPageAfter(serverId, "", pageSize)
+            } else {
+                dao.getMediaIdsPageAfter(serverId, lastId, pageSize)
+            }
+            if (page.isEmpty()) break
+            ids.addAll(page)
+            lastId = page.last()
+            if (page.size < pageSize) break
+        }
+        return ids
+    }
+
     suspend fun getMediaById(mediaId: String): MediaItem? = withContext(Dispatchers.IO) {
-        dao.getMediaById(mediaId)?.toDomain()
+        try {
+            dao.getMediaById(mediaId)?.toDomain()
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            if (!isCursorWindowException(t)) throw t
+            runCatching { dao.getMediaByIdTruncated(mediaId)?.toDomain() }.getOrNull()
+        }
     }
 
     fun observeEpisodes(serverId: Long, seriesId: String): Flow<List<EpisodeItem>> =
@@ -830,7 +926,7 @@ class PlexoRepository(private val context: Context) {
             val previousIds: Set<String> = if (isFreshConnection) {
                 emptySet()
             } else {
-                dao.getMediaIdsForServer(serverId).toHashSet()
+                loadMediaIdsForServerSafely(serverId)
             }
             val hasExistingCache = previousIds.isNotEmpty()
             val syncedIds = if (hasExistingCache) {
@@ -2374,6 +2470,34 @@ class PlexoRepository(private val context: Context) {
             // Thereafter, refresh UI smoothly during large syncs without stalling CPU on every batch
             return elapsedMs >= 2_000L && delta >= 1_500
         }
+
+        internal const val DEFAULT_MEDIA_PAGE_SIZE = 350
+
+        internal fun nextSmallerCursorPageSize(current: Int): Int = when {
+            current > 100 -> 100
+            current > 25 -> 25
+            current > 1 -> 1
+            else -> 1
+        }
+
+        internal fun isCursorWindowException(throwable: Throwable): Boolean {
+            var cur: Throwable? = throwable
+            var depth = 0
+            while (cur != null && depth < 10) {
+                val cls = cur.javaClass.name
+                val msg = cur.message.orEmpty()
+                if (cls.contains("SQLiteBlobTooBigException") ||
+                    cls.contains("CursorWindowAllocationException") ||
+                    (cur is IllegalStateException && msg.contains("CursorWindow", ignoreCase = true)) ||
+                    msg.contains("Couldn't read row", ignoreCase = true)
+                ) {
+                    return true
+                }
+                cur = cur.cause
+                depth++
+            }
+            return false
+        }
     }
 }
 
@@ -2440,30 +2564,30 @@ private fun MediaItemEntity.toDomain(): MediaItem = MediaItem(
 private fun MediaItem.toEntity(): MediaItemEntity = MediaItemEntity(
     id = id,
     serverId = serverId,
-    title = title,
-    originalTitle = originalTitle,
-    groupKey = groupKey,
-    categoryName = categoryName,
+    title = title.take(500),
+    originalTitle = originalTitle.take(500),
+    groupKey = groupKey.take(300),
+    categoryName = categoryName.take(300),
     type = type.name,
-    streamUrl = streamUrl,
-    posterUrl = posterUrl,
-    backdropUrl = backdropUrl,
-    overview = overview,
-    overviewAr = overviewAr,
-    genresCsv = genres.joinToString(","),
+    streamUrl = streamUrl.take(2_048),
+    posterUrl = posterUrl.take(2_048),
+    backdropUrl = backdropUrl.take(2_048),
+    overview = overview.take(2_000),
+    overviewAr = overviewAr.take(2_000),
+    genresCsv = genres.joinToString(",").take(500),
     year = year,
     rating = rating,
     durationMinutes = durationMinutes,
-    qualityLabel = qualityLabel,
-    audioLanguagesCsv = audioLanguages.joinToString(","),
-    subtitleLanguagesCsv = subtitleLanguages.joinToString(","),
-    castCsv = cast.joinToString(","),
-    director = director,
+    qualityLabel = qualityLabel.take(100),
+    audioLanguagesCsv = audioLanguages.joinToString(",").take(250),
+    subtitleLanguagesCsv = subtitleLanguages.joinToString(",").take(250),
+    castCsv = cast.joinToString(",").take(800),
+    director = director.take(250),
     addedTimestamp = addedTimestamp,
     seriesId = seriesId,
-    containerExtension = containerExtension,
+    containerExtension = containerExtension.take(32),
     serverOrder = serverOrder,
-    trailerUrl = trailerUrl,
+    trailerUrl = trailerUrl.take(1_024),
 )
 
 private fun EpisodeEntity.toDomain(): EpisodeItem = EpisodeItem(

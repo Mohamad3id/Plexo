@@ -58,6 +58,47 @@ interface PlexoDao {
     @Query("SELECT * FROM media_items WHERE serverId = :serverId ORDER BY serverOrder ASC, id ASC")
     fun observeMediaForServer(serverId: Long): Flow<List<MediaItemEntity>>
 
+    @Query("SELECT * FROM media_items WHERE serverId = :serverId ORDER BY serverOrder ASC, id ASC LIMIT :limit")
+    suspend fun getFirstMediaPageForServer(serverId: Long, limit: Int): List<MediaItemEntity>
+
+    @Query(
+        "SELECT * FROM media_items WHERE serverId = :serverId AND " +
+            "(serverOrder > :afterOrder OR (serverOrder = :afterOrder AND id > :afterId)) " +
+            "ORDER BY serverOrder ASC, id ASC LIMIT :limit"
+    )
+    suspend fun getMediaPageAfter(
+        serverId: Long,
+        afterOrder: Int,
+        afterId: String,
+        limit: Int,
+    ): List<MediaItemEntity>
+
+    @Query(
+        "SELECT id FROM media_items WHERE serverId = :serverId " +
+            "ORDER BY serverOrder ASC, id ASC LIMIT :limit OFFSET :offset"
+    )
+    suspend fun getMediaIdPageForServer(serverId: Long, limit: Int, offset: Int): List<String>
+
+    @Query("SELECT serverOrder FROM media_items WHERE id = :mediaId LIMIT 1")
+    suspend fun getMediaOrderById(mediaId: String): Int?
+
+    @Query(
+        "SELECT id, serverId, title, originalTitle, groupKey, categoryName, type, streamUrl, " +
+            "posterUrl, backdropUrl, SUBSTR(overview, 1, 1000) AS overview, " +
+            "SUBSTR(overviewAr, 1, 1000) AS overviewAr, SUBSTR(genresCsv, 1, 400) AS genresCsv, " +
+            "year, rating, durationMinutes, qualityLabel, " +
+            "SUBSTR(audioLanguagesCsv, 1, 200) AS audioLanguagesCsv, " +
+            "SUBSTR(subtitleLanguagesCsv, 1, 200) AS subtitleLanguagesCsv, " +
+            "SUBSTR(castCsv, 1, 500) AS castCsv, SUBSTR(director, 1, 200) AS director, " +
+            "addedTimestamp, seriesId, containerExtension, serverOrder, " +
+            "SUBSTR(trailerUrl, 1, 500) AS trailerUrl " +
+            "FROM media_items WHERE id = :mediaId LIMIT 1"
+    )
+    suspend fun getMediaByIdTruncated(mediaId: String): MediaItemEntity?
+
+    @Query("SELECT id FROM media_items WHERE serverId = :serverId AND id > :afterId ORDER BY id ASC LIMIT :limit")
+    suspend fun getMediaIdsPageAfter(serverId: Long, afterId: String, limit: Int): List<String>
+
     @Query("SELECT * FROM media_items WHERE id = :mediaId")
     suspend fun getMediaById(mediaId: String): MediaItemEntity?
 

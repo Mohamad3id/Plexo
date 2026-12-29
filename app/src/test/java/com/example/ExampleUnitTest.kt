@@ -3459,6 +3459,21 @@ class ExampleUnitTest {
             )
         )
     }
+
+    @Test
+    fun cursorWindowRecovery_detectsErrorAndShrinksPageSize() {
+        val exactCrash = IllegalStateException(
+            "Couldn't read row 874, col 0 from CursorWindow. Make sure the Cursor is initialized correctly before accessing data from it."
+        )
+        assertTrue(PlexoRepository.isCursorWindowException(exactCrash))
+        assertTrue(PlexoRepository.isCursorWindowException(RuntimeException("wrapped", exactCrash)))
+        assertFalse(PlexoRepository.isCursorWindowException(IllegalArgumentException("other error")))
+
+        assertEquals(100, PlexoRepository.nextSmallerCursorPageSize(350))
+        assertEquals(25, PlexoRepository.nextSmallerCursorPageSize(100))
+        assertEquals(1, PlexoRepository.nextSmallerCursorPageSize(25))
+        assertEquals(1, PlexoRepository.nextSmallerCursorPageSize(1))
+    }
 }
 
 

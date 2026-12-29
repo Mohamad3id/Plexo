@@ -2682,6 +2682,7 @@ fun PlexoRootApp(
                                 ).show()
                             }
                         },
+                        shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.textButtonColors(
                             contentColor = Color(0xFF7CE8FF),
                         ),
@@ -2702,6 +2703,7 @@ fun PlexoRootApp(
                             PlexoApplication.clearLastCrashReport(context)
                             lastCrashReport = null
                         },
+                        shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = PlexoCrimson,
                             contentColor = Color.White,
