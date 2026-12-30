@@ -128,14 +128,21 @@ class PlexoRepository(private val context: Context) {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     fun observeCatalog(serverId: Long): Flow<List<MediaItem>> = flow {
+        val invalidationSeq = AtomicLong(0L)
+        var lastLoadedSeq = -1L
         var lastMappedCount = 0
         var lastMappedAtMs = 0L
         var hasEmittedOnce = false
         combine(
-            db.invalidationTracker.createFlow("media_items", emitInitialState = true).conflate(),
+            db.invalidationTracker.createFlow("media_items", emitInitialState = true)
+                .conflate()
+                .map { invalidationSeq.incrementAndGet() },
             _isBackgroundSyncing,
-        ) { _, syncing -> syncing }
-            .transformLatest { syncing ->
+        ) { seq, syncing -> seq to syncing }
+            .transformLatest { (seq, syncing) ->
+                if (!syncing && hasEmittedOnce && seq == lastLoadedSeq) {
+                    return@transformLatest
+                }
                 if (syncing && hasEmittedOnce) {
                     val count = runCatching {
                         withContext(Dispatchers.IO) { dao.getMediaCountForServer(serverId) }
@@ -164,6 +171,7 @@ class PlexoRepository(private val context: Context) {
                     return@transformLatest
                 }
                 val mapped = entities.map { it.toDomain() }
+                lastLoadedSeq = seq
                 lastMappedCount = entities.size
                 lastMappedAtMs = System.currentTimeMillis()
                 hasEmittedOnce = true
@@ -2199,6 +2207,44 @@ class PlexoRepository(private val context: Context) {
         )
     }
 
+    suspend fun recordRecentlyWatched(
+        profileId: Long,
+        mediaId: String,
+        title: String,
+        posterUrl: String,
+        streamUrl: String,
+        mediaType: MediaType,
+        subtitle: String = "",
+        initialPositionMs: Long = 0L,
+    ) = withContext(Dispatchers.IO) {
+        if (mediaId.isBlank()) return@withContext
+        val existing = runCatching { dao.getWatchHistoryEntry(profileId, mediaId) }.getOrNull()
+        val preservedPos = if (mediaType == MediaType.LIVE) {
+            0L
+        } else {
+            existing?.positionMs?.takeIf { it > 0L } ?: initialPositionMs.coerceAtLeast(0L)
+        }
+        val preservedDur = if (mediaType == MediaType.LIVE) {
+            0L
+        } else {
+            existing?.durationMs?.takeIf { it > 0L } ?: 0L
+        }
+        dao.upsertWatchHistory(
+            WatchHistoryEntity(
+                profileId = profileId,
+                mediaId = mediaId,
+                title = title.ifBlank { existing?.title.orEmpty() },
+                posterUrl = posterUrl.ifBlank { existing?.posterUrl.orEmpty() },
+                streamUrl = streamUrl.ifBlank { existing?.streamUrl.orEmpty() },
+                mediaType = mediaType.name,
+                positionMs = preservedPos,
+                durationMs = preservedDur,
+                lastWatchedAt = System.currentTimeMillis(),
+                subtitle = subtitle.ifBlank { existing?.subtitle.orEmpty() },
+            )
+        )
+    }
+
     suspend fun clearWatchHistory(profileId: Long) = dao.clearHistory(profileId)
 
     suspend fun deleteHistoryItem(profileId: Long, mediaId: String) =
@@ -2467,15 +2513,15 @@ class PlexoRepository(private val context: Context) {
             if (newCount <= 0 || delta <= 0) return false
             // Rapidly ramp from initial small batch (120) to meaningful catalog (~1500+) so sections populate fast
             if (previousCount < 2_000 && (newCount >= 1_500 || delta >= 400)) return true
-            // Thereafter, refresh UI smoothly during large syncs without stalling CPU on every batch
-            return elapsedMs >= 2_000L && delta >= 1_500
+            // Thereafter, refresh UI smoothly during large syncs without starving SQLite writes with overlapping reads
+            return elapsedMs >= 3_500L && delta >= 3_000
         }
 
-        internal const val DEFAULT_MEDIA_PAGE_SIZE = 350
+        internal const val DEFAULT_MEDIA_PAGE_SIZE = 900
 
         internal fun nextSmallerCursorPageSize(current: Int): Int = when {
-            current > 100 -> 100
-            current > 25 -> 25
+            current > 250 -> 250
+            current > 75 -> 75
             current > 1 -> 1
             else -> 1
         }

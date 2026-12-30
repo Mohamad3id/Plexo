@@ -106,6 +106,7 @@ import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.data.local.ProfileCategoryConfigEntity
+import com.example.data.local.WatchHistoryEntity
 import com.example.data.translation.LocalMetadataTranslator
 import com.example.localization.PlexoStrings
 import com.example.model.CategoryOrderHelper
@@ -155,6 +156,7 @@ fun LiveTvScreen(
     catalog: List<MediaItem>,
     categoryConfigs: List<ProfileCategoryConfigEntity>,
     favoriteIds: Set<String>,
+    watchHistory: List<WatchHistoryEntity> = emptyList(),
     isKidsMode: Boolean = false,
     profileMode: PlexoProfileMode = PlexoProfileMode.ORIGINAL,
     playerEngine: PlayerEngineMode = PlayerEngineMode.ULTRA_4K,
@@ -179,19 +181,35 @@ fun LiveTvScreen(
 ) {
     val context = LocalContext.current
     val favFilterKey = "__LIVE_FAVORITES__"
+    val recentFilterKey = "__LIVE_RECENTLY_WATCHED__"
+    val recentLiveTimestampMap = remember(watchHistory) {
+        val map = LinkedHashMap<String, Long>()
+        for (entry in watchHistory) {
+            if (entry.mediaType == MediaType.LIVE.name) {
+                val prev = map[entry.mediaId]
+                if (prev == null || entry.lastWatchedAt > prev) {
+                    map[entry.mediaId] = entry.lastWatchedAt
+                }
+            }
+        }
+        map
+    }
     fun computeLiveSnapshot(
         items: List<MediaItem>,
         configs: List<ProfileCategoryConfigEntity>,
         favIds: Set<String>,
+        recentIds: Set<String>,
         locked: Set<String>,
         unlocked: Set<String>,
         allLabel: String,
         favTitle: String,
+        recentTitle: String,
     ): Triple<List<MediaItem>, List<MediaItem>, List<Triple<String, String, Int>>> {
         val chList = if (items.all { it.type == MediaType.LIVE }) items else items.filter { it.type == MediaType.LIVE }
         val counts = LinkedHashMap<String, Int>(64)
         val visible = ArrayList<MediaItem>(chList.size)
         var favCount = 0
+        var recentCount = 0
         val noLocks = locked.isEmpty()
         for (ch in chList) {
             val cat = ch.categoryName.trim()
@@ -201,10 +219,14 @@ fun LiveTvScreen(
                 if (favIds.isNotEmpty() && ch.id in favIds) {
                     favCount++
                 }
+                if (recentIds.isNotEmpty() && ch.id in recentIds) {
+                    recentCount++
+                }
             }
         }
         val orderedCats = CategoryOrderHelper.orderedVisibleCategories(chList, configs, MediaType.LIVE)
-        val entries = buildList(orderedCats.size + 2) {
+        val entries = buildList(orderedCats.size + 3) {
+            add(Triple(recentFilterKey, recentTitle, recentCount))
             add(Triple(favFilterKey, favTitle, favCount))
             add(Triple(allLabel, allLabel, visible.size))
             orderedCats.forEach { cat ->
@@ -220,16 +242,19 @@ fun LiveTvScreen(
                 items = catalog,
                 configs = categoryConfigs,
                 favIds = favoriteIds,
+                recentIds = recentLiveTimestampMap.keys,
                 locked = lockedCategories,
                 unlocked = unlockedCategories,
                 allLabel = strings.allLabel,
                 favTitle = strings.channelFavoritesTitle,
+                recentTitle = strings.recentlyWatchedChannelsTitle,
             )
         } else {
             Triple(
                 emptyList(),
                 emptyList(),
                 listOf(
+                    Triple(recentFilterKey, strings.recentlyWatchedChannelsTitle, 0),
                     Triple(favFilterKey, strings.channelFavoritesTitle, 0),
                     Triple(strings.allLabel, strings.allLabel, 0),
                 ),
@@ -241,20 +266,24 @@ fun LiveTvScreen(
         catalog,
         categoryConfigs,
         favoriteIds,
+        recentLiveTimestampMap,
         lockedCategories,
         unlockedCategories,
         strings.allLabel,
         strings.channelFavoritesTitle,
+        strings.recentlyWatchedChannelsTitle,
     ) {
         value = withContext(Dispatchers.Default) {
             computeLiveSnapshot(
                 items = catalog,
                 configs = categoryConfigs,
                 favIds = favoriteIds,
+                recentIds = recentLiveTimestampMap.keys,
                 locked = lockedCategories,
                 unlocked = unlockedCategories,
                 allLabel = strings.allLabel,
                 favTitle = strings.channelFavoritesTitle,
+                recentTitle = strings.recentlyWatchedChannelsTitle,
             )
         }
     }
@@ -293,9 +322,17 @@ fun LiveTvScreen(
         showSearchBar = false
     }
 
+    val recentLiveChannels = remember(visibleChannels, recentLiveTimestampMap) {
+        if (recentLiveTimestampMap.isEmpty()) emptyList()
+        else visibleChannels
+            .filter { it.id in recentLiveTimestampMap }
+            .sortedByDescending { recentLiveTimestampMap[it.id] ?: 0L }
+    }
+
     val categoryFiltered = remember(
         channels,
         visibleChannels,
+        recentLiveChannels,
         selectedCategory,
         strings.allLabel,
         favoriteIds,
@@ -303,6 +340,7 @@ fun LiveTvScreen(
         unlockedCategories,
     ) {
         when (selectedCategory) {
+            recentFilterKey -> recentLiveChannels
             favFilterKey -> visibleChannels.filter { it.id in favoriteIds }
             strings.allLabel -> visibleChannels
             else -> {
@@ -817,7 +855,10 @@ fun LiveTvScreen(
                 val bouquetPaneWidth = if (isWide) 196.dp else 118.dp
                 val selectedBouquetRaw = bouquetEntries.firstOrNull { it.first == selectedCategory }?.second ?: strings.allLabel
                 val selectedBouquetLabel = remember(selectedBouquetRaw, strings.isArabic) {
-                    if (selectedBouquetRaw == strings.allLabel || selectedBouquetRaw == strings.channelFavoritesTitle) {
+                    if (selectedBouquetRaw == strings.allLabel ||
+                        selectedBouquetRaw == strings.channelFavoritesTitle ||
+                        selectedBouquetRaw == strings.recentlyWatchedChannelsTitle
+                    ) {
                         selectedBouquetRaw
                     } else {
                         LocalMetadataTranslator.translateLabel(selectedBouquetRaw, strings.isArabic)
@@ -860,7 +901,7 @@ fun LiveTvScreen(
                                 val selected = selectedCategory == key
                                 val isLockedBouquet = key in lockedCategories && key !in unlockedCategories
                                 val localizedLabel = remember(label, strings.isArabic) {
-                                    if (key == favFilterKey || key == strings.allLabel) label
+                                    if (key == favFilterKey || key == recentFilterKey || key == strings.allLabel) label
                                     else LocalMetadataTranslator.translateLabel(label, strings.isArabic)
                                 }
                                 val bqFocusKey = "live_bouquet_$key"
@@ -872,6 +913,7 @@ fun LiveTvScreen(
                                         } else {
                                             selectedCategory = key
                                             val firstInBouquet = when (key) {
+                                                recentFilterKey -> recentLiveChannels.firstOrNull()
                                                 favFilterKey -> visibleChannels.firstOrNull { it.id in favoriteIds }
                                                 strings.allLabel -> visibleChannels.firstOrNull()
                                                 else -> visibleChannels.firstOrNull { it.categoryName.trim() == key }
@@ -892,15 +934,23 @@ fun LiveTvScreen(
                                         color = when {
                                             isLockedBouquet -> ErrorRose.copy(alpha = 0.65f)
                                             selected -> RoyalGold
+                                            key == recentFilterKey -> ElectricSky.copy(alpha = 0.55f)
                                             else -> BorderSubtle.copy(alpha = 0.38f)
                                         },
                                     ),
                                     shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
                                         .rememberPageFocus(bqFocusKey, restoreFocusKey, restoreFocusRequester, rememberLiveFocus)
                                         .tvFocusHighlight(RoundedCornerShape(12.dp))
-                                        .testTag(if (key == favFilterKey) "live_favorites_chip" else "live_bouquet_$key"),
+                                        .testTag(
+                                            when (key) {
+                                                recentFilterKey -> "live_recent_chip"
+                                                favFilterKey -> "live_favorites_chip"
+                                                else -> "live_bouquet_$key"
+                                            }
+                                        ),
                                 ) {
                                     Column(
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
@@ -976,6 +1026,7 @@ fun LiveTvScreen(
                                 Text(
                                     text = when {
                                         isSearchFiltering -> if (strings.isArabic) "لا توجد قنوات مطابقة لبحثك" else "No channels match your search"
+                                        selectedCategory == recentFilterKey -> strings.noRecentlyWatchedChannelsMessage
                                         selectedCategory == favFilterKey -> if (strings.isArabic) "لم تضف أي قناة إلى مفضلة القنوات بعد" else "No favorite channels saved yet"
                                         else -> if (strings.isArabic) "لا توجد قنوات بث مباشر في هذه الباقة" else "No live channels in this package"
                                     },

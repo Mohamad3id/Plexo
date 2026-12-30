@@ -3454,7 +3454,7 @@ class ExampleUnitTest {
             PlexoRepository.shouldEmitProgressiveCatalogUpdate(
                 previousCount = 12_000,
                 newCount = 20_000,
-                elapsedMs = 2_500L,
+                elapsedMs = 3_600L,
                 delta = 8_000,
             )
         )
@@ -3469,9 +3469,9 @@ class ExampleUnitTest {
         assertTrue(PlexoRepository.isCursorWindowException(RuntimeException("wrapped", exactCrash)))
         assertFalse(PlexoRepository.isCursorWindowException(IllegalArgumentException("other error")))
 
-        assertEquals(100, PlexoRepository.nextSmallerCursorPageSize(350))
-        assertEquals(25, PlexoRepository.nextSmallerCursorPageSize(100))
-        assertEquals(1, PlexoRepository.nextSmallerCursorPageSize(25))
+        assertEquals(250, PlexoRepository.nextSmallerCursorPageSize(900))
+        assertEquals(75, PlexoRepository.nextSmallerCursorPageSize(250))
+        assertEquals(1, PlexoRepository.nextSmallerCursorPageSize(75))
         assertEquals(1, PlexoRepository.nextSmallerCursorPageSize(1))
     }
 }

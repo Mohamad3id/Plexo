@@ -639,7 +639,7 @@ class XtreamClient {
                             return@use
                         }
 
-                        val buffered = BufferedReader(body.charStream(), 64 * 1024)
+                        val buffered = BufferedReader(body.charStream(), 256 * 1024)
                         buffered.mark(8192)
                         val previewBuf = CharArray(2048)
                         val readCount = buffered.read(previewBuf)

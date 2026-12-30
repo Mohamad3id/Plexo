@@ -1724,6 +1724,38 @@ class PlexoViewModel @JvmOverloads constructor(
             }
         }
 
+        activeProfile.value?.id?.let { pid ->
+            viewModelScope.launch {
+                repository.recordRecentlyWatched(
+                    profileId = pid,
+                    mediaId = mediaItem.id,
+                    title = mediaItem.title,
+                    posterUrl = mediaItem.posterUrl,
+                    streamUrl = if (mediaItem.type == MediaType.SERIES && episodeItem != null) {
+                        mediaItem.streamUrl.ifBlank { url }
+                    } else {
+                        url
+                    },
+                    mediaType = mediaItem.type,
+                    subtitle = episodeItem?.title?.takeIf { it.isNotBlank() }
+                        ?: overrideSubtitle.ifBlank { mediaItem.categoryName },
+                    initialPositionMs = if (episodeItem == null) resumeMs else 0L,
+                )
+                if (episodeItem != null && episodeItem.id != mediaItem.id) {
+                    repository.recordRecentlyWatched(
+                        profileId = pid,
+                        mediaId = episodeItem.id,
+                        title = "${mediaItem.title} • ${episodeItem.title}",
+                        posterUrl = episodeItem.stillUrl.ifBlank { mediaItem.posterUrl },
+                        streamUrl = url,
+                        mediaType = mediaItem.type,
+                        subtitle = overrideSubtitle.ifBlank { mediaItem.categoryName },
+                        initialPositionMs = resumeMs,
+                    )
+                }
+            }
+        }
+
         val sanitizedNextUrl = nextEpisode?.streamUrl?.let {
             PlexoPlayerFactory.sanitizePlayableUrl(it, isLive = false)
         }?.takeIf { it.isNotBlank() }

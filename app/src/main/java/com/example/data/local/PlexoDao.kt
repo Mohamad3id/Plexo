@@ -235,6 +235,9 @@ interface PlexoDao {
     @Query("SELECT * FROM watch_history WHERE profileId = :profileId ORDER BY lastWatchedAt DESC")
     fun observeWatchHistory(profileId: Long): Flow<List<WatchHistoryEntity>>
 
+    @Query("SELECT * FROM watch_history WHERE profileId = :profileId AND mediaId = :mediaId LIMIT 1")
+    suspend fun getWatchHistoryEntry(profileId: Long, mediaId: String): WatchHistoryEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertWatchHistory(entry: WatchHistoryEntity)
 

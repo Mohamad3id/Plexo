@@ -37,6 +37,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ChildCare
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Movie
@@ -78,6 +79,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.local.ProfileCategoryConfigEntity
+import com.example.data.local.WatchHistoryEntity
 import com.example.data.translation.LocalMetadataTranslator
 import com.example.localization.PlexoStrings
 import com.example.model.CatalogQuickFilter
@@ -123,6 +125,7 @@ fun CatalogGridScreen(
     categoryConfigs: List<ProfileCategoryConfigEntity>,
     favoriteIds: Set<String>,
     watchedIds: Set<String> = emptySet(),
+    watchHistory: List<WatchHistoryEntity> = emptyList(),
     isKidsMode: Boolean = false,
     profileMode: PlexoProfileMode = PlexoProfileMode.ORIGINAL,
     lockedCategories: Set<String> = emptySet(),
@@ -151,6 +154,7 @@ fun CatalogGridScreen(
     }
     val bouquetsListState = cursorState?.bouquetsListState ?: rememberLazyListState()
     val favRowState = cursorState?.favRowState ?: rememberLazyListState()
+    val recentRowState = rememberLazyListState()
     val latestRowState = cursorState?.latestRowState ?: rememberLazyListState()
     val rememberCatalogFocus: (String) -> Unit = { key ->
         cursorState?.lastFocusedKey = key
@@ -251,6 +255,7 @@ fun CatalogGridScreen(
     val setGenreFilter: (String) -> Unit = { if (cursorState != null) cursorState.genreFilter = it else localGenreFilter = it }
     val setYearFilter: (String) -> Unit = { if (cursorState != null) cursorState.yearFilter = it else localYearFilter = it }
     val setMinRating: (Double) -> Unit = { if (cursorState != null) cursorState.minRating = it else localMinRating = it }
+    var showRecentlyWatchedOnly by remember(mediaType) { mutableStateOf(false) }
     var showUnifiedFilterModal by remember(mediaType) { mutableStateOf(false) }
     var showSearchBar by remember(mediaType) { mutableStateOf(false) }
     var searchQuery by remember(mediaType) { mutableStateOf("") }
@@ -276,6 +281,35 @@ fun CatalogGridScreen(
         }
     }
 
+    val sectionRecentlyWatched by produceState(
+        initialValue = emptyList<MediaItem>(),
+        orderedItems,
+        watchHistory,
+        mediaType,
+    ) {
+        value = withContext(Dispatchers.Default) {
+            if (watchHistory.isEmpty() || orderedItems.isEmpty()) {
+                emptyList()
+            } else {
+                val tsMap = LinkedHashMap<String, Long>()
+                for (entry in watchHistory) {
+                    if (entry.mediaType == mediaType.name) {
+                        val prev = tsMap[entry.mediaId]
+                        if (prev == null || entry.lastWatchedAt > prev) {
+                            tsMap[entry.mediaId] = entry.lastWatchedAt
+                        }
+                    }
+                }
+                if (tsMap.isEmpty()) {
+                    emptyList()
+                } else {
+                    orderedItems
+                        .filter { it.id in tsMap }
+                        .sortedByDescending { tsMap[it.id] ?: 0L }
+                }
+            }
+        }
+    }
     val sectionFavorites by produceState(
         initialValue = emptyList<MediaItem>(),
         orderedItems,
@@ -304,6 +338,8 @@ fun CatalogGridScreen(
     val filtered by produceState(
         initialValue = orderedItems,
         orderedItems,
+        sectionRecentlyWatched,
+        showRecentlyWatchedOnly,
         sortMode,
         quickFilter,
         favoriteIds,
@@ -322,6 +358,8 @@ fun CatalogGridScreen(
                     rawQuery = searchQuery,
                     maxResults = 300,
                 )
+            } else if (showRecentlyWatchedOnly) {
+                sectionRecentlyWatched
             } else {
                 CategoryOrderHelper.applyCatalogSortAndFilter(
                     items = orderedItems,
@@ -360,6 +398,7 @@ fun CatalogGridScreen(
 
     val accentColor = if (isMovies) PlexoCrimson else VibrantViolet
     val secondaryAccent = if (isMovies) RoyalGold else ElectricSky
+    val sectionRecentTitle = if (isMovies) strings.recentlyWatchedMoviesTitle else strings.recentlyWatchedSeriesTitle
     val sectionFavTitle = if (isMovies) strings.movieFavoritesTitle else strings.seriesFavoritesTitle
     val sectionLatestTitle = if (isMovies) strings.latestMoviesTitle else strings.latestSeriesTitle
 
@@ -493,10 +532,10 @@ fun CatalogGridScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                val activeCatDisplay = if (selectedCategory == strings.allLabel) {
-                    strings.allBouquetsToggleLabel
-                } else {
-                    LocalMetadataTranslator.translateLabel(selectedCategory, strings.isArabic)
+                val activeCatDisplay = when {
+                    showRecentlyWatchedOnly -> strings.recentlyWatchedLabel
+                    selectedCategory == strings.allLabel -> strings.allBouquetsToggleLabel
+                    else -> LocalMetadataTranslator.translateLabel(selectedCategory, strings.isArabic)
                 }
                 AquaButton(
                     onClick = {
@@ -661,7 +700,8 @@ fun CatalogGridScreen(
                             val isCatLocked = !isAll &&
                                 category in lockedCategories &&
                                 category !in unlockedCategories
-                            val selected = selectedCategory == category && (!isAll || quickFilter != CatalogQuickFilter.LATEST)
+                            val selected = selectedCategory == category &&
+                                (!isAll || (quickFilter != CatalogQuickFilter.LATEST && !showRecentlyWatchedOnly))
                             val count = if (isAll) orderedItems.size else (categoryCounts[category.trim()] ?: 0)
                             val displayCat = remember(category, strings.isArabic) {
                                 if (isAll) category
@@ -676,6 +716,7 @@ fun CatalogGridScreen(
                                         onRequestUnlockCategory(category)
                                     } else {
                                         hasUserPickedCategory = true
+                                        showRecentlyWatchedOnly = false
                                         selectedCategory = category
                                         if (isAll && quickFilter == CatalogQuickFilter.LATEST) {
                                             setQuickFilter(CatalogQuickFilter.ALL)
@@ -741,12 +782,13 @@ fun CatalogGridScreen(
                             // Latest Added button placed directly underneath "All"
                             if (isAll) {
                                 Spacer(modifier = Modifier.height(6.dp))
-                                val isLatestSelected = quickFilter == CatalogQuickFilter.LATEST
+                                val isLatestSelected = quickFilter == CatalogQuickFilter.LATEST && !showRecentlyWatchedOnly
                                 val latestFocusKey = "cat_latest_added"
                                 Surface(
                                     onClick = {
                                         rememberCatalogFocus(latestFocusKey)
                                         hasUserPickedCategory = true
+                                        showRecentlyWatchedOnly = false
                                         selectedCategory = strings.allLabel
                                         setQuickFilter(CatalogQuickFilter.LATEST)
                                         setSortMode(CatalogSortMode.LATEST_ADDED)
@@ -800,6 +842,65 @@ fun CatalogGridScreen(
                                         )
                                     }
                                 }
+
+                                // Recently Watched button directly underneath Latest Added
+                                Spacer(modifier = Modifier.height(6.dp))
+                                val recentFocusKey = "cat_recently_watched"
+                                Surface(
+                                    onClick = {
+                                        rememberCatalogFocus(recentFocusKey)
+                                        hasUserPickedCategory = true
+                                        selectedCategory = strings.allLabel
+                                        setQuickFilter(CatalogQuickFilter.ALL)
+                                        showRecentlyWatchedOnly = true
+                                        categorySwitchNonce++
+                                        scrollScope.launch {
+                                            runCatching { gridState.scrollToItem(0) }
+                                            runCatching { recentRowState.scrollToItem(0) }
+                                        }
+                                    },
+                                    color = if (showRecentlyWatchedOnly) accentColor else ElevatedSlate,
+                                    border = BorderStroke(
+                                        width = if (showRecentlyWatchedOnly) 1.5.dp else 1.dp,
+                                        color = if (showRecentlyWatchedOnly) RoyalGold else ElectricSky.copy(alpha = 0.55f),
+                                    ),
+                                    shape = MaterialTheme.shapes.medium,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .let { if (effectiveRestoreKey == recentFocusKey) it.focusRequester(restoreFocusRequester) else it }
+                                        .onFocusChanged { if (it.isFocused || it.hasFocus) rememberCatalogFocus(recentFocusKey) }
+                                        .tvFocusHighlight(MaterialTheme.shapes.medium)
+                                        .testTag("catalog_recently_watched_button"),
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(
+                                                imageVector = Icons.Default.History,
+                                                contentDescription = strings.recentlyWatchedLabel,
+                                                tint = if (showRecentlyWatchedOnly) Color.White else ElectricSky,
+                                                modifier = Modifier.size(14.dp),
+                                            )
+                                            Spacer(modifier = Modifier.width(5.dp))
+                                            Text(
+                                                text = strings.recentlyWatchedLabel,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = if (showRecentlyWatchedOnly) Color.White else TextPrimary,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        Text(
+                                            text = "${sectionRecentlyWatched.size}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (showRecentlyWatchedOnly) RoyalGold else TextSecondary,
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -824,7 +925,46 @@ fun CatalogGridScreen(
                         .fillMaxHeight()
                         .testTag(if (isMovies) "movies_grid" else "series_grid"),
                 ) {
-                    if (!isSearchFiltering && sectionFavorites.isNotEmpty() && activeFilterCount == 0 && selectedCategory == strings.allLabel) {
+                    if (!isSearchFiltering && !showRecentlyWatchedOnly && sectionRecentlyWatched.isNotEmpty() && activeFilterCount == 0 && selectedCategory == strings.allLabel) {
+                        item(span = { GridItemSpan(maxLineSpan) }, key = "inline_section_recently_watched") {
+                            Column {
+                                SectionHeader(
+                                    title = "$sectionRecentTitle (${sectionRecentlyWatched.size})",
+                                    actionLabel = strings.allLabel,
+                                    onAction = {
+                                        showRecentlyWatchedOnly = true
+                                        categorySwitchNonce++
+                                        scrollScope.launch {
+                                            runCatching { gridState.scrollToItem(0) }
+                                        }
+                                    },
+                                )
+                                LazyRow(
+                                    state = recentRowState,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                                ) {
+                                    itemsIndexed(sectionRecentlyWatched.take(12), key = { idx, rec -> "sec_rec_${rec.id}_$idx" }) { _, rec ->
+                                        val recKey = "recent_${rec.id}"
+                                        MediaPosterCard(
+                                            item = rec,
+                                            isFavorite = rec.id in favoriteIds,
+                                            isWatched = true,
+                                            focusRequester = if (effectiveRestoreKey == recKey) restoreFocusRequester else null,
+                                            onClick = {
+                                                rememberCatalogFocus(recKey)
+                                                onSelectMedia(rec.id)
+                                            },
+                                            onToggleFavorite = { onToggleFavorite(rec.id) },
+                                            onFocused = { rememberCatalogFocus(recKey) },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (!isSearchFiltering && !showRecentlyWatchedOnly && sectionFavorites.isNotEmpty() && activeFilterCount == 0 && selectedCategory == strings.allLabel) {
                         item(span = { GridItemSpan(maxLineSpan) }, key = "inline_section_favorites") {
                             Column {
                                 SectionHeader(
@@ -857,7 +997,7 @@ fun CatalogGridScreen(
                         }
                     }
 
-                    if (!isSearchFiltering && latestAddedStrip.isNotEmpty() && activeFilterCount == 0) {
+                    if (!isSearchFiltering && !showRecentlyWatchedOnly && latestAddedStrip.isNotEmpty() && activeFilterCount == 0) {
                         item(span = { GridItemSpan(maxLineSpan) }, key = "inline_section_latest") {
                             val displayCatHeader = remember(selectedCategory, strings.isArabic) {
                                 if (selectedCategory == strings.allLabel) sectionLatestTitle
@@ -903,6 +1043,7 @@ fun CatalogGridScreen(
                                 Text(
                                     text = when {
                                         isSearchFiltering -> if (strings.isArabic) "لا توجد نتائج مطابقة لبحثك" else "No items match your search."
+                                        showRecentlyWatchedOnly -> strings.noRecentlyWatchedItemsMessage
                                         quickFilter == CatalogQuickFilter.FAVORITES -> if (strings.isArabic) "لا توجد عناصر مضافة إلى $sectionFavTitle بعد" else "No saved favorites in this section yet."
                                         else -> if (strings.isArabic) "لا توجد عناصر مطابقة للفلتر حالياً" else "No items match your active filters."
                                     },
@@ -952,10 +1093,14 @@ fun CatalogGridScreen(
             onSelectMinRating = { setMinRating(it) },
             showSortAndQuick = true,
             quickFilter = quickFilter,
-            onSelectQuickFilter = { setQuickFilter(it) },
+            onSelectQuickFilter = {
+                showRecentlyWatchedOnly = false
+                setQuickFilter(it)
+            },
             sortMode = sortMode,
             onSelectSortMode = { setSortMode(it) },
             onResetAll = {
+                showRecentlyWatchedOnly = false
                 setQuickFilter(CatalogQuickFilter.ALL)
                 setOriginFilter(OriginRegion.ALL)
                 setGenreFilter("ALL")
