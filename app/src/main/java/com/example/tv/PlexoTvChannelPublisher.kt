@@ -63,18 +63,18 @@ object PlexoTvChannelPublisher {
     private const val KEY_SEEN_IDS = "latest_seen_ids"
     private const val KEY_LANG_AR = "latest_lang_ar"
     private const val KEY_LOGO_VER = "latest_logo_ver"
-    private const val LOGO_VERSION = 5
+    private const val LOGO_VERSION = 6
     private const val INTERNAL_PROVIDER_ID = "plexo_latest_additions_channel"
     private const val MAX_HOME_CARDS = 14
-    private const val TV_CARD_WIDTH = 640
-    private const val TV_CARD_HEIGHT = 360
+    private const val TV_CARD_WIDTH = 960
+    private const val TV_CARD_HEIGHT = 540
     private const val TV_POSTER_WIDTH = 600
     private const val TV_POSTER_HEIGHT = 900
     private const val NOTIF_WIDE_WIDTH = 1280
     private const val NOTIF_WIDE_HEIGHT = 720
     private const val NOTIF_ICON_SIZE = 512
     private const val ART_CACHE_DIR = "tv_channel_art"
-    private const val CARD_FILE_PREFIX = "card_v5_"
+    private const val CARD_FILE_PREFIX = "card_v6_"
     private const val LANDSCAPE_RATIO_THRESHOLD = 1.35f
 
     private val TV_LAUNCHER_PACKAGES = listOf(
@@ -317,7 +317,7 @@ object PlexoTvChannelPublisher {
 
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val fingerprint = buildString {
-            append(if (isArabic) "ar_v5|" else "en_v5|")
+            append(if (isArabic) "ar_v6|" else "en_v6|")
             selected.forEach { item ->
                 append(item.id).append(':').append(item.qualityLabel).append(':').append(item.posterUrl).append(':').append(item.backdropUrl).append('|')
             }
@@ -339,20 +339,39 @@ object PlexoTvChannelPublisher {
         var featuredNotifIconBitmap: Bitmap? = null
         val featuredId = newlyArrived.firstOrNull()?.id
 
-        // 1. Update the Google TV / Android TV Home Screen Preview Channel row with compact 2:3 full posters
+        // 1. Update the Google TV / Android TV Home Screen Preview Channel row with crisp 16:9 cards
+        //    (landscape backdrops fill edge-to-edge; portrait posters stay completely uncropped over ambient blur)
         val canPublishChannel = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && isTvProviderAvailable(context)
         if (canPublishChannel) {
             val channelId = ensureDefaultChannelExists(context, isArabic)
             if (channelId != null && channelId > 0L) {
                 selected.forEach { item ->
-                    val primaryPosterUrl = item.posterUrl.ifBlank { item.backdropUrl }
-                    val sourceBitmap = downloadCompactBitmap(primaryPosterUrl)
-                        ?: if (primaryPosterUrl != item.backdropUrl) downloadCompactBitmap(item.backdropUrl) else null
+                    val backdropCandidate = item.backdropUrl.trim()
+                    val posterCandidate = item.posterUrl.trim()
+                    val backdropBitmap = if (backdropCandidate.isNotBlank() && backdropCandidate != posterCandidate) {
+                        downloadCompactBitmap(backdropCandidate)
+                    } else {
+                        null
+                    }
+                    val backdropIsLandscape = backdropBitmap != null &&
+                        backdropBitmap.height > 0 &&
+                        (backdropBitmap.width.toFloat() / backdropBitmap.height.toFloat()) >= LANDSCAPE_RATIO_THRESHOLD
+                    val posterBitmap = if (!backdropIsLandscape && posterCandidate.isNotBlank()) {
+                        downloadCompactBitmap(posterCandidate)
+                    } else {
+                        null
+                    }
+                    val sourceBitmap = when {
+                        backdropIsLandscape && backdropBitmap != null -> backdropBitmap
+                        posterBitmap != null -> posterBitmap
+                        backdropBitmap != null -> backdropBitmap
+                        else -> null
+                    }
                     if (sourceBitmap != null) {
-                        val composed = composeTvHomePosterBitmap(
+                        val composed = composeTvHomeCardBitmap(
                             source = sourceBitmap,
-                            dstWidth = TV_POSTER_WIDTH,
-                            dstHeight = TV_POSTER_HEIGHT,
+                            dstWidth = TV_CARD_WIDTH,
+                            dstHeight = TV_CARD_HEIGHT,
                         )
                         if (composed != null) {
                             val saved = saveAndGrantCardUri(context, item.id, composed)
@@ -382,7 +401,19 @@ object PlexoTvChannelPublisher {
                                 widthFillRatio = 0.92f,
                             )
                         }
-                        sourceBitmap.recycle()
+                        if (backdropBitmap != null && !backdropBitmap.isRecycled) {
+                            backdropBitmap.recycle()
+                        }
+                        if (posterBitmap != null && !posterBitmap.isRecycled) {
+                            posterBitmap.recycle()
+                        }
+                    } else {
+                        if (backdropBitmap != null && !backdropBitmap.isRecycled) {
+                            backdropBitmap.recycle()
+                        }
+                        if (posterBitmap != null && !posterBitmap.isRecycled) {
+                            posterBitmap.recycle()
+                        }
                     }
                 }
                 publishProgramsToChannel(context, channelId, selected, isArabic, composedCards)
@@ -512,21 +543,19 @@ object PlexoTvChannelPublisher {
 
                 if (cardUri != null) {
                     builder
-                        .setPosterArtAspectRatio(TvContractCompat.PreviewPrograms.ASPECT_RATIO_2_3)
-                        .setThumbnailAspectRatio(TvContractCompat.PreviewPrograms.ASPECT_RATIO_2_3)
+                        .setPosterArtAspectRatio(TvContractCompat.PreviewPrograms.ASPECT_RATIO_16_9)
+                        .setThumbnailAspectRatio(TvContractCompat.PreviewPrograms.ASPECT_RATIO_16_9)
                         .setPosterArtUri(cardUri)
                         .setThumbnailUri(cardUri)
                 } else {
-                    val posterUriStr = item.posterUrl.ifBlank { item.backdropUrl }
-                    val thumbUriStr = item.posterUrl.ifBlank { item.backdropUrl }
+                    val wideUriStr = item.backdropUrl.ifBlank { item.posterUrl }
                     builder
-                        .setPosterArtAspectRatio(TvContractCompat.PreviewPrograms.ASPECT_RATIO_2_3)
-                        .setThumbnailAspectRatio(TvContractCompat.PreviewPrograms.ASPECT_RATIO_2_3)
-                    if (posterUriStr.startsWith("http", ignoreCase = true)) {
-                        builder.setPosterArtUri(Uri.parse(posterUriStr))
-                    }
-                    if (thumbUriStr.startsWith("http", ignoreCase = true)) {
-                        builder.setThumbnailUri(Uri.parse(thumbUriStr))
+                        .setPosterArtAspectRatio(TvContractCompat.PreviewPrograms.ASPECT_RATIO_16_9)
+                        .setThumbnailAspectRatio(TvContractCompat.PreviewPrograms.ASPECT_RATIO_16_9)
+                    if (wideUriStr.startsWith("http", ignoreCase = true)) {
+                        val parsed = Uri.parse(wideUriStr)
+                        builder.setPosterArtUri(parsed)
+                        builder.setThumbnailUri(parsed)
                     }
                 }
 
@@ -551,24 +580,32 @@ object PlexoTvChannelPublisher {
     }
 
     /**
-     * Composes a razor-sharp 2:3 ARGB_8888 poster for the Google TV home screen row:
-     * - Standard portrait posters (ratio 0.55..0.82) fill edge-to-edge cleanly without dark borders
-     *   or muddy backgrounds so they stay ultra-crisp on 1080p and 4K TVs.
-     * - Square or landscape artwork stays completely uncropped over a smooth dark gradient backdrop.
+     * Composes a crisp 16:9 ARGB_8888 card matching Google TV launcherx preview rows:
+     * - Landscape artwork (ratio >= 1.35) fills edge-to-edge cleanly without cropping faces or text.
+     * - Portrait or square posters stay 100% uncropped in the center over a smooth dark ambient backdrop
+     *   with subtle elevation border so nothing is sliced off horizontally on TV screens.
      */
-    private fun composeTvHomePosterBitmap(
+    private fun composeTvHomeCardBitmap(
         source: Bitmap,
         dstWidth: Int,
         dstHeight: Int,
     ): Bitmap? {
         return runCatching {
-            val srcRatio = if (source.height > 0) source.width.toFloat() / source.height.toFloat() else 0.67f
-            val isPortraitPoster = srcRatio in 0.55f..0.82f
-            if (isPortraitPoster) {
+            val framing = computeCardFramingLayout(
+                srcWidth = source.width,
+                srcHeight = source.height,
+                dstWidth = dstWidth,
+                dstHeight = dstHeight,
+            )
+            if (framing.isLandscapeFill) {
                 val out = Bitmap.createBitmap(dstWidth, dstHeight, Bitmap.Config.ARGB_8888)
                 val canvas = Canvas(out)
                 val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
-                val srcRect = centerCropSrcRect(source.width, source.height, dstWidth.toFloat() / max(1, dstHeight).toFloat())
+                val srcRect = centerCropSrcRect(
+                    srcW = source.width,
+                    srcH = source.height,
+                    targetAspect = dstWidth.toFloat() / max(1, dstHeight).toFloat(),
+                )
                 canvas.drawBitmap(source, srcRect, Rect(0, 0, dstWidth, dstHeight), paint)
                 out
             } else {
@@ -576,8 +613,8 @@ object PlexoTvChannelPublisher {
                     source = source,
                     dstWidth = dstWidth,
                     dstHeight = dstHeight,
-                    heightFillRatio = 0.94f,
-                    widthFillRatio = 0.96f,
+                    heightFillRatio = 0.92f,
+                    widthFillRatio = 0.94f,
                 )
             }
         }.getOrNull()
@@ -618,6 +655,18 @@ object PlexoTvChannelPublisher {
                 heightFillRatio = heightFillRatio,
                 widthFillRatio = widthFillRatio,
             )
+            // Soft ambient shadow behind centered poster for crisp cinema depth
+            val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.argb(120, 0, 0, 0)
+            }
+            val shadowRect = RectF(
+                framing.destLeft - 6f,
+                framing.destTop - 2f,
+                framing.destRight + 6f,
+                framing.destBottom + 8f,
+            )
+            canvas.drawRoundRect(shadowRect, 14f, 14f, shadowPaint)
+
             val destRect = RectF(
                 framing.destLeft,
                 framing.destTop,

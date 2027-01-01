@@ -2017,6 +2017,56 @@ class PlexoRepository(private val context: Context) {
 
     fun findSimilarItems(target: MediaItem, allItems: List<MediaItem>): List<MediaItem> {
         if (allItems.isEmpty() || target.type == MediaType.LIVE) return emptyList()
+
+        val targetBaseKeys = buildSet {
+            val k1 = extractFranchiseBaseTitle(target.title)
+            if (k1.length >= 3) add(k1)
+            if (target.originalTitle.isNotBlank()) {
+                val k2 = extractFranchiseBaseTitle(target.originalTitle)
+                if (k2.length >= 3) add(k2)
+            }
+        }
+        val targetNormTitle = MediaGroupingUtils.normalizeGroupKey(target.title)
+        val targetGroupKey = target.groupKey
+
+        // 1. Scan full catalog (lightweight string pass) for same-name / franchise movies & series
+        val sameNameMatches = ArrayList<MediaItem>(24)
+        for (candidate in allItems) {
+            if (candidate.id == target.id || candidate.type != target.type) continue
+            // Skip exact duplicate resolution versions of the same release (shown in Server Versions),
+            // while keeping remakes / sequels that share a name in a different year.
+            val sameGroup = targetGroupKey.isNotBlank() && candidate.groupKey == targetGroupKey
+            val differentReleaseYear = target.year > 1900 && candidate.year > 1900 && candidate.year != target.year
+            if (sameGroup && !differentReleaseYear) continue
+
+            if (targetBaseKeys.isNotEmpty() && isSameFranchiseMatch(targetBaseKeys, candidate)) {
+                val candNorm = MediaGroupingUtils.normalizeGroupKey(candidate.title)
+                if (candNorm == targetNormTitle && !differentReleaseYear) continue
+                sameNameMatches.add(candidate)
+            }
+        }
+
+        val sortedSameName = sameNameMatches
+            .sortedWith(
+                compareByDescending<MediaItem> { it.year }
+                    .thenByDescending { it.addedTimestamp }
+                    .thenByDescending { it.rating }
+                    .thenBy { it.title.lowercase(java.util.Locale.ROOT) }
+            )
+            .distinctBy {
+                val key = it.groupKey.ifBlank { MediaGroupingUtils.normalizeGroupKey(it.title) }
+                "$key|${it.year}"
+            }
+            .take(18)
+
+        val pickedIds = HashSet<String>(sortedSameName.size * 2)
+        val pickedGroups = HashSet<String>(sortedSameName.size * 2)
+        for (m in sortedSameName) {
+            pickedIds.add(m.id)
+            if (m.groupKey.isNotBlank()) pickedGroups.add(m.groupKey)
+        }
+
+        // 2. Fill remaining slots with genre / category / director similarity
         val targetGenres = target.genres.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
         val targetCat = target.categoryName.trim()
         val targetOrigin = CategoryOrderHelper.detectOrigin(target)
@@ -2025,7 +2075,12 @@ class PlexoRepository(private val context: Context) {
         val maxCandidatesToScan = 2500
 
         for (candidate in allItems) {
-            if (candidate.id == target.id || candidate.groupKey == target.groupKey || candidate.type != target.type) {
+            if (candidate.id == target.id ||
+                candidate.id in pickedIds ||
+                candidate.groupKey == target.groupKey ||
+                candidate.groupKey in pickedGroups ||
+                candidate.type != target.type
+            ) {
                 continue
             }
             val sameCategory = targetCat.isNotBlank() && candidate.categoryName.trim().equals(targetCat, ignoreCase = true)
@@ -2073,17 +2128,20 @@ class PlexoRepository(private val context: Context) {
             }
         }
 
-        return scored
+        val generalLimit = (20 - sortedSameName.size).coerceAtLeast(6)
+        val generalSimilar = scored
             .sortedWith(
                 compareByDescending<Pair<MediaItem, Int>> { it.second }
-                    .thenBy { kotlin.math.abs(it.first.year - target.year) }
+                    .thenByDescending { it.first.year }
                     .thenByDescending { it.first.rating }
             )
             .asSequence()
             .map { it.first }
             .distinctBy { it.groupKey }
-            .take(12)
+            .take(generalLimit)
             .toList()
+
+        return sortedSameName + generalSimilar
     }
 
     fun getPersonCredits(
@@ -2541,6 +2599,111 @@ class PlexoRepository(private val context: Context) {
                 }
                 cur = cur.cause
                 depth++
+            }
+            return false
+        }
+
+        private val FRANCHISE_LEADING_NOISE = Regex("^(فيلم|مسلسل|film|movie|series)\\s+")
+        private val FRANCHISE_TRAILING_YEAR = Regex("\\s+(19|20)\\d{2}$")
+        private val FRANCHISE_LEADING_YEAR = Regex("^(19|20)\\d{2}\\s+")
+        private val FRANCHISE_LEADING_ARTICLE = Regex("^(the|a|an)\\s+")
+        private val FRANCHISE_TRAILING_SEQUEL = Regex(
+            "\\s+(?:part|pt|chapter|ch|vol|volume|book|episode|ep|season|الجزء|جزء|ج)\\s*(?:\\d+|i{1,3}|iv|vi{0,3}|ix|x|one|two|three|four|five|six|seven|eight|nine|ten|الأول|الاول|الثاني|الثالث|الرابع|الخامس|السادس|السابع|الثامن|التاسع|العاشر)$"
+        )
+        private val FRANCHISE_TRAILING_ARABIC_ORDINAL = Regex(
+            "\\s+(?:الأول|الاول|الثاني|الثالث|الرابع|الخامس|السادس|السابع|الثامن|التاسع|العاشر|ج\\d+)$"
+        )
+        private val FRANCHISE_TRAILING_NUMERAL = Regex(
+            "\\s+(?:\\d{1,2}|ii|iii|iv|vi|vii|viii|ix)$"
+        )
+        private val FRANCHISE_SUBTITLE_SPLIT = Regex("\\s*[:\\-–—]\\s*")
+        private val GENERIC_SINGLE_WORD_STOP = hashSetOf(
+            "the", "love", "dark", "black", "white", "red", "blue", "dead", "life", "night",
+            "day", "house", "story", "man", "woman", "war", "king", "queen", "last", "lost",
+            "new", "old", "big", "bad", "good", "home", "world", "city", "girl", "boy", "blood",
+            "fire", "ice", "star", "time", "secret", "game", "killer", "murder", "family", "angel",
+            "قصة", "ليلة", "يوم", "حب", "حياة", "بيت", "عالم", "رجل", "امرأة", "امراة", "حرب", "ملك",
+            "السر", "اللعبة", "العائلة", "المدينة", "الظلام", "النور", "الدم", "النار", "الوقت",
+        )
+
+        internal fun extractFranchiseBaseTitle(rawTitle: String): String {
+            if (rawTitle.isBlank()) return ""
+            // Split explicit subtitle separators (":", " - ", " – ") only when left side is meaningful
+            val trimmed = rawTitle.trim()
+            val subtitleParts = trimmed.split(FRANCHISE_SUBTITLE_SPLIT, limit = 2)
+            val preClean = if (subtitleParts.size == 2) {
+                val leftNorm = MediaGroupingUtils.normalizeGroupKey(subtitleParts[0])
+                val hasLetter = leftNorm.any { it.isLetter() }
+                val leftWords = leftNorm.split(' ').count { it.isNotBlank() }
+                val rightLower = subtitleParts[1].lowercase(java.util.Locale.ROOT)
+                val rightLooksLikeSequel = rightLower.startsWith("part") ||
+                    rightLower.startsWith("chapter") ||
+                    rightLower.startsWith("vol") ||
+                    rightLower.startsWith("book") ||
+                    rightLower.startsWith("episode") ||
+                    rightLower.startsWith("the ") ||
+                    rightLower.startsWith("الجزء") ||
+                    rightLower.startsWith("القاضية")
+                if (hasLetter && (leftWords >= 2 || rightLooksLikeSequel || (leftNorm.length >= 5 && leftNorm !in GENERIC_SINGLE_WORD_STOP))) {
+                    subtitleParts[0]
+                } else {
+                    trimmed
+                }
+            } else {
+                trimmed
+            }
+
+            var norm = MediaGroupingUtils.normalizeGroupKey(preClean)
+            if (norm.any { it in '\u0600'..'\u06FF' }) {
+                norm = com.example.data.translation.LocalMetadataTranslator.normalizeArabic(norm)
+            }
+            norm = norm.replace(Regex("\\s+"), " ").trim()
+            norm = norm.replace(FRANCHISE_LEADING_NOISE, "")
+            norm = norm.replace(FRANCHISE_LEADING_YEAR, "")
+            repeat(2) {
+                val next = norm.replace(FRANCHISE_TRAILING_YEAR, "").trim()
+                if (next.length >= 3) norm = next
+            }
+            repeat(2) {
+                val next = norm
+                    .replace(FRANCHISE_TRAILING_SEQUEL, "")
+                    .replace(FRANCHISE_TRAILING_ARABIC_ORDINAL, "")
+                    .trim()
+                if (next.length >= 3 && next.any { it.isLetter() }) norm = next
+            }
+            val withoutNum = norm.replace(FRANCHISE_TRAILING_NUMERAL, "").trim()
+            if (withoutNum.length >= 3 && withoutNum.any { it.isLetter() }) {
+                norm = withoutNum
+            }
+            val withoutArticle = norm.replace(FRANCHISE_LEADING_ARTICLE, "").trim()
+            if (withoutArticle.length >= 4) {
+                norm = withoutArticle
+            }
+            return norm.trim()
+        }
+
+        private fun isSameFranchiseMatch(targetBaseKeys: Set<String>, candidate: MediaItem): Boolean {
+            val candKeys = ArrayList<String>(2)
+            val c1 = extractFranchiseBaseTitle(candidate.title)
+            if (c1.length >= 3) candKeys.add(c1)
+            if (candidate.originalTitle.isNotBlank()) {
+                val c2 = extractFranchiseBaseTitle(candidate.originalTitle)
+                if (c2.length >= 3 && c2 != c1) candKeys.add(c2)
+            }
+            if (candKeys.isEmpty()) return false
+
+            for (tk in targetBaseKeys) {
+                for (ck in candKeys) {
+                    if (ck == tk) return true
+                    val shorter = if (tk.length <= ck.length) tk else ck
+                    val longer = if (tk.length <= ck.length) ck else tk
+                    if (shorter.length >= 5 && longer.startsWith("$shorter ")) {
+                        val isMultiWord = shorter.contains(' ')
+                        if (isMultiWord || shorter !in GENERIC_SINGLE_WORD_STOP) {
+                            return true
+                        }
+                    }
+                }
             }
             return false
         }

@@ -3474,6 +3474,41 @@ class ExampleUnitTest {
         assertEquals(1, PlexoRepository.nextSmallerCursorPageSize(75))
         assertEquals(1, PlexoRepository.nextSmallerCursorPageSize(1))
     }
+
+    @Test
+    fun franchiseBaseTitleExtraction_handlesSequelsYearsAndArabic() {
+        assertEquals("john wick", PlexoRepository.extractFranchiseBaseTitle("John Wick"))
+        assertEquals("john wick", PlexoRepository.extractFranchiseBaseTitle("John Wick: Chapter 4 (2023) 4K"))
+        assertEquals("john wick", PlexoRepository.extractFranchiseBaseTitle("John Wick 2"))
+        assertEquals("avatar", PlexoRepository.extractFranchiseBaseTitle("Avatar: The Way of Water (2022)"))
+        assertEquals("godfather", PlexoRepository.extractFranchiseBaseTitle("The Godfather Part II"))
+        assertEquals("ولاد رزق", PlexoRepository.extractFranchiseBaseTitle("فيلم ولاد رزق 3: القاضية 2024"))
+        assertEquals("ولاد رزق", PlexoRepository.extractFranchiseBaseTitle("ولاد رزق الجزء الثاني"))
+        assertEquals("الفيل الازرق", PlexoRepository.extractFranchiseBaseTitle("الفيل الأزرق 2"))
+    }
+
+    @Test
+    fun internetSpeedMath_computesTrimmedPingAndSustainedThroughput() {
+        val ping = com.example.data.network.InternetSpeedService.computePingStats(listOf(28L, 30L, 32L, 30L, 250L))
+        assertEquals(30L, ping.avgMs)
+        assertEquals(28L, ping.minMs)
+        assertTrue(ping.jitterMs > 0L)
+
+        // 10 MB in 1 second = 80 Mbps (decimal)
+        val mbps = com.example.data.network.InternetSpeedService.computeThroughputMbps(
+            bytes = 10_000_000L,
+            elapsedNs = 1_000_000_000L,
+        )
+        assertEquals(80.0, mbps, 0.01)
+
+        // Drops the 2 initial slow-start samples and produces a realistic sustained speed
+        val sustained = com.example.data.network.InternetSpeedService.computeSustainedMbps(
+            samplesMbps = listOf(8.0, 18.0, 62.0, 66.0, 68.0, 70.0, 72.0, 95.0),
+            fallbackBytes = 1L,
+            fallbackElapsedNs = 1_000_000_000L,
+        )
+        assertTrue(sustained in 65.0..75.0)
+    }
 }
 
 
