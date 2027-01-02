@@ -232,7 +232,11 @@ class MainActivity : ComponentActivity() {
             isTvDevice: Boolean,
             sdkInt: Int,
             isTaskRoot: Boolean,
-        ): ExitAction = if (isTaskRoot) {
+        ): ExitAction = if (isTvDevice) {
+            // Google TV (launcherx) can fail to reopen an app whose singleTask/root task was
+            // wiped via finishAndRemoveTask(); finishAffinity() closes cleanly without desyncing.
+            ExitAction.FINISH_AFFINITY
+        } else if (isTaskRoot) {
             ExitAction.FINISH_AND_REMOVE_TASK
         } else {
             ExitAction.FINISH_AFFINITY
@@ -878,8 +882,8 @@ fun PlexoRootApp(
         val act = context.findHostActivity()
         if (act != null && !act.isFinishing && !act.isDestroyed) {
             runCatching { act.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
-            // Always finish and remove the task on explicit exit so the app closes completely
-            // instead of lingering in the background (which breaks relaunching on Google TV).
+            // Use finishAffinity() on Google TV / Android TV so the app closes cleanly without
+            // breaking launcherx task state on relaunch; remove root task on mobile.
             when (MainActivity.resolveExitAction(isTvDevice, Build.VERSION.SDK_INT, act.isTaskRoot)) {
                 MainActivity.ExitAction.FINISH_AND_REMOVE_TASK -> {
                     val removed = runCatching { act.finishAndRemoveTask() }.isSuccess

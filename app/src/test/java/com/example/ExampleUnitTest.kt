@@ -3358,11 +3358,11 @@ class ExampleUnitTest {
     @Test
     fun explicitExitPolicy_alwaysFinishesAndRemovesTaskOnTvAndMobile() {
         assertEquals(
-            MainActivity.ExitAction.FINISH_AND_REMOVE_TASK,
+            MainActivity.ExitAction.FINISH_AFFINITY,
             MainActivity.resolveExitAction(isTvDevice = true, sdkInt = 28, isTaskRoot = true),
         )
         assertEquals(
-            MainActivity.ExitAction.FINISH_AND_REMOVE_TASK,
+            MainActivity.ExitAction.FINISH_AFFINITY,
             MainActivity.resolveExitAction(isTvDevice = true, sdkInt = 34, isTaskRoot = true),
         )
         assertEquals(
@@ -3376,6 +3376,10 @@ class ExampleUnitTest {
         assertEquals(
             MainActivity.ExitAction.FINISH_AFFINITY,
             MainActivity.resolveExitAction(isTvDevice = true, sdkInt = 34, isTaskRoot = false),
+        )
+        assertEquals(
+            MainActivity.ExitAction.FINISH_AFFINITY,
+            MainActivity.resolveExitAction(isTvDevice = false, sdkInt = 34, isTaskRoot = false),
         )
     }
 

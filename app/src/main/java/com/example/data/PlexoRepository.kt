@@ -2344,7 +2344,7 @@ class PlexoRepository(private val context: Context) {
         runCatching {
             Thread({
                 runCatching { xtreamClient.cancelPendingRequests() }
-                runCatching { trimMemoryCaches(aggressive = true, evictConnections = true) }
+                runCatching { trimMemoryCaches(aggressive = true, evictConnections = false) }
             }, "plexo-repo-exit").apply {
                 isDaemon = true
                 start()

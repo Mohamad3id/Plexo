@@ -706,8 +706,12 @@ class PlexoViewModel @JvmOverloads constructor(
     }
 
     private val _isAppInForeground = MutableStateFlow(true)
+    private val exitCleanupDone = java.util.concurrent.atomic.AtomicBoolean(false)
 
     fun setAppInForeground(inForeground: Boolean) {
+        if (inForeground) {
+            exitCleanupDone.set(false)
+        }
         _isAppInForeground.value = inForeground
     }
 
@@ -3355,6 +3359,7 @@ class PlexoViewModel @JvmOverloads constructor(
     fun prepareForAppExit() {
         _isAppInForeground.value = false
         _activePlayback.value = null
+        if (!exitCleanupDone.compareAndSet(false, true)) return
         stopQrPairing()
         modeCatalogCache.clear()
         epgCacheTimestamps.clear()
@@ -3366,6 +3371,7 @@ class PlexoViewModel @JvmOverloads constructor(
         super.onCleared()
         _isAppInForeground.value = false
         _activePlayback.value = null
+        if (!exitCleanupDone.compareAndSet(false, true)) return
         modeCatalogCache.clear()
         epgCacheTimestamps.clear()
         promoEnrichedIds.clear()
