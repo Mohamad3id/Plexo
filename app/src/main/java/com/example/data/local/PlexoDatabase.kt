@@ -94,5 +94,15 @@ abstract class PlexoDatabase : RoomDatabase() {
                     .also { INSTANCE = it }
             }
         }
+
+        fun checkpointPassiveIfOpen() {
+            val db = INSTANCE ?: return
+            if (!db.isOpen) return
+            runCatching {
+                db.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(PASSIVE)").use { cursor ->
+                    if (cursor.moveToFirst()) Unit
+                }
+            }
+        }
     }
 }

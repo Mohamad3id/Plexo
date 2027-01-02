@@ -2343,6 +2343,7 @@ class PlexoRepository(private val context: Context) {
         runCatching { repositoryScope.coroutineContext.cancelChildren() }
         runCatching {
             Thread({
+                runCatching { downloadManager.cancelAllForExit() }
                 runCatching { xtreamClient.cancelPendingRequests() }
                 runCatching { trimMemoryCaches(aggressive = true, evictConnections = false) }
             }, "plexo-repo-exit").apply {

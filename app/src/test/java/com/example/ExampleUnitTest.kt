@@ -3384,6 +3384,42 @@ class ExampleUnitTest {
     }
 
     @Test
+    fun cleanProcessExitGuard_onlyTerminatesWhenExplicitlyRequestedAndNoActivityStarted() {
+        assertTrue(
+            PlexoApplication.shouldTerminateProcessAfterExit(
+                exitRequested = true,
+                expectedGeneration = 3L,
+                currentGeneration = 3L,
+                startedActivities = 0,
+            )
+        )
+        assertFalse(
+            PlexoApplication.shouldTerminateProcessAfterExit(
+                exitRequested = false,
+                expectedGeneration = 3L,
+                currentGeneration = 3L,
+                startedActivities = 0,
+            )
+        )
+        assertFalse(
+            PlexoApplication.shouldTerminateProcessAfterExit(
+                exitRequested = true,
+                expectedGeneration = 3L,
+                currentGeneration = 4L,
+                startedActivities = 0,
+            )
+        )
+        assertFalse(
+            PlexoApplication.shouldTerminateProcessAfterExit(
+                exitRequested = true,
+                expectedGeneration = 3L,
+                currentGeneration = 3L,
+                startedActivities = 1,
+            )
+        )
+    }
+
+    @Test
     fun tvLauncherWake_handlesMainCategoryAndTaskFlags() {
         assertTrue(
             MainActivity.shouldWakeForegroundOnNewIntent(

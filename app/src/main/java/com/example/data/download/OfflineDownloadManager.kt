@@ -1474,6 +1474,13 @@ class OfflineDownloadManager(
         dao.deleteDownload(download.id)
     }
 
+    fun cancelAllForExit() {
+        val jobs = activeJobs.values.toList()
+        activeJobs.clear()
+        jobs.forEach { runCatching { it.cancel() } }
+        runCatching { httpClient.dispatcher.cancelAll() }
+    }
+
     companion object {
         private const val PREFS_REASONS = "plexo_download_reasons"
         private const val IO_BUFFER_SIZE = 256 * 1024

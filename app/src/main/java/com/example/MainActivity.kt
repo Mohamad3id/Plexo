@@ -363,6 +363,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         isExplicitlyExiting = false
+        PlexoApplication.cancelPendingExplicitExit()
         val hasLauncherCategory = intent.hasCategory(Intent.CATEGORY_LAUNCHER) ||
             intent.hasCategory(Intent.CATEGORY_LEANBACK_LAUNCHER)
         if (shouldWakeForegroundOnNewIntent(intent.action, intent.flags, hasLauncherCategory)) {
@@ -871,6 +872,7 @@ fun PlexoRootApp(
 
     val performExitApp: () -> Unit = {
         onExitAppFlag()
+        PlexoApplication.requestExplicitExit()
         showProfileSheet = false
         showNotificationsSheet = false
         showQrPairingSheet = false

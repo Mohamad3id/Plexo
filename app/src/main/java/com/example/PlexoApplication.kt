@@ -1,12 +1,19 @@
 package com.example
 
+import android.app.Activity
 import android.app.Application
 import android.content.Context
+import android.os.Bundle
 import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
+import com.example.data.local.PlexoDatabase
 import com.example.util.DeviceMemoryProfile
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.system.exitProcess
 
 /**
  * Custom Application entry point ensuring:
@@ -15,6 +22,8 @@ import com.example.util.DeviceMemoryProfile
  *    and Google TV launcher relaunches.
  * 2. Uncaught exceptions are recorded briefly to SharedPreferences for diagnostics
  *    before forwarding immediately to the system default handler.
+ * 3. Explicit user-initiated exits retire the process cleanly after Activities finish so
+ *    Google TV never leaves a wedged background process that blocks relaunching from the icon.
  */
 class PlexoApplication : Application(), ImageLoaderFactory {
 
@@ -24,6 +33,7 @@ class PlexoApplication : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         installCrashRecorder()
+        registerLifecycleTracker()
     }
 
     override fun newImageLoader(): ImageLoader {
@@ -44,12 +54,132 @@ class PlexoApplication : Application(), ImageLoaderFactory {
         }
     }
 
+    private fun registerLifecycleTracker() {
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
+                createdActivityCount.incrementAndGet()
+                cancelPendingExplicitExit()
+            }
+
+            override fun onActivityStarted(activity: Activity) {
+                startedActivityCount.incrementAndGet()
+                cancelPendingExplicitExit()
+            }
+
+            override fun onActivityResumed(activity: Activity) {
+                cancelPendingExplicitExit()
+            }
+
+            override fun onActivityPaused(activity: Activity) = Unit
+
+            override fun onActivityStopped(activity: Activity) {
+                val remaining = startedActivityCount.updateAndGet { (it - 1).coerceAtLeast(0) }
+                if (remaining == 0 && explicitExitRequested.get()) {
+                    scheduleCleanProcessExit(exitGeneration.get())
+                }
+            }
+
+            override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+
+            override fun onActivityDestroyed(activity: Activity) {
+                val remainingCreated = createdActivityCount.updateAndGet { (it - 1).coerceAtLeast(0) }
+                if (remainingCreated == 0 && explicitExitRequested.get()) {
+                    scheduleCleanProcessExit(exitGeneration.get())
+                }
+            }
+        })
+    }
+
     companion object {
         internal const val CRASH_PREFS_NAME = "plexo_crash_diag"
         internal const val KEY_LAST_CRASH_TIME_MS = "last_crash_time_ms"
         internal const val KEY_LAST_CRASH_THREAD = "last_crash_thread"
         internal const val KEY_LAST_CRASH_MESSAGE = "last_crash_message"
         internal const val KEY_LAST_CRASH_TRACE = "last_crash_trace"
+
+        private val createdActivityCount = AtomicInteger(0)
+        private val startedActivityCount = AtomicInteger(0)
+        private val explicitExitRequested = AtomicBoolean(false)
+        private val exitGeneration = AtomicLong(0L)
+        private val exitWorkerScheduledGen = AtomicLong(-1L)
+
+        internal fun shouldTerminateProcessAfterExit(
+            exitRequested: Boolean,
+            expectedGeneration: Long,
+            currentGeneration: Long,
+            startedActivities: Int,
+        ): Boolean = exitRequested && expectedGeneration == currentGeneration && startedActivities <= 0
+
+        fun requestExplicitExit() {
+            val gen = exitGeneration.incrementAndGet()
+            explicitExitRequested.set(true)
+            exitWorkerScheduledGen.set(-1L)
+            if (startedActivityCount.get() <= 0) {
+                scheduleCleanProcessExit(gen)
+            }
+        }
+
+        fun cancelPendingExplicitExit() {
+            if (explicitExitRequested.getAndSet(false)) {
+                exitGeneration.incrementAndGet()
+                exitWorkerScheduledGen.set(-1L)
+            }
+        }
+
+        private fun scheduleCleanProcessExit(expectedGen: Long) {
+            if (!exitWorkerScheduledGen.compareAndSet(-1L, expectedGen)) {
+                if (exitWorkerScheduledGen.get() == expectedGen) return
+                exitWorkerScheduledGen.set(expectedGen)
+            }
+            runCatching {
+                Thread({
+                    try {
+                        // Allow Activity.onDestroy(), ViewModel.onCleared(), DataStore writes,
+                        // and ActivityManager finish transitions to settle cleanly.
+                        Thread.sleep(380L)
+                        var waitedMs = 380L
+                        while (createdActivityCount.get() > 0 && waitedMs < 1_000L) {
+                            if (!shouldTerminateProcessAfterExit(
+                                    explicitExitRequested.get(),
+                                    expectedGen,
+                                    exitGeneration.get(),
+                                    startedActivityCount.get(),
+                                )
+                            ) {
+                                return@Thread
+                            }
+                            Thread.sleep(100L)
+                            waitedMs += 100L
+                        }
+                        if (!shouldTerminateProcessAfterExit(
+                                explicitExitRequested.get(),
+                                expectedGen,
+                                exitGeneration.get(),
+                                startedActivityCount.get(),
+                            )
+                        ) {
+                            return@Thread
+                        }
+                        runCatching { PlexoDatabase.checkpointPassiveIfOpen() }
+                        if (!shouldTerminateProcessAfterExit(
+                                explicitExitRequested.get(),
+                                expectedGen,
+                                exitGeneration.get(),
+                                startedActivityCount.get(),
+                            )
+                        ) {
+                            return@Thread
+                        }
+                        exitProcess(0)
+                    } catch (_: InterruptedException) {
+                        // Aborted cleanly.
+                    }
+                }, "plexo-clean-exit").apply {
+                    isDaemon = true
+                    start()
+                }
+            }
+        }
 
         fun recordCrashReport(context: Context, threadName: String, throwable: Throwable) {
             runCatching {
